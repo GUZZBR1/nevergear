@@ -1,6 +1,6 @@
 import { LADDER, TIERS, type Tier } from './quality';
 
-/** WebGL intro scene: light haze, artwork in depth, focus, bloom, vignette, and grain. */
+/** WebGL intro scene: light haze, artwork in depth, focus, vignette, and grain. */
 
 const QUAD_VS = `
 attribute vec2 p;
@@ -36,42 +36,35 @@ void main() {
   vec2 l = q - vec2(light.x, -light.y) + warp * .75;
   float key = exp(-dot(l, l) * 2.2);
   float haze = fbm(q * 2.4 + warp * 1.8 + vec2(-travel * .2, time * .015));
-  vec3 color = mix(vec3(.91, .945, .965), vec3(1.), clamp(key * glow * (.8 + .4 * haze), 0., 1.));
-  color = mix(color, vec3(.68, .88, .97), clamp(haze * haze * 1.1 - key * .5 + max(-q.y, 0.) * .5, 0., .75));
+  vec3 color = mix(vec3(.93, .965, .983), vec3(1.), clamp(key * glow * (.8 + .4 * haze), 0., 1.));
+  color = mix(color, vec3(.85, .94, .985), clamp(haze * haze * 1.1 - key * .5 + max(-q.y, 0.) * .5, 0., .75));
   gl_FragColor = vec4(color, 1.);
 }`;
 
-// Unframed artwork: edges dissolve through noise, lens blur, and highlight bloom.
+// Unframed artwork: edges dissolve through noise and lens blur. No bloom: it burned light images to white.
 const ART_FS = `${NOISE}
-uniform sampler2D tex; uniform float alpha; uniform float blur; uniform float gain; uniform float seed; uniform float feather;
+uniform sampler2D tex; uniform float alpha; uniform float blur; uniform float gain; uniform float seed;
 varying vec2 uv;
 vec4 tap(vec2 o, float bias) { return texture2D(tex, uv + o, bias); }
 void main() {
-  vec4 sum = vec4(0.); vec3 halo = vec3(0.);
+  vec4 sum = vec4(0.);
   float angle = hash(gl_FragCoord.xy) * 6.2831;
   for (int i = 0; i < TAPS; i++) {
     float f = (float(i) + .5) / float(TAPS);
     float a = angle + float(i) * 2.39996;
     vec2 dir = vec2(cos(a), sin(a)) * sqrt(f);
     sum += tap(dir * blur, blur * 40.);
-#if BLOOM
-    vec4 far = tap(dir * .06, 3.);
-    halo += max(far.rgb * far.a - .5, 0.);
-#endif
   }
   sum /= float(TAPS);
-  float lum = dot(sum.rgb, vec3(.299, .587, .114));
-  lum = smoothstep(.02, 1.05, lum) * gain;
   vec2 c = (uv - .5) * 2.;
   float edge = max(abs(c.x), abs(c.y)) * .55 + length(c) * .45 + (fbm(uv * 5. + seed) - .5) * .3;
   // Fade out before the frame edge so a straight cut never appears.
   float inside = 1. - smoothstep(.72, 1., max(abs(c.x), abs(c.y)));
-  float mask = mix(1., (1. - smoothstep(.55, 1.08, edge)) * inside, feather);
-  vec3 bloom = halo / float(TAPS) * .7 * mask;
+  float mask = (1. - smoothstep(.55, 1.08, edge)) * inside;
   float a = sum.a * mask * alpha;
-  // Artwork uses a blue tint; the wordmark keeps its own colors without dissolved edges.
-  vec3 color = mix(sum.rgb, mix(vec3(.04, .15, .25), vec3(.98, .995, 1.), clamp(lum, 0., 1.)), step(.5, feather));
-  gl_FragColor = vec4(color * a + bloom * alpha, a); // Premultiplied alpha.
+  // Artwork keeps its original colors, with a very faint blue shadow around it.
+  float shade = (1. - smoothstep(.55, 1., max(abs(c.x), abs(c.y)))) * .16 * alpha;
+  gl_FragColor = vec4(sum.rgb * gain * a + vec3(.45, .72, .90) * shade * (1. - a), a + shade * (1. - a)); // Premultiplied alpha.
 }`;
 
 const DUST_VS = `
@@ -103,21 +96,20 @@ void main() {
   float veil = smoothstep(.38, .9, length(c)) * .5;
   float g = hash(gl_FragCoord.xy + fract(time * vec2(37.7, 19.3)) * 191.) - .5;
   float grain = abs(g) * .05 * (1. - fade);
-  vec3 tint = mix(vec3(.74, .88, .96), vec3(.957, .973, .98), fade);
+  vec3 tint = mix(vec3(.90, .95, .98), vec3(.957, .973, .98), fade);
   float cover = clamp(veil + fade, 0., 1.);
   vec3 speck = vec3(step(0., g)) * vec3(1.) + vec3(1. - step(0., g)) * vec3(.2, .35, .48);
   gl_FragColor = vec4(tint * cover * (1. - grain) + speck * grain, cover + grain * (1. - cover));
 }`;
 
 export interface Layer {
-  /** Texture index: 0..n-1 are the artworks; n is the wordmark. */
+  /** Texture index of the artwork. The wordmark is a DOM image over the canvas, so it stays sharp. */
   texture: number;
   /** Centro e meia largura/altura em pixels CSS. */
   x: number; y: number; w: number; h: number;
   alpha: number;
   blur: number;
   gain: number;
-  feather: number;
 }
 
 export interface Frame {
@@ -133,10 +125,10 @@ const SIZE = 1024;
 
 const defines = (tier: Tier) => {
   const t = TIERS[tier];
-  return `#define OCTAVES ${t.octaves}\n#define TAPS ${t.taps}\n#define BLOOM ${t.bloom ? 1 : 0}\n#define WARP ${t.warp ? 1 : 0}\n`;
+  return `#define OCTAVES ${t.octaves}\n#define TAPS ${t.taps}\n#define WARP ${t.warp ? 1 : 0}\n`;
 };
 
-export function createIntroScene(canvas: HTMLCanvasElement, sources: string[], mark: string) {
+export function createIntroScene(canvas: HTMLCanvasElement, sources: string[]) {
   const context = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' });
   if (!context) return null;
   const gl: WebGLRenderingContext = context;
@@ -217,17 +209,6 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[], m
     image.src = src;
   });
 
-  const logo = new Image();
-  logo.onload = () => {
-    if (disposed) return;
-    const word = document.createElement('canvas');
-    word.width = 1200;
-    word.height = 600;
-    word.getContext('2d')?.drawImage(logo, 20, 300 - (1160 * logo.naturalHeight) / logo.naturalWidth / 2, 1160, (1160 * logo.naturalHeight) / logo.naturalWidth);
-    upload(sources.length, word, 2);
-  };
-  logo.src = mark;
-
   return {
     renderer,
     aspect: (index: number) => textures[index]?.aspect,
@@ -268,6 +249,16 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[], m
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      // Dust goes right after the sky, so it stays behind the artworks (wordmark and text are DOM, above the canvas).
+      // biome-ignore lint/correctness/useHookAtTopLevel: WebGLRenderingContext.useProgram is not a React hook.
+      gl.useProgram(dust.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, motes);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.uniform1f(dust.at('time'), frame.time);
+      gl.uniform1f(dust.at('travel'), frame.travel);
+      gl.uniform1f(dust.at('dpr'), dpr);
+      gl.drawArrays(gl.POINTS, 0, TIERS[tier].particles);
+
       full(art);
       for (const layer of frame.layers) {
         const loaded = textures[layer.texture];
@@ -277,19 +268,9 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[], m
         gl.uniform1f(art.at('alpha'), layer.alpha);
         gl.uniform1f(art.at('blur'), layer.blur);
         gl.uniform1f(art.at('gain'), layer.gain);
-        gl.uniform1f(art.at('feather'), layer.feather);
         gl.uniform1f(art.at('seed'), layer.texture * 3.7);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
-
-      // biome-ignore lint/correctness/useHookAtTopLevel: WebGLRenderingContext.useProgram is not a React hook.
-      gl.useProgram(dust.p);
-      gl.bindBuffer(gl.ARRAY_BUFFER, motes);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-      gl.uniform1f(dust.at('time'), frame.time);
-      gl.uniform1f(dust.at('travel'), frame.travel);
-      gl.uniform1f(dust.at('dpr'), dpr);
-      gl.drawArrays(gl.POINTS, 0, TIERS[tier].particles);
 
       full(film);
       gl.uniform2f(film.at('view'), canvas.width, canvas.height);
