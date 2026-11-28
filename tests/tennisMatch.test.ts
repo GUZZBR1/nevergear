@@ -466,3 +466,46 @@ it('does not carry the fast-serve trail into the next point', () => {
     game.dispose();
   }
 });
+
+it.each([['player', 'milestone'], ['opponent', 'failure']] as const)('celebrates a game only when the %s who wins it is the player', (winner, cue) => {
+  const audio = { milestone: vi.fn(), failure: vi.fn(), success: vi.fn(), say: vi.fn(), cheer: vi.fn(), crowdReact: vi.fn() };
+  const game = new TennisGame(document.createElement('canvas'), () => {}, audio as never);
+  const state = game as unknown as { score: TennisScoreState; endPoint(winner: string, headline: string, now: number): void };
+  try {
+    for (let point = 0; point < 4; point += 1) state.endPoint(winner, 'PONTO', 1000);
+    expect(state.score.games[winner]).toBe(1);
+    expect(audio[cue]).toHaveBeenCalled();
+    expect(audio.milestone).toHaveBeenCalledTimes(winner === 'player' ? 1 : 0);
+  } finally {
+    game.dispose();
+  }
+});
+
+it('draws the player where the point starts, with the ball in the hand', () => {
+  const { game, state } = match();
+  const drawn = state as unknown as { playerX: number; visualPlayerX: number };
+  try {
+    drawn.visualPlayerX = -2.5;
+    state.startPoint(1000);
+    expect(drawn.playerX).not.toBe(0);
+    expect(drawn.visualPlayerX).toBe(drawn.playerX);
+  } finally {
+    game.dispose();
+  }
+});
+
+it.each([[1, 0], [2, 1]])('gasps at a net ball after %i returns: %i time(s)', (returns, gasps) => {
+  const audio = { netHit: vi.fn(), crowdReact: vi.fn() };
+  const game = new TennisGame(document.createElement('canvas'), () => {}, audio as never);
+  const state = game as unknown as { ball: BallState; phase: { kind: string }; opponentReturns: number; stepBall(dt: number, now: number): void };
+  try {
+    state.phase = { kind: 'rally' };
+    state.opponentReturns = returns;
+    state.ball = createBall({ x: 0, y: 0.5, z: 0.05 }, { x: 0, y: 0, z: -10 }, 'player');
+    state.stepBall(1 / 60, 1000);
+    expect(audio.netHit).toHaveBeenCalledTimes(1);
+    expect(audio.crowdReact).toHaveBeenCalledTimes(gasps);
+  } finally {
+    game.dispose();
+  }
+});

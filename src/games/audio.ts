@@ -5,7 +5,15 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/** Soft clipping curve of the arcade bus: `tanh` over the -1..1 input range. */
+function saturationCurve(): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(256);
+  for (let i = 0; i < curve.length; i += 1) curve[i] = Math.tanh(((2 * i) / (curve.length - 1) - 1) * 2.2);
+  return curve;
+}
+
 export class ProceduralAudio {
+  private sfxBuses = new WeakMap<AudioContext, AudioNode>();
   private context?: AudioContext;
   private muted = false;
   private language: Lang = 'pt';
@@ -32,7 +40,7 @@ export class ProceduralAudio {
     if (muted && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   }
 
-  hit(power = 0.5): void {
+  hit(power = 0.5, output?: AudioNode): void {
     if (!this.context || this.muted) return;
     const now = this.context.currentTime;
     const osc = this.context.createOscillator();
@@ -44,14 +52,24 @@ export class ProceduralAudio {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.18 + amount * 0.2, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    osc.connect(gain).connect(this.context.destination);
+    osc.connect(gain).connect(output ?? this.context.destination);
     osc.start(now); osc.stop(now + 0.17);
   }
 
   /** Racket on ball: a bright click of strings over the body of the hit. */
-  racket(power = 0.5): void {
-    this.hit(power);
-    this.noise(0.05, 0.25 + 0.2 * power, 2600);
+  racket(power = 0.5, pan = 0): void {
+    if (!this.context || this.muted) return;
+    const output = this.sfxOutput(this.context, pan);
+    this.hit(power, output);
+    this.noise(0.05, 0.25 + 0.2 * power, 2600, 0, output);
+  }
+
+  /** The ball into the net: a muffled slap of cord over a short low pulse. */
+  netHit(pan = 0): void {
+    if (!this.context || this.muted) return;
+    const output = this.sfxOutput(this.context, pan);
+    this.noiseBurst({ type: 'lowpass', frequency: 550, peak: 0.22, attack: 0.002, duration: 0.12, output });
+    this.tone(90, 0.09, 0.12, 'sine', 0, output);
   }
 
   /** A short burst of applause. */
@@ -69,7 +87,7 @@ export class ProceduralAudio {
     speechSynthesis.speak(call);
   }
 
-  private noise(duration: number, volume: number, frequency: number, delay = 0): void {
+  private noise(duration: number, volume: number, frequency: number, delay = 0, output?: AudioNode): void {
     if (!this.context || this.muted) return;
     const startAt = this.context.currentTime + delay;
     const buffer = this.context.createBuffer(1, Math.ceil(this.context.sampleRate * duration), this.context.sampleRate);
@@ -82,7 +100,7 @@ export class ProceduralAudio {
     filter.frequency.value = frequency;
     const gain = this.context.createGain();
     gain.gain.value = volume;
-    source.connect(filter).connect(gain).connect(this.context.destination);
+    source.connect(filter).connect(gain).connect(output ?? this.context.destination);
     source.start(startAt);
   }
 
@@ -103,9 +121,13 @@ export class ProceduralAudio {
     osc.start(now); osc.stop(now + 0.1);
   }
 
-  bounce(intensity = 0.5): void {
+  bounce(intensity = 0.5, pan = 0): void {
+    if (!this.context || this.muted) return;
+    const output = this.sfxOutput(this.context, pan);
     const amount = Math.max(0, Math.min(1, intensity));
-    this.tone(88 + amount * 32, 0.07, 0.06 + amount * 0.05, 'sine');
+    this.tone(88 + amount * 32, 0.07, 0.06 + amount * 0.05, 'sine', 0, output);
+    // The scuff of the court under the thump.
+    this.noiseBurst({ type: 'bandpass', frequency: 1100, peak: 0.04 + amount * 0.08, attack: 0.001, duration: 0.022, output });
   }
 
   success(intensity = 1): void {
@@ -125,7 +147,8 @@ export class ProceduralAudio {
     this.tone(784, 0.28, 0.14, 'triangle', 0.24);
   }
 
-  whoosh(power = 0.5): void {
+  whoosh(power = 0.5, pan = 0): void {
+    if (!this.context || this.muted) return;
     const amount = clamp01(power);
     const duration = 0.14 + amount * 0.12;
     this.noiseBurst({
@@ -136,6 +159,7 @@ export class ProceduralAudio {
       peak: 0.08 + amount * 0.16,
       attack: 0.03,
       duration,
+      output: this.sfxOutput(this.context, pan),
     });
   }
 
@@ -170,6 +194,36 @@ export class ProceduralAudio {
     this.tone(52, 0.24, 0.32, 'sine');
   }
 
+  /** Where an impact sound goes: the shared arcade bus, panned when the browser can. */
+  private sfxOutput(context: AudioContext, pan: number): AudioNode {
+    const bus = this.sfxDestination(context);
+    if (pan === 0 || typeof context.createStereoPanner !== 'function') return bus;
+    const panner = context.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(bus);
+    return panner;
+  }
+
+  /** Saturation into a compressor, built once per context; plain output where either is missing. */
+  private sfxDestination(context: AudioContext): AudioNode {
+    const cached = this.sfxBuses.get(context);
+    if (cached) return cached;
+    if (typeof context.createWaveShaper !== 'function' || typeof context.createDynamicsCompressor !== 'function') {
+      return context.destination;
+    }
+    const shaper = context.createWaveShaper();
+    shaper.curve = saturationCurve();
+    const compressor = context.createDynamicsCompressor();
+    compressor.threshold.value = -18;
+    compressor.ratio.value = 12;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.1;
+    shaper.connect(compressor);
+    compressor.connect(context.destination);
+    this.sfxBuses.set(context, shaper);
+    return shaper;
+  }
+
   bell(kind: 'round' | 'ko'): void {
     if (kind === 'round') {
       // round bell: three quick dings
@@ -194,7 +248,7 @@ export class ProceduralAudio {
     });
   }
 
-  private tone(frequency: number, duration: number, volume: number, type: OscillatorType, delay = 0): void {
+  private tone(frequency: number, duration: number, volume: number, type: OscillatorType, delay = 0, output?: AudioNode): void {
     if (!this.context || this.muted) return;
     const startAt = this.context.currentTime + delay;
     const oscillator = this.context.createOscillator();
@@ -204,7 +258,7 @@ export class ProceduralAudio {
     gain.gain.setValueAtTime(0.0001, startAt);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume), startAt + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
-    oscillator.connect(gain).connect(this.context.destination);
+    oscillator.connect(gain).connect(output ?? this.context.destination);
     oscillator.start(startAt);
     oscillator.stop(startAt + duration + 0.01);
   }
@@ -242,9 +296,10 @@ export class ProceduralAudio {
     attack: number;
     duration: number;
     delay?: number;
+    output?: AudioNode;
   }): void {
     if (!this.context || this.muted) return;
-    const { frequency, endFrequency, type = 'bandpass', q = 1, peak, attack, duration, delay = 0 } = options;
+    const { frequency, endFrequency, type = 'bandpass', q = 1, peak, attack, duration, delay = 0, output } = options;
     const startAt = this.context.currentTime + delay;
     const source = this.context.createBufferSource();
     source.buffer = this.noiseBuffer(this.context);
@@ -260,7 +315,7 @@ export class ProceduralAudio {
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(this.context.destination);
+    gain.connect(output ?? this.context.destination);
     source.start(startAt);
     source.stop(startAt + duration + 0.01);
   }
