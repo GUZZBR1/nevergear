@@ -382,11 +382,11 @@
 .boxing-impact-vignette.block { background: radial-gradient(circle at 50% 50%, transparent 60%, rgba(126, 200, 255, .44) 100%); animation: boxing-impact-pulse .14s ease-out forwards; }
 .boxing-impact-vignette.taken { background: radial-gradient(circle at 50% 50%, transparent 42%, rgba(220, 38, 38, .72) 100%); box-shadow: inset 0 0 48px rgba(180, 15, 15, .55); animation: boxing-impact-taken .34s ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .boxing-impact-vignette.taken { animation-name: boxing-impact-pulse; } }
-/* Speed lines nas bordas em golpe pesado, contra-ataque e KO */
+/* Speed lines at the edges on heavy hits, counters and KOs */
 .boxing-impact-vignette.heavy::after { content: ''; position: absolute; inset: 0; background: repeating-conic-gradient(rgba(255, 255, 255, .55) 0deg .6deg, transparent .6deg 6deg); mask-image: radial-gradient(circle at 50% 50%, transparent 45%, #000 80%); }
 .boxing-low-hp { position: absolute; inset: 0; pointer-events: none; z-index: 3; box-shadow: inset 0 0 80px rgba(200, 20, 20, .75); animation: boxing-low-hp .9s ease-in-out infinite alternate; }
 @keyframes boxing-low-hp { from { opacity: .3; } to { opacity: .85; } }
-/* Janela de contra-ataque: brilho periférico; num ::after porque o canvas cobriria a sombra do próprio viewport */
+/* Counter window: peripheral glow; on an ::after because the canvas would cover the viewport's own shadow */
 .game-viewport.is-counter::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 3; box-shadow: inset 0 0 36px rgba(93, 255, 106, .38), inset 0 0 90px rgba(80, 240, 220, .3); animation: boxing-counter .35s ease-in-out infinite alternate; }
 @keyframes boxing-counter { from { opacity: .55; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .game-viewport.is-counter::after { animation: none; } }
