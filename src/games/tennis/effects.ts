@@ -4,9 +4,17 @@ import type { QualityTier } from '../core/qualityGovernor';
 const SHAKE_S = 0.18;
 const FLASH_S = 0.22;
 const TRAIL = 9;
+/** From this power on a stroke freezes the picture for an instant and punches the view in. */
+const HEAVY_POWER01 = 0.82;
+const HITSTOP_S = 0.045;
+const ZOOM_DEG = 2.2;
+const ZOOM_S = 0.18;
 
 /** What makes a stroke felt and timed: the "hit now" ring, the impact flash, camera shake and ball trail. */
-export function createTennisEffects(scene: THREE.Scene) {
+export function createTennisEffects(
+  scene: THREE.Scene,
+  reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+) {
   const flat = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 36), flat(0xffffff, 0.85));
   ring.rotation.x = -Math.PI / 2;
@@ -27,6 +35,8 @@ export function createTennisEffects(scene: THREE.Scene) {
   let flashAge = FLASH_S;
   let shake = 0;
   let strength = 0;
+  let hitstopS = 0;
+  let zoomAge = ZOOM_S;
 
   return {
     setQuality(tier: QualityTier): void {
@@ -34,11 +44,20 @@ export function createTennisEffects(scene: THREE.Scene) {
       history.length = Math.min(history.length, trailCount * 2);
       for (let i = trailCount; i < trail.length; i += 1) trail[i]!.visible = false;
     },
+    reducedMotion,
+    /** Time the picture still holds on the latest heavy contact. */
+    get hitstopS(): number { return hitstopS; },
+    /** Field of view to take away from the camera right now. */
+    get zoomDeg(): number { return reducedMotion ? 0 : ZOOM_DEG * Math.max(0, 1 - zoomAge / ZOOM_S); },
     impact(position: { x: number; y: number; z: number }, power01: number): void {
       flash.position.set(position.x, Math.max(0.3, position.y), position.z);
       flashAge = 0;
       shake = SHAKE_S;
       strength = 0.05 + 0.1 * power01;
+      if (power01 >= HEAVY_POWER01) {
+        hitstopS = HITSTOP_S;
+        zoomAge = 0;
+      }
     },
     /** `secondsToContact` undefined hides the ring; it closes onto the target as the ball arrives. */
     timing(x: number, z: number, secondsToContact: number | undefined, windowS: number): void {
@@ -67,7 +86,9 @@ export function createTennisEffects(scene: THREE.Scene) {
       flash.material.opacity = Math.max(0, 1 - flashAge / FLASH_S);
       flash.quaternion.copy(camera.quaternion);
       shake = Math.max(0, shake - dt);
-      const amount = strength * (shake / SHAKE_S);
+      hitstopS = Math.max(0, hitstopS - dt);
+      zoomAge = Math.min(ZOOM_S, zoomAge + dt);
+      const amount = reducedMotion ? 0 : strength * (shake / SHAKE_S);
       camera.position.x += Math.sin(shake * 190) * amount;
       camera.position.y += Math.cos(shake * 150) * amount * 0.7;
     },

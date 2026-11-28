@@ -14,7 +14,7 @@ import {
   MAX_FRAME_DELTA_SECONDS,
 } from '../core/fixedStepTiming';
 import { RestartGesture } from '../core/restartGesture';
-import { createAthlete, createRacket } from './athlete';
+import { createAthlete, createRacket, expDamp } from './athlete';
 import { createTennisEffects } from './effects';
 import { buildTennisStadium } from './stadium';
 import { LEARNING_TRAVEL, TennisTutorial } from './tutorial';
@@ -71,6 +71,13 @@ const SERVE_CONTACT_HEIGHT = 2.4;
 /** Beyond this, a mistimed serve would leave the service box. */
 const SERVE_TIMING_SPREAD_MS = 150;
 const SWING_TRACKING_STALE_MS = 300;
+const CAMERA_FOV_DEG = 48;
+const NET_SHAKE_S = 0.25;
+/** Opponent returns from which a point counts as a long rally. */
+const LONG_RALLY_RETURNS = 4;
+const BOUNCE_RING_COLOR = 0xe7f8a4;
+const OUT_RING_COLOR = 0xff5c5c;
+const panAt = (x: number) => Math.max(-0.6, Math.min(0.6, x / 6));
 
 const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   'Faça uma raquetada para sacar': 'Swing the racket to serve',
@@ -174,7 +181,7 @@ const nowMs = () => performance.now();
 
 export class TennisGame {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+  private readonly camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, 1, 0.1, 200);
   private readonly ballMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.17, 16, 12),
     new THREE.MeshStandardMaterial({ color: 0xd8ff54, emissive: 0x4d7020, emissiveIntensity: 0.45 }),
@@ -182,11 +189,10 @@ export class TennisGame {
   private readonly player = createAthlete(0xf79432, 0);
   private readonly opponent = createAthlete(0x49b5dd, Math.PI);
   private readonly ballShadow = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), new THREE.MeshBasicMaterial({ color: 0x163529, transparent: true, opacity: 0.38 }));
-  private readonly bounceRing = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 28), new THREE.MeshBasicMaterial({ color: 0xe7f8a4, transparent: true, depthWrite: false }));
+  private readonly bounceRing = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 28), new THREE.MeshBasicMaterial({ color: BOUNCE_RING_COLOR, transparent: true, depthWrite: false }));
   private bounceAge = 1;
   private playerStride = 0;
   private opponentStride = 0;
-  private playerMotion = 0;
   private opponentMotion = 0;
   private swingDirection = 1;
   private serveStroke = false;
@@ -223,6 +229,16 @@ export class TennisGame {
   private readonly effects: ReturnType<typeof createTennisEffects>;
   private readonly crowd: THREE.Object3D[];
   private cheerS = 0;
+  private readonly net: THREE.Object3D;
+  private netShakeS = 0;
+  /** A smash or a clean winner leaves a streak while it is the player's ball. */
+  private hotShot = false;
+  private swingPower = 0.6;
+  /** Drawn positions that ease toward the simulated ones; the simulation never reads them. */
+  private visualPlayerX = 0;
+  private camX = 0;
+  private lookX = 0;
+  private readonly ballAxis = new THREE.Vector3();
   private renderedAtMs = 0;
   private readonly hudTimer: number;
 
@@ -272,7 +288,9 @@ export class TennisGame {
     this.language = options.language ?? 'pt';
     this.randomState = (options.randomSeed ?? Math.floor(Math.random() * 0x100000000)) >>> 0;
     this.racketHand = options.initialRacketHand ?? 'right';
-    this.crowd = buildTennisStadium(this.scene).crowd;
+    const stadium = buildTennisStadium(this.scene);
+    this.crowd = stadium.crowd;
+    this.net = stadium.net;
     this.effects = createTennisEffects(this.scene);
     this.player.grip.add(createRacket(0x2563c9));
     this.opponent.grip.add(createRacket(0xcf3d3d));
@@ -314,6 +332,8 @@ export class TennisGame {
       this.swingAnimT = SWING_ANIM_START;
       this.swingLift = 0;
       this.serveStroke = this.phase.kind === 'player-serve';
+      this.swingPower = 0.6;
+      this.audio?.whoosh(0.45, panAt(this.ball?.position.x ?? this.playerX));
       return;
     }
     if (event.type !== 'swing') return;
@@ -321,6 +341,7 @@ export class TennisGame {
       this.tutorialSwing(event);
       return;
     }
+    this.swingPower = event.power01;
     const height = strokeHeight(event.contactY ?? 0, event.side);
     this.swingLift = height === 'high' ? 1 : height === 'low' ? -1 : 0;
     this.resolveSwing({
@@ -469,7 +490,7 @@ export class TennisGame {
     this.tossedWith = hand;
     this.ball = createBall({ x: this.playerX - SERVE_HOLD_X_OFFSET, y: SERVE_HOLD_HEIGHT, z: BASELINE_Z + 0.25 }, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
     this.setFeedback(step === 'serve' ? 'BATA!' : '✔ LANÇAMENTO', 'good');
-    this.audio?.bounce(0.5);
+    this.audio?.bounce(0.5, panAt(this.ball.position.x));
     this.checkTutorialDone();
   }
 
@@ -478,7 +499,7 @@ export class TennisGame {
     if (!this.tutorial!.swing(event)) return;
     const name = event.side === 'forehand' ? 'FOREHAND' : 'BACKHAND';
     this.setFeedback(step === 'serve' ? '✔ SAQUE' : `✔ ${name}`, 'good');
-    this.audio?.racket(0.6);
+    this.audio?.racket(0.6, panAt(this.playerX));
     // Send a ball off the racket, so the stroke is felt here too.
     const from = { x: this.playerX + SERVE_CONTACT_X_OFFSET, y: 1.2, z: PLAYER_HOME_Z - 0.6 };
     this.ball = createBall(from, solveOverNet(from, { x: event.side === 'forehand' ? -2 : 2, z: -7 }, 1), 'player');
@@ -649,8 +670,10 @@ export class TennisGame {
     this.lastSimulationTimeMs = Math.max(this.lastSimulationTimeMs, now);
     this.lastWallTimeMs = wallNow;
     this.wallToSimulationOffsetMs = now - wallNow;
-    this.playOnce('player-racket', peakMs, () => this.audio?.racket(0.4 + 0.6 * outcome.quality01));
-    this.effects.impact(ballAtPeak.position, outcome.quality01);
+    this.playOnce('player-racket', peakMs, () => this.audio?.racket(0.4 + 0.6 * outcome.quality01, panAt(ballAtPeak.position.x)));
+    this.hotShot = outcome.smash || outcome.quality01 > 0.85;
+    // A smash or a fast serve hits as hard as it gets, however clean the timing was.
+    this.effects.impact(ballAtPeak.position, outcome.smash || this.fastServe ? 1 : outcome.quality01);
     for (let elapsed = 0; elapsed < lagSec && this.phase.kind === 'rally';) {
       const dt = Math.min(1 / 60, lagSec - elapsed);
       elapsed += dt;
@@ -826,7 +849,7 @@ export class TennisGame {
           this.servingFlight = true;
           this.phase = { kind: 'rally' };
           this.replaceFlightTape([{ tMs: now, ball: this.ball }]);
-          this.audio?.racket(0.5);
+          this.audio?.racket(0.5, panAt(from.x));
           this.status = 'Saque do adversário — prepare-se';
         }
         break;
@@ -841,6 +864,8 @@ export class TennisGame {
     this.playedEvents.clear();
     this.lastPlayerHitMs = Number.NEGATIVE_INFINITY;
     this.playerX = this.score.server === 'player' ? this.serveX : 0;
+    // Drawn there at once, so the player never starts apart from the ball in the hand.
+    this.visualPlayerX = this.playerX;
     this.opponentX = this.score.server === 'opponent' ? this.serveX : 0;
     this.opponentVelocity = 0;
     this.opponentReturns = 0;
@@ -859,6 +884,7 @@ export class TennisGame {
 
   private tossBall(now: number): void {
     this.tossedWith = undefined;
+    this.hotShot = false;
     const from = { x: this.playerX - SERVE_HOLD_X_OFFSET, y: SERVE_HOLD_HEIGHT, z: BASELINE_Z + 0.25 };
     // Held until a hand is lifted (setTossHand); thrown anyway after a while, so nobody gets stuck.
     this.ball = createBall({ ...from, y: SERVE_HOLD_HEIGHT }, { x: 0, y: 0, z: 0 }, 'player');
@@ -897,6 +923,11 @@ export class TennisGame {
       else {
         const crossing = timeAtPlane(before, 0, undefined, dt);
         const deadAt = now - dt * 1000 + Math.min(dt, crossing?.timeSeconds ?? dt) * 1000;
+        this.netShakeS = NET_SHAKE_S;
+        this.playOnce('net', deadAt, () => {
+          this.audio?.netHit(panAt(after.position.x));
+          if (this.opponentReturns >= 2) this.audio?.crowdReact(0.35);
+        });
         this.finishFlight(receiver, 'NA REDE!', now, deadAt);
       }
       return;
@@ -906,13 +937,15 @@ export class TennisGame {
       if (before.bounces === 0) {
         if (!legalLanding(impact.x, impact.z, before.lastHitter, this.servingFlight ? serviceSide(this.score.points) : undefined)) {
           if (this.servingFlight && before.bounces === 0) this.serveFault(receiver, now);
-          else this.finishFlight(receiver, 'FORA!', now, now - dt * 1000 + impact.seconds * 1000);
+          else {
+            this.markBounce(impact, OUT_RING_COLOR);
+            this.finishFlight(receiver, 'FORA!', now, now - dt * 1000 + impact.seconds * 1000);
+          }
           return;
         }
-        this.bounceRing.position.set(impact.x, 0.027, impact.z);
-        this.bounceAge = 0;
+        this.markBounce(impact, BOUNCE_RING_COLOR);
         const bounceAtMs = now - dt * 1000 + impact.seconds * 1000;
-        this.playOnce('bounce', bounceAtMs, () => this.audio?.bounce(0.35));
+        this.playOnce('bounce', bounceAtMs, () => this.audio?.bounce(0.35, panAt(impact.x)));
       }
       if (after.bounces >= 2) {
         const impactAtMs = now - dt * 1000 + impact.seconds * 1000;
@@ -934,6 +967,12 @@ export class TennisGame {
     }
 
     this.stepOpponentPlan(now);
+  }
+
+  private markBounce(impact: { x: number; z: number }, color: number): void {
+    this.bounceRing.material.color.setHex(color);
+    this.bounceRing.position.set(impact.x, 0.027, impact.z);
+    this.bounceAge = 0;
   }
 
   private stepOpponentPlan(now: number): void {
@@ -994,7 +1033,8 @@ export class TennisGame {
       ], plan.hitAtMs);
       this.opponentSwingT = 0;
       this.opponentServed = false;
-      this.playOnce('opponent-racket', plan.hitAtMs, () => this.audio?.racket(0.4));
+      const contactPan = panAt(returnedAtContact.position.x);
+      this.playOnce('opponent-racket', plan.hitAtMs, () => this.audio?.racket(0.4, contactPan));
       this.effects.impact(this.ball.position, 0.1);
     }
   }
@@ -1036,17 +1076,20 @@ export class TennisGame {
     if (result.matchWonBy) {
       this.phase = { kind: 'match-over' };
       this.status = result.matchWonBy === 'player' ? 'VOCÊ VENCEU A PARTIDA!' : 'Adversário venceu a partida';
-      this.audio?.milestone();
+      if (youWon) this.audio?.milestone();
+      else this.audio?.failure();
     } else if (result.gameWonBy) {
       this.phase = { kind: 'point-over', resumeAtMs: now + POINT_PAUSE_S * 1500 };
       this.status = result.gameWonBy === 'player' ? 'GAME SEU!' : 'Game do adversário';
-      this.audio?.milestone();
+      if (youWon) this.audio?.milestone();
+      else this.audio?.failure();
     } else {
       this.phase = { kind: 'point-over', resumeAtMs: now + POINT_PAUSE_S * 1000 };
       this.status = youWon ? 'Ponto seu!' : 'Ponto do adversário';
       if (youWon) this.audio?.success(1);
       else this.audio?.failure();
     }
+    if (this.opponentReturns >= LONG_RALLY_RETURNS) this.audio?.crowdReact(0.55);
     this.ball = null;
     this.replaceFlightTape([]);
     this.callScore(result);
@@ -1098,7 +1141,6 @@ export class TennisGame {
     const oppStep = motion.x - this.opponentX;
     this.opponentX = motion.x;
     this.opponentVelocity = motion.velocity;
-    this.playerMotion = step / Math.max(dt, 1e-6);
     this.opponentMotion = oppStep / Math.max(dt, 1e-6);
     this.playerStride += Math.abs(step);
     this.opponentStride += Math.abs(oppStep);
@@ -1115,10 +1157,16 @@ export class TennisGame {
     const dt = Math.min(0.05, Math.max(0, (at - this.renderedAtMs) / 1000));
     this.renderedAtMs = at;
     this.cheerS = Math.max(0, this.cheerS - dt);
-    for (const part of this.crowd) part.position.y = this.cheerS > 0 ? Math.abs(Math.sin(at / 90)) * 0.22 : 0;
+    const cheering = this.cheerS > 0 && !this.effects.reducedMotion;
+    for (const part of this.crowd) part.position.y = cheering ? Math.abs(Math.sin(at / 90)) * 0.22 : 0;
+    this.netShakeS = Math.max(0, this.netShakeS - dt);
+    const quiver = this.effects.reducedMotion ? 0 : Math.sin(this.netShakeS * 70) * (this.netShakeS / NET_SHAKE_S);
+    this.net.position.set(0, quiver * 0.02, quiver * 0.07);
+    // A heavy contact holds the ball and the player for an instant; only the picture, never the physics.
+    const frozen = this.effects.hitstopS > 0;
     if (this.ball) {
       this.ballMesh.visible = true;
-      this.ballMesh.position.set(this.ball.position.x, Math.max(0.18, this.ball.position.y), this.ball.position.z);
+      if (!frozen) this.poseBall(this.ball);
     } else {
       this.ballMesh.visible = false;
     }
@@ -1134,14 +1182,18 @@ export class TennisGame {
     }
     const playerServing = this.phase.kind === 'player-serve';
     const opponentServing = this.phase.kind === 'opponent-serve';
-    this.player.root.position.set(this.playerX, 0, playerServing ? BASELINE_Z + 0.45 : PLAYER_HOME_Z);
+    const drawnBefore = this.visualPlayerX;
+    this.visualPlayerX = expDamp(this.visualPlayerX, this.playerX, 28, dt);
+    // The legs follow what is on screen, not the simulated glide.
+    const drawnSpeed = dt > 0 ? (this.visualPlayerX - drawnBefore) / dt : 0;
+    this.player.root.position.set(this.visualPlayerX, 0, playerServing ? BASELINE_Z + 0.45 : PLAYER_HOME_Z);
     this.opponent.root.visible = this.phase.kind !== 'tutorial';
     this.opponent.root.position.set(this.opponentX, 0, opponentServing ? -BASELINE_Z - 0.45 : OPPONENT_HOME_Z);
     const serving = this.phase.kind === 'player-serve' ? (this.holdingServe(this.lastSimulationTimeMs) ? 'hold' : 'toss') : undefined;
     const struck = this.serveStroke && this.swingAnimT < 1;
-    this.player.animate(this.playerStride, this.playerMotion, this.swingAnimT, this.swingDirection, this.readySide, struck ? 'strike' : serving, this.swingLift);
+    if (!frozen) this.player.animate(this.playerStride, drawnSpeed, this.swingAnimT, this.swingDirection, this.readySide, struck ? 'strike' : serving, this.swingLift, dt, this.swingPower);
     const opponentToss = this.phase.kind === 'opponent-serve' ? 'toss' : this.opponentServed && this.opponentSwingT < 1 ? 'strike' : undefined;
-    this.opponent.animate(this.opponentStride, -this.opponentMotion, this.opponentSwingT, 1, 0, opponentToss);
+    this.opponent.animate(this.opponentStride, -this.opponentMotion, this.opponentSwingT, 1, 0, opponentToss, 0, dt);
     const portrait = Math.max(0, 1.35 - this.camera.aspect);
     // Low and just behind the player, drifting with them, as in the console game; it steps in closer
     // for the player's own serve, so the ball in the hand and the toss can be read.
@@ -1149,17 +1201,50 @@ export class TennisGame {
     const closeUp = this.phase.kind === 'player-serve' || (this.serveStroke && this.swingAnimT < 1);
     this.serveView += ((closeUp ? 1 : 0) - this.serveView) * Math.min(1, dt * 4);
     const blend = (rally: number, close: number) => rally + (close - rally) * this.serveView;
-    this.camera.position.set(blend(follow, this.playerX * 0.85), blend(5.2, 4.1) + portrait * 3, blend(16.2, 15.2) + portrait * 8);
-    this.camera.lookAt(blend(follow * 0.5, this.playerX * 0.6), blend(0.2, 0.5), blend(0, 3));
+    this.camX = expDamp(this.camX, blend(follow, this.playerX * 0.85), 7, dt);
+    this.lookX = expDamp(this.lookX, blend(follow * 0.5, this.playerX * 0.6), 9, dt);
+    this.camera.position.set(this.camX, blend(5.2, 4.1) + portrait * 3, blend(16.2, 15.2) + portrait * 8);
+    this.camera.lookAt(this.lookX, blend(0.2, 0.5), blend(0, 3));
+    const fov = CAMERA_FOV_DEG - this.effects.zoomDeg;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     const ball = this.ball;
     const incoming = ball && this.phase.kind === 'rally' && ball.lastHitter === 'opponent' && ball.velocity.z > 0.5;
-    this.effects.timing(
-      this.playerX,
-      DEFAULT_GEOMETRY.contactPlaneZ,
-      incoming ? (DEFAULT_GEOMETRY.contactPlaneZ - ball.position.z) / ball.velocity.z : undefined,
-      DEFAULT_GEOMETRY.maxTimingMs / 1000,
-    );
-    this.effects.step(dt, ball && this.fastServe && this.servingFlight ? this.ballMesh.position : undefined, this.camera);
+    const toServeS = this.phase.kind === 'player-serve' && !this.holdingServe(this.lastSimulationTimeMs)
+      ? (this.phase.idealHitMs - this.lastSimulationTimeMs) / 1000
+      : undefined;
+    if (toServeS !== undefined && Math.abs(toServeS) <= FAST_SERVE_MS / 1000) {
+      // The same ring as in a rally marks the top of the toss, where a stroke makes a fast serve.
+      this.effects.timing(this.visualPlayerX, BASELINE_Z + 0.35, toServeS, FAST_SERVE_MS / 1000);
+    } else {
+      this.effects.timing(
+        this.playerX,
+        DEFAULT_GEOMETRY.contactPlaneZ,
+        incoming ? (DEFAULT_GEOMETRY.contactPlaneZ - ball.position.z) / ball.velocity.z : undefined,
+        DEFAULT_GEOMETRY.maxTimingMs / 1000,
+      );
+    }
+    const streak = ball && ((this.fastServe && this.servingFlight) || (this.hotShot && ball.lastHitter === 'player'));
+    this.effects.step(dt, streak ? this.ballMesh.position : undefined, this.camera);
+  }
+
+  /** Flattened for an instant on a bounce, drawn out along its path when travelling fast. */
+  private poseBall(ball: BallState): void {
+    const mesh = this.ballMesh;
+    mesh.position.set(ball.position.x, Math.max(0.18, ball.position.y), ball.position.z);
+    const squash = this.bounceAge < 0.08 ? 1 - this.bounceAge / 0.08 : 0;
+    const speed = Math.hypot(ball.velocity.x, ball.velocity.y, ball.velocity.z);
+    if (squash > 0 || speed === 0) {
+      mesh.quaternion.identity();
+      mesh.scale.set(1 + 0.15 * squash, 1 - 0.3 * squash, 1 + 0.15 * squash);
+      return;
+    }
+    const stretch = 0.22 * Math.max(0, Math.min(1, (speed - 12) / 12));
+    this.ballAxis.set(ball.velocity.x, ball.velocity.y, ball.velocity.z).divideScalar(speed);
+    mesh.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, this.ballAxis);
+    mesh.scale.set(1 - stretch * 0.3, 1 + stretch, 1 - stretch * 0.3);
   }
 
   // ---------------------------------------------------------------- hud & lifecycle

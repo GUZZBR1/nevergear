@@ -408,3 +408,24 @@ describe('ProceduralAudio impact bus', () => {
     audio.dispose();
   });
 });
+
+describe('ProceduralAudio tennis placement', () => {
+  it('pans the racket, the bounce, the swing and the net toward the ball', async () => {
+    const pans: number[] = [];
+    class PanContext extends FakeAudioContext {
+      createStereoPanner() {
+        const pan = { value: 0 };
+        return { pan, connect: vi.fn(() => { pans.push(pan.value); }) };
+      }
+    }
+    vi.stubGlobal('AudioContext', PanContext);
+    const audio = new ProceduralAudio();
+    await audio.unlock();
+    audio.racket(0.5, -0.4);
+    audio.bounce(0.4, 0.3);
+    audio.whoosh(0.45, -0.2);
+    audio.netHit(0.6);
+    expect(pans).toEqual([-0.4, 0.3, -0.2, 0.6]);
+    audio.dispose();
+  });
+});

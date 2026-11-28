@@ -50,7 +50,8 @@ function box(scene: THREE.Scene, material: THREE.Material, w: number, h: number,
   return mesh;
 }
 
-function addCourt(scene: THREE.Scene): void {
+/** Returns the net, apart from the merged scenery, so it can quiver. */
+function addCourt(scene: THREE.Scene): THREE.Group {
   scene.add(grass(40, 60, -0.02, '#4f8f35', '#478230'));
   scene.add(grass(9.4, 22, 0, '#79b84a', '#67a63d'));
   const white = new THREE.MeshBasicMaterial({ color: 0xf6f7ea });
@@ -66,10 +67,14 @@ function addCourt(scene: THREE.Scene): void {
   for (let x = -NET_HALF_WIDTH; x <= NET_HALF_WIDTH; x += 0.13) strands.push(x, 0.04, 0, x, NET_HEIGHT, 0);
   for (let y = 0.04; y <= NET_HEIGHT; y += 0.1) strands.push(-NET_HALF_WIDTH, y, 0, NET_HALF_WIDTH, y, 0);
   const net = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(strands, 3));
-  scene.add(new THREE.LineSegments(net, new THREE.LineBasicMaterial({ color: 0xdfe8e2, transparent: true, opacity: 0.55 })));
-  box(scene, white, NET_HALF_WIDTH * 2, 0.07, 0.06, 0, NET_HEIGHT, 0);
+  const netGroup = new THREE.Group();
+  netGroup.name = 'tennis-net';
+  netGroup.add(new THREE.LineSegments(net, new THREE.LineBasicMaterial({ color: 0xdfe8e2, transparent: true, opacity: 0.55 })));
+  netGroup.add(box(scene, white, NET_HALF_WIDTH * 2, 0.07, 0.06, 0, NET_HEIGHT, 0));
+  scene.add(netGroup);
   const post = new THREE.MeshStandardMaterial({ color: WALL_DARK });
   for (const x of [-NET_HALF_WIDTH, NET_HALF_WIDTH]) box(scene, post, 0.16, 1.05, 0.16, x, 0.52, 0);
+  return netGroup;
 }
 
 function addWalls(scene: THREE.Scene): void {
@@ -167,7 +172,7 @@ function mergeStatic(scene: THREE.Scene): void {
   }
 }
 
-export function buildTennisStadium(scene: THREE.Scene): { crowd: THREE.Object3D[] } {
+export function buildTennisStadium(scene: THREE.Scene): { crowd: THREE.Object3D[]; net: THREE.Object3D } {
   const sky = createSkyDome();
   scene.add(sky.mesh);
   scene.fog = new THREE.Fog(sky.bottomColor, 34, 85);
@@ -175,10 +180,10 @@ export function buildTennisStadium(scene: THREE.Scene): { crowd: THREE.Object3D[
   const sun = new THREE.DirectionalLight(0xfff1cf, 2.4);
   sun.position.set(-6, 11, 7);
   scene.add(sun);
-  addCourt(scene);
+  const net = addCourt(scene);
   addWalls(scene);
   const crowd = addStands(scene);
   addTrees(scene);
   mergeStatic(scene);
-  return { crowd };
+  return { crowd, net };
 }

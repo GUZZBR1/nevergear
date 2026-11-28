@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 
+/** Frame-rate independent approach of `current` to `target`. */
+export function expDamp(current: number, target: number, lambda: number, dtS: number): number {
+  return current + (target - current) * (1 - Math.exp(-lambda * dtS));
+}
+
+const SPEED_RATE = 12;
+const SETTLE_RATE = 14;
+
 /** A Nevergear-style player: big head, tapered shirt, short legs, floating hands, racket in the right one. */
 export function createAthlete(shirt: number, facing: number) {
   const root = new THREE.Group();
@@ -62,53 +70,68 @@ export function createAthlete(shirt: number, facing: number) {
   // Warm for the forehand side, cool for the backhand, so the two never look alike.
   const tint = (side: number) => swooshPaint.color.setHex(side > 0 ? 0xffd34d : 0x59d7ff);
 
+  let smoothedSpeed = 0;
+  let clockS = 0;
+  const handTarget = new THREE.Vector3();
+
   return {
     root, grip,
     /**
      * `direction` is the side of the body the stroke starts from (1 right, -1 left); `ready` draws the
      * racket back to a side before the ball arrives; `serve` is the toss and the overhead strike.
      */
-    animate(stride: number, speed: number, swing: number, direction: number, ready: -1 | 0 | 1 = 0, serve?: 'hold' | 'toss' | 'strike', lift: -1 | 0 | 1 = 0) {
-      const step = Math.sin(stride * 9) * Math.min(1, Math.abs(speed) / 3);
+    animate(stride: number, speed: number, swing: number, direction: number, ready: -1 | 0 | 1 = 0, serve?: 'hold' | 'toss' | 'strike', lift: -1 | 0 | 1 = 0, dtS = 1 / 60, power01 = 0.6) {
+      clockS += dtS;
+      // Legs and lean wind up and down instead of switching with the position.
+      smoothedSpeed = expDamp(smoothedSpeed, speed, SPEED_RATE, dtS);
+      const pace = Math.abs(smoothedSpeed);
+      const step = Math.sin(stride * 9) * Math.min(1, pace / 3);
       const swinging = swing < 1;
+      const overhead = serve === 'strike' && swinging;
       // Fast through the ball, slower on the follow-through.
       const eased = 1 - (1 - swing) ** 2;
       // Angle around the body, 0 straight ahead: starts behind on the stroke side and wraps across.
       const angle = (2.3 - 4.2 * eased) * direction;
-      torso.rotation.set(0, swinging ? -angle * 0.4 : 0, -speed * 0.04);
-      torso.position.y = 0.6 + Math.abs(step) * 0.07;
+      // Breathing and a light bounce while waiting, fading out as the run takes over.
+      const idle = swinging || serve ? 0 : Math.sin(clockS * 4.2) * 0.018 * Math.max(0, 1 - pace);
+      torso.position.y = 0.6 + Math.abs(step) * 0.07 + idle;
+      const bank = -smoothedSpeed * 0.04;
+      const lean = -Math.min(0.12, pace * 0.025);
       legs[0]!.rotation.x = step * 0.7;
       legs[1]!.rotation.x = -step * 0.7;
       freeHand.position.set(-0.46, 0.2 + step * 0.08, -0.06 - step * 0.12);
-      if (serve === 'strike' && swinging) {
+      if (overhead) {
         // Overhead: from behind the head, up and down in front.
         const reach = -1.4 + 3.2 * eased;
         torso.rotation.set(-0.25 * Math.sin(Math.PI * swing), 0, 0);
         racketHand.position.set(0.3, 0.75 + Math.cos(reach) * 0.55, -Math.sin(reach) * 0.55);
         racketHand.rotation.set(-reach, 0, 0);
         grip.rotation.set(0, 0, 0);
+        swoosh.position.set(0.3, 1.35, 0);
+        swoosh.rotation.set(0, Math.PI / 2, -reach);
       } else if (swinging) {
+        torso.rotation.set(0, -angle * 0.4, bank);
         // A high stroke climbs from the knee to over the head; a low one stays down; between, a gentle rise.
         const [from, to] = lift > 0 ? [-0.15, 1.45] : lift < 0 ? [0.25, -0.25] : [0.22, 0.52];
         racketHand.position.set(Math.sin(angle) * 0.62, from + (to - from) * eased, -Math.cos(angle) * 0.62);
         // The streak sits at the height of the stroke and tilts with it.
-        swoosh.position.y = 0.6 + from + (to - from) * eased;
-        swoosh.rotation.x = -Math.PI / 2 + (lift > 0 ? 0.5 : 0);
+        swoosh.position.set(0, 0.6 + from + (to - from) * eased, 0);
+        swoosh.rotation.set(-Math.PI / 2 + (lift > 0 ? 0.5 : 0), 0, Math.PI / 2 - angle - (direction > 0 ? 0 : Math.PI * 1.1));
         // Lay the racket out radially, pointing away from the body.
         racketHand.rotation.set(0, -angle, 0);
         grip.rotation.set(-Math.PI / 2, 0, 0);
-      } else if (ready !== 0) {
-        // Racket drawn back on the side the ball is coming to: forehand open, backhand across.
-        const back = 1.35 * ready;
-        torso.rotation.set(0, -ready * 0.55, 0);
-        racketHand.position.set(Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
-        racketHand.rotation.set(0, -back, 0);
-        // Head tipped up, so the face of the racket shows from behind.
-        grip.rotation.set(-Math.PI / 4, 0, 0);
       } else {
-        racketHand.position.set(0.46, 0.2, -0.06);
-        racketHand.rotation.set(0, 0, 0);
-        grip.rotation.set(0, 0, -1.1);
+        // Out of a stroke the arm and trunk glide to their place instead of snapping there.
+        // Ready: racket drawn back on the side the ball is coming to, forehand open, backhand across,
+        // its head tipped up so the face shows from behind.
+        const back = 1.35 * ready;
+        if (ready !== 0) handTarget.set(Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
+        else handTarget.set(0.46, 0.2, -0.06);
+        const settle = (current: number, target: number) => expDamp(current, target, SETTLE_RATE, dtS);
+        torso.rotation.set(lean, settle(torso.rotation.y, -ready * 0.55), bank);
+        racketHand.position.lerp(handTarget, 1 - Math.exp(-SETTLE_RATE * dtS));
+        racketHand.rotation.set(settle(racketHand.rotation.x, 0), settle(racketHand.rotation.y, -back), settle(racketHand.rotation.z, 0));
+        grip.rotation.set(settle(grip.rotation.x, ready !== 0 ? -Math.PI / 4 : 0), settle(grip.rotation.y, 0), settle(grip.rotation.z, ready !== 0 ? 0 : -1.1));
       }
       // Ball held out to the side; the arm follows it up while the racket is cocked behind the head.
       if (serve === 'hold') freeHand.position.set(-0.85, 0.42, -0.2);
@@ -119,10 +142,10 @@ export function createAthlete(shirt: number, facing: number) {
         racketHand.rotation.set(0, 0, 0);
         grip.rotation.set(0.25, 0, -0.5);
       }
-      swoosh.visible = swinging && serve !== 'strike';
+      swoosh.visible = swinging;
+      swoosh.scale.setScalar(0.8 + 0.35 * power01);
       tint(direction);
-      swooshPaint.opacity = 0.75 * Math.sin(Math.PI * swing);
-      swoosh.rotation.z = Math.PI / 2 - angle - (direction > 0 ? 0 : Math.PI * 1.1);
+      swooshPaint.opacity = (0.4 + 0.5 * power01) * Math.sin(Math.PI * swing);
     },
   };
 }
