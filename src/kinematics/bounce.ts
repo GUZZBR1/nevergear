@@ -25,6 +25,19 @@ const HOLD_MS = 300;
 const MIN_HEAD_RATIO = 0.65;
 /** Running heads measured 0.054–0.097; walking with big arm swings stayed under 0.028 at its p90. */
 const MIN_HEAD_SPREAD_SW = 0.035;
+/** Relaxed head/hip spread floor used only when gliding vertical bounce is paired with lateral sway and verified periodicity. */
+const MIN_GENTLE_AUX_SPREAD_SW = 0.02;
+/**
+ * Vigorous alternating arm pumping introduces anti-phase shoulder roll (L = B + R, R_sh = B - R),
+ * pushing corr(L, R) below MIN_TOGETHER even while the shoulder midpoint (L + R)/2 and head/hips
+ * still bounce strongly in phase. Allowing roll down to -0.25 when both shoulders move symmetrically
+ * and head or hips strongly correlate with the midpoint rescues arm-pumping sprinters while still
+ * rejecting jitter, single-shoulder shrugs (balance = 0), and pure seesaw tilting (together = -1).
+ */
+const MIN_ROLL_TOGETHER = -0.25;
+const MIN_ROLL_BALANCE = 0.45;
+const MIN_ROLL_MID_CORR = 0.75;
+const MIN_HIP_MID_CORR = 0.7;
 /** A jump passes through running-sized bounces on its way up; only a run stays there. */
 const SUSTAIN_MS = 200;
 /** A noisy frame or two does not restart the wait. */
@@ -34,9 +47,10 @@ const RESUME_MS = 1000;
 /** The long window remembers the last strides; a flat recent stretch means the player already stopped. */
 const QUIET_WINDOW_MS = 450;
 const QUIET_SPREAD_SW = 0.012;
-const MIN_STEP_INTERVAL_MS = 220;
+/** Allows fast-feet sprinting up to ~340 spm while staying well above 1–2 frame camera noise. */
+const MIN_STEP_INTERVAL_MS = 175;
 
-type Sample = { t: number; left: number; right: number; head: number };
+type Sample = { t: number; left: number; right: number; head: number; hips: number };
 
 /** Removes the straight-line trend, so walking nearer or settling does not count as bouncing. */
 function detrend(times: readonly number[], values: readonly number[]): number[] {
@@ -48,6 +62,47 @@ function detrend(times: readonly number[], values: readonly number[]): number[] 
   return values.map((value, i) => value - v0 - slope * (times[i]! - t0));
 }
 
+/**
+ * Computes detrended spread (in shoulder widths) and Pearson correlation with the shoulder
+ * midpoint over only the finite samples of an auxiliary vertical fiducial (head or hips), so a
+ * single dropped frame never poisons the whole window.
+ */
+function auxiliaryStats(
+  times: readonly number[],
+  mids: readonly number[],
+  values: readonly number[],
+  width: number,
+): { spread: number; midCorr: number } {
+  const subTimes: number[] = [];
+  const subVals: number[] = [];
+  const subMids: number[] = [];
+  for (let i = 0; i < values.length; i += 1) {
+    const v = values[i]!;
+    if (Number.isFinite(v)) {
+      subTimes.push(times[i]!);
+      subVals.push(v);
+      subMids.push(mids[i]!);
+    }
+  }
+  const minCount = Math.max(4, Math.ceil(times.length * 0.6));
+  if (subTimes.length < minCount || subTimes[subTimes.length - 1]! - subTimes[0]! < MIN_SPAN_MS) {
+    return { spread: Number.NaN, midCorr: Number.NaN };
+  }
+  const aux = detrend(subTimes, subVals);
+  const mid = detrend(subTimes, subMids);
+  let aa = 0, mm = 0, am = 0;
+  for (let i = 0; i < aux.length; i += 1) {
+    const a = aux[i]!;
+    const m = mid[i]!;
+    aa += a * a;
+    mm += m * m;
+    am += a * m;
+  }
+  const spread = Math.sqrt(aa / aux.length) / width;
+  const midCorr = aa > 1e-12 && mm > 1e-12 ? am / Math.sqrt(aa * mm) : 0;
+  return { spread, midCorr };
+}
+
 /** Peak-to-peak travel of the shoulder midpoint. */
 function moved(samples: readonly Sample[]): number {
   const mids = samples.map((sample) => (sample.left + sample.right) / 2);
@@ -57,9 +112,21 @@ function moved(samples: readonly Sample[]): number {
 /** `rise` marks one stride's upward crossing, timed even before the run is confirmed. `riseAt` is
  * when the body crossed, interpolated between the two frames around it: frame timestamps alone are up
  * to a frame late, enough to pass a slow bob off as a stride. `witnessed` is false when the body was
- * already above at the first look, so the crossing's time is unknown. `candidate` is the raw per-frame window verdict before any sustain or hold: weak but honest evidence — the
- * together and head tests mean swaying without bouncing never produces it. */
-export interface Bounce { moving: boolean; rise: boolean; riseAt: number; witnessed: boolean; candidate: boolean }
+ * already above at the first look, so the crossing's time is unknown. `candidate` is the raw per-frame
+ * window verdict before any sustain or hold: weak but honest evidence — the together and head/hip tests
+ * mean swaying without bouncing never produces it. */
+export interface Bounce {
+  moving: boolean;
+  rise: boolean;
+  riseAt: number;
+  witnessed: boolean;
+  candidate: boolean;
+  spread: number;
+  coherent: boolean;
+  corroborated: boolean;
+  gentleCorroborated: boolean;
+  recentSpread: number;
+}
 
 export class BounceDetector {
   private samples: Sample[] = [];
@@ -71,23 +138,60 @@ export class BounceDetector {
   private lastRiseAt = Number.NEGATIVE_INFINITY;
 
   /** Heights are image y (growing downward) in the same units as the shoulder width. */
-  update(t: number, left: number, right: number, width: number, head: number): Bounce {
-    this.samples.push({ t, left, right, head });
+  update(t: number, left: number, right: number, width: number, head: number, hips = Number.NaN): Bounce {
+    this.samples.push({ t, left, right, head, hips });
     this.samples = this.samples.filter((sample) => t - sample.t <= WINDOW_MS);
-    if (t - this.samples[0]!.t < MIN_SPAN_MS) return { moving: this.isMoving(t), rise: false, riseAt: t, witnessed: false, candidate: false };
+    if (t - this.samples[0]!.t < MIN_SPAN_MS) {
+      return {
+        moving: this.isMoving(t),
+        rise: false,
+        riseAt: t,
+        witnessed: false,
+        candidate: false,
+        spread: 0,
+        coherent: false,
+        corroborated: false,
+        gentleCorroborated: false,
+        recentSpread: 0,
+      };
+    }
     const times = this.samples.map((sample) => sample.t);
     const l = detrend(times, this.samples.map((sample) => sample.left));
     const r = detrend(times, this.samples.map((sample) => sample.right));
+    const mids = this.samples.map((sample) => (sample.left + sample.right) / 2);
     let lr = 0, ll = 0, rr = 0, mid = 0;
     for (const [i, a] of l.entries()) { const b = r[i]!; lr += a * b; ll += a * a; rr += b * b; mid += ((a + b) / 2) ** 2; }
     const spread = Math.sqrt(mid / l.length) / width;
     const together = ll > 0 && rr > 0 ? lr / Math.sqrt(ll * rr) : 0;
+    const sideBalance = Math.max(ll, rr) > 0 ? Math.sqrt(Math.min(ll, rr) / Math.max(ll, rr)) : 0;
     const recent = this.samples.filter((sample) => t - sample.t <= QUIET_WINDOW_MS);
+    const headStats = auxiliaryStats(times, mids, this.samples.map((sample) => sample.head), width);
+    const hipStats = auxiliaryStats(times, mids, this.samples.map((sample) => sample.hips), width);
+
+    const rollCorroborated = (Number.isFinite(headStats.midCorr) && headStats.midCorr >= MIN_ROLL_MID_CORR)
+      || (Number.isFinite(hipStats.midCorr) && hipStats.midCorr >= MIN_ROLL_MID_CORR);
+    const coherent = together >= MIN_TOGETHER
+      || (together >= MIN_ROLL_TOGETHER && sideBalance >= MIN_ROLL_BALANCE && rollCorroborated);
+
+    // A head that cannot be read (NaN) does not veto: the shoulders still decide. When the runner
+    // stabilizes their gaze against the monitor, in-phase hip bounce can still corroborate the torso.
+    const headConfirmed = !(headStats.spread < MIN_HEAD_SPREAD_SW) && !(headStats.spread < spread * MIN_HEAD_RATIO);
+    const hipConfirmed = Number.isFinite(hipStats.spread)
+      && hipStats.spread >= MIN_SPREAD_SW
+      && hipStats.spread >= spread * MIN_HEAD_RATIO
+      && hipStats.midCorr >= MIN_HIP_MID_CORR;
+    const corroborated = headConfirmed || hipConfirmed;
+
+    const gentleHead = !(headStats.spread < MIN_GENTLE_AUX_SPREAD_SW) && !(headStats.spread < spread * MIN_HEAD_RATIO);
+    const gentleHip = Number.isFinite(hipStats.spread)
+      && hipStats.spread >= MIN_GENTLE_AUX_SPREAD_SW
+      && hipStats.spread >= spread * MIN_HEAD_RATIO
+      && hipStats.midCorr >= MIN_HIP_MID_CORR;
+    const gentleCorroborated = gentleHead || gentleHip;
+
+    const recentMovedSw = moved(recent) / width;
     // Old strides alone prove nothing: the body must also be moving in the latest frames.
-    const h = detrend(times, this.samples.map((sample) => sample.head));
-    const headSpread = Math.sqrt(h.reduce((sum, value) => sum + value * value, 0) / h.length) / width;
-    // A head that cannot be read (NaN) does not veto: the shoulders still decide.
-    const candidate = !(headSpread < MIN_HEAD_SPREAD_SW) && !(headSpread < spread * MIN_HEAD_RATIO) && spread >= MIN_SPREAD_SW && together >= MIN_TOGETHER && moved(recent) / width >= QUIET_SPREAD_SW;
+    const candidate = corroborated && spread >= MIN_SPREAD_SW && coherent && recentMovedSw >= QUIET_SPREAD_SW;
     if (candidate) {
       if (this.candidateSince === undefined || t - this.candidateAt > CANDIDATE_GAP_MS) this.candidateSince = t;
       this.candidateAt = t;
@@ -97,9 +201,11 @@ export class BounceDetector {
 
     const recentTimes = recent.map((sample) => sample.t);
     const recentMid = detrend(recentTimes, recent.map((sample) => (sample.left + sample.right) / 2));
+    const recentSpread = recentMid.length > 0
+      ? Math.sqrt(recentMid.reduce((sum, value) => sum + value * value, 0) / recentMid.length) / width
+      : 0;
     // Two frames straddling a tracking hole always look flat after detrending, so they prove nothing.
-    const quiet = recent.length >= 4 && t - recentTimes[0]! >= QUIET_WINDOW_MS * 0.7
-      && Math.sqrt(recentMid.reduce((sum, value) => sum + value * value, 0) / recentMid.length) / width < QUIET_SPREAD_SW;
+    const quiet = recent.length >= 4 && t - recentTimes[0]! >= QUIET_WINDOW_MS * 0.7 && recentSpread < QUIET_SPREAD_SW;
     if (quiet) this.until = Number.NEGATIVE_INFINITY;
 
     // One step per rise through the window's middle (image y falls as the body rises).
@@ -115,7 +221,18 @@ export class BounceDetector {
       // than the floor. An unwitnessed crossing falls back to its frame time.
       if (spread >= MIN_SPREAD_SW && riseAt - this.lastRiseAt >= MIN_STEP_INTERVAL_MS) { rise = true; this.lastRiseAt = riseAt; }
     } else if (this.above && height < -spread / 2) this.above = false;
-    return { moving: this.isMoving(t), rise, riseAt, witnessed, candidate };
+    return {
+      moving: this.isMoving(t),
+      rise,
+      riseAt,
+      witnessed,
+      candidate,
+      spread,
+      coherent,
+      corroborated,
+      gentleCorroborated,
+      recentSpread,
+    };
   }
 
   isMoving(t: number): boolean { return t <= this.until && t > this.blockedUntil; }

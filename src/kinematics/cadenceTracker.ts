@@ -1,5 +1,6 @@
 import { BounceDetector } from './bounce';
 import { median } from './math';
+import { analyzePeriodicity, type TimedValue } from './periodicity';
 import type { TorsoVerticalSample } from './torsoVertical';
 import { WalkDetector } from './walk';
 
@@ -65,7 +66,8 @@ const LATERAL_BRIDGE_CAP_MS = 4500;
 const STRIDES_CORROBORATING = 3;
 const STRIDE_MIN_SPM = 120;
 const STRIDE_MAX_INTERVAL_MS = 60_000 / STRIDE_MIN_SPM;
-const STRIDE_MIN_INTERVAL_MS = 60_000 / 260;
+/** Supports all-out fast-feet running in place up to 320 spm (previously capped at 260 spm). */
+const STRIDE_MIN_INTERVAL_MS = 60_000 / 320;
 /** Fastest-to-slowest ratio the corroborating strides may span — uneven bobbing is wider. */
 const STRIDE_REGULARITY = 1.6;
 /**
@@ -74,7 +76,62 @@ const STRIDE_REGULARITY = 1.6;
  * the longer window has to agree — its quantization error shrinks with every stride added.
  */
 const STRIDES_EXTENDED = 5;
+/**
+ * Normalized autocorrelation corroborates running cadence across missed shallow crossings,
+ * low/uneven CPU frame rates (10–18 fps), and fast-feet sprints up to ~324 spm, while strictly
+ * rejecting slow bobs (>= 500 ms), irregular chirps, and single jolts.
+ */
+const VERTICAL_PERIODIC_WINDOW_MS = 2000;
+const PERIODIC_MIN_MS = 185;
+const PERIODIC_MAX_MS = 495;
+const PERIODIC_SUSTAIN_MS = 250;
+const PERIODIC_GAP_MS = 120;
+/** Gentle vertical bounce floor when corroborated by lateral sway and running periodicity (farther-from-camera runners). */
+const GLIDING_MIN_SPREAD_SW = 0.022;
+/** Shoulder spread floor for centered periodic running when gaze stabilization damps head bounce into [0.020, 0.035). */
+const STABILIZED_MIN_SPREAD_SW = 0.03;
+const WEAK_VERTICAL_SPREAD_SW = 0.018;
+const RECENT_VERTICAL_FLOOR_SW = 0.012;
+/**
+ * Alternating knee lift (when hips and knees are clearly in frame): one full L-R cycle spans
+ * two steps (370–1000 ms = 120–324 spm) with a deep negative half-cycle trough. Detects smooth
+ * "gliding" runners even when their head and shoulders barely bounce, and never fires on arms.
+ */
+const KNEE_WINDOW_MS = 1600;
+const KNEE_RECENT_MS = 450;
+const KNEE_GAP_MS = 250;
+const KNEE_MIN_SPREAD_SW = 0.1;
+const KNEE_QUIET_SPREAD_SW = 0.04;
+const KNEE_MIN_CYCLE_MS = 370;
+const KNEE_MAX_CYCLE_MS = 1000;
+const KNEE_SUSTAIN_MS = 200;
 const SPEED_BY_CADENCE = [[40, 0.1], [100, 0.3], [137.5, 0.55], [200, 1]] as const;
+
+function trimWindow(window: TimedValue[], nowMs: number, maxAgeMs: number): void {
+  let retained = 0;
+  for (const entry of window) {
+    if (nowMs - entry.t <= maxAgeMs) {
+      window[retained] = entry;
+      retained += 1;
+    }
+  }
+  window.length = retained;
+}
+
+function rmsCentered(window: readonly TimedValue[], nowMs: number, maxAgeMs: number): number {
+  let count = 0;
+  let sum = 0;
+  for (const entry of window) {
+    if (nowMs - entry.t <= maxAgeMs) { sum += entry.value; count += 1; }
+  }
+  if (count < 2) return 0;
+  const mean = sum / count;
+  let sq = 0;
+  for (const entry of window) {
+    if (nowMs - entry.t <= maxAgeMs) sq += (entry.value - mean) ** 2;
+  }
+  return Math.sqrt(sq / count);
+}
 
 export function speedFromCadence(spm: number): number {
   if (spm <= 0) return 0;
@@ -105,6 +162,12 @@ export class CadenceTracker {
   private lastStrideAt = Number.NEGATIVE_INFINITY;
   private lateralWindow: { t: number; x: number; width: number }[] = [];
   private lateralActive = false;
+  private verticalWindow: TimedValue[] = [];
+  private periodicSince?: number;
+  private periodicAt = Number.NEGATIVE_INFINITY;
+  private kneeWindow: TimedValue[] = [];
+  private kneeSince?: number;
+  private kneeAt = Number.NEGATIVE_INFINITY;
   private suspended = false;
   private ranBeforeJump = false;
   /** Whether the last rise's time is trustworthy enough to measure an interval from. */
@@ -121,20 +184,36 @@ export class CadenceTracker {
     }
     this.suspended = suspend;
     let bounceCandidate = false;
-    if (suspend) { this.walk.reset(); this.walking = false; }
-    if (suspend) this.bounce.forgetJump(nowMs, this.ranBeforeJump);
+    let weakVertical = false;
+    let periodicEvidence = false;
+    let periodicSpm = 0;
+    let glidingRun = false;
+    let kneeRunning = false;
+    let kneeSpm = 0;
+    if (suspend) {
+      this.walk.reset();
+      this.walking = false;
+      this.verticalWindow = [];
+      this.periodicSince = undefined;
+      this.periodicAt = Number.NEGATIVE_INFINITY;
+      this.kneeWindow = [];
+      this.kneeSince = undefined;
+      this.kneeAt = Number.NEGATIVE_INFINITY;
+      this.bounce.forgetJump(nowMs, this.ranBeforeJump);
+    }
     if (sample && !suspend) {
-      this.lateralWindow.push({ t: sample.timestampMs, x: sample.shoulders.x, width: sample.shoulders.width });
+      const t = sample.timestampMs;
+      this.lateralWindow.push({ t, x: sample.shoulders.x, width: sample.shoulders.width });
       // Trim in place and accumulate over the window: no filtered copy or mapped x list per frame.
       let retained = 0;
       for (const entry of this.lateralWindow) {
-        if (sample.timestampMs - entry.t <= LATERAL_WINDOW_MS) {
+        if (t - entry.t <= LATERAL_WINDOW_MS) {
           this.lateralWindow[retained] = entry;
           retained += 1;
         }
       }
       this.lateralWindow.length = retained;
-      const span = sample.timestampMs - this.lateralWindow[0]!.t;
+      const span = t - this.lateralWindow[0]!.t;
       if (span >= LATERAL_MIN_SPAN_MS && this.lateralWindow.length >= 4) {
         const width = this.lateralWindow[Math.floor(this.lateralWindow.length / 2)]!.width;
         let sumX = 0;
@@ -146,8 +225,13 @@ export class CadenceTracker {
         if (rms >= LATERAL_ACTIVE_SW) this.lateralActive = true;
         else if (rms < 0.036) this.lateralActive = false;
       }
-      const bounce = this.bounce.update(sample.timestampMs, sample.shoulders.left, sample.shoulders.right, sample.shoulders.width, sample.shoulders.head);
+      const { left, right, width, head, x, hips, kneeDelta } = sample.shoulders;
+      const bounce = this.bounce.update(t, left, right, width, head, hips);
       bounceCandidate = bounce.candidate;
+      weakVertical = bounce.spread >= WEAK_VERTICAL_SPREAD_SW
+        && bounce.coherent
+        && bounce.gentleCorroborated
+        && bounce.recentSpread >= RECENT_VERTICAL_FLOOR_SW;
       // Right after a jump the window is still filling; the run it interrupted carries on meanwhile.
       this.moving = bounce.moving;
       if (bounce.rise) {
@@ -167,16 +251,79 @@ export class CadenceTracker {
           step = this.lastStepSide;
         }
       }
-      const { left, right, width, x } = sample.shoulders;
-      const { head } = sample.shoulders;
-      const walk = this.walk.update(sample.timestampMs, x, Number.isFinite(head) ? head : (left + right) / 2, width);
+
+      // Autocorrelation on raw shoulder-midpoint vertical motion: scale-invariant and immune to
+      // missed shallow zero crossings, low/uneven CPU FPS, and fast-feet cadence above 260 spm.
+      this.verticalWindow.push({ t, value: (left + right) / 2 });
+      trimWindow(this.verticalWindow, t, VERTICAL_PERIODIC_WINDOW_MS);
+      const verticalLive = bounce.coherent && bounce.recentSpread >= RECENT_VERTICAL_FLOOR_SW;
+      const periodicity = verticalLive
+        ? analyzePeriodicity(this.verticalWindow, PERIODIC_MIN_MS, PERIODIC_MAX_MS, {
+          windowMs: 1800,
+          minSpanMs: 1400,
+        })
+        : { periodic: false, periodMs: 0, regularity: 0 };
+      if (periodicity.periodic) {
+        if (this.periodicSince === undefined || t - this.periodicAt > PERIODIC_GAP_MS) this.periodicSince = t;
+        this.periodicAt = t;
+        if (t - this.periodicSince >= PERIODIC_SUSTAIN_MS) {
+          periodicEvidence = true;
+          periodicSpm = 60_000 / periodicity.periodMs;
+        }
+      } else if (t - this.periodicAt > PERIODIC_GAP_MS) {
+        this.periodicSince = undefined;
+      }
+
+      glidingRun = !this.moving
+        && periodicEvidence
+        && bounce.coherent
+        && bounce.gentleCorroborated
+        && bounce.recentSpread >= RECENT_VERTICAL_FLOOR_SW
+        && (bounce.spread >= STABILIZED_MIN_SPREAD_SW
+          || (this.lateralActive && bounce.spread >= GLIDING_MIN_SPREAD_SW));
+
+      // Alternating knee lift when legs are clearly inside frame: detects smooth full-body runners
+      // even when their head and shoulders stay completely flat.
+      if (Number.isFinite(kneeDelta)) {
+        this.kneeWindow.push({ t, value: kneeDelta / width });
+        trimWindow(this.kneeWindow, t, KNEE_WINDOW_MS);
+        const kneeSpread = rmsCentered(this.kneeWindow, t, 1000);
+        const kneeRecent = rmsCentered(this.kneeWindow, t, KNEE_RECENT_MS);
+        if (kneeSpread >= KNEE_MIN_SPREAD_SW && kneeRecent >= KNEE_QUIET_SPREAD_SW) {
+          const kneePeriod = analyzePeriodicity(this.kneeWindow, KNEE_MIN_CYCLE_MS, KNEE_MAX_CYCLE_MS, {
+            windowMs: KNEE_WINDOW_MS,
+            minSpanMs: 950,
+            maxLagMs: 1100,
+            minTrough: -0.35,
+            minR1: 0.55,
+            checkStationarity: false,
+          });
+          if (kneePeriod.periodic) {
+            if (this.kneeSince === undefined || t - this.kneeAt > KNEE_GAP_MS) this.kneeSince = t;
+            this.kneeAt = t;
+            if (t - this.kneeSince >= KNEE_SUSTAIN_MS) {
+              kneeRunning = true;
+              kneeSpm = 120_000 / kneePeriod.periodMs;
+            }
+          } else if (t - this.kneeAt > KNEE_GAP_MS) {
+            this.kneeSince = undefined;
+          }
+        } else {
+          this.kneeSince = undefined;
+        }
+      } else if (this.kneeWindow.length > 0 && t - this.kneeWindow[this.kneeWindow.length - 1]!.t > KNEE_GAP_MS) {
+        this.kneeWindow = [];
+        this.kneeSince = undefined;
+      }
+
+      const walk = this.walk.update(t, x, Number.isFinite(head) ? head : (left + right) / 2, width);
       this.walking = walk.walking;
       if (walk.walking && walk.spm > 0) {
         const spm = Math.min(MAX_WALK_SPM, Math.max(MIN_WALK_SPM, walk.spm));
         // Eased so a change of pace does not jerk the runner.
         this.walkSpm += (spm - this.walkSpm) * 0.08;
       }
-      if (walk.step && !this.moving) {
+      if (walk.step && !this.moving && !kneeRunning && !glidingRun) {
         this.lastStepSide = this.lastStepSide === 'left' ? 'right' : 'left';
         step = this.lastStepSide;
       }
@@ -184,16 +331,16 @@ export class CadenceTracker {
       this.moving = this.bounce.isMoving(nowMs);
       this.walking = false;
     }
+    const activeRun = this.moving || kneeRunning || glidingRun;
     // A rise long gone says nothing now; without this the stale history would corroborate any
     // single torso jolt back into running. The pace estimate keeps resetting on the next rise.
     if (nowMs - this.lastStepAt > MAX_STEP_INTERVAL_MS) this.intervals = [];
-    this.movingSince = this.moving ? Math.min(this.movingSince, nowMs) : Number.POSITIVE_INFINITY;
-    if (this.moving) this.lastStrideAt = nowMs;
-    // Sustained weight transfer with any vertical bounce at all is running; only lateral sway with a
-    // truly flat torso must hit the bridge cap. Weak candidacy never fires for sway — the together
-    // test sees the shoulders tilt against each other — so corroborated this way it is honest.
-    if (bounceCandidate && this.lateralActive) this.lastStrideAt = nowMs;
-    if (this.moving || this.lateralActive) this.lastMovingAt = nowMs;
+    this.movingSince = activeRun ? Math.min(this.movingSince, nowMs) : Number.POSITIVE_INFINITY;
+    if (activeRun) this.lastStrideAt = nowMs;
+    // Sustained weight transfer with any coherent vertical bounce at all is running; only lateral
+    // sway with a truly flat torso must hit the bridge cap.
+    if ((bounceCandidate || weakVertical) && this.lateralActive) this.lastStrideAt = nowMs;
+    if (activeRun || this.lateralActive) this.lastMovingAt = nowMs;
     // Corroboration judges the latest strides alone, never the whole speed history: a slow or
     // uneven start must not delay the verdict once the rhythm is real. Every interval in the
     // record spans a full stride — one measured from an unwitnessed rise never enters it — so a
@@ -214,15 +361,18 @@ export class CadenceTracker {
       && inBand(meanOf(recentStrides))
       && ((recentStrides.every(inBand) && recentStrides.some(strictlyInBand))
         || (extendedStrides.length >= STRIDES_EXTENDED && inBand(meanOf(extendedStrides)) && regular(extendedStrides)));
-    if ((!this.moving && !this.lateralActive && nowMs - this.lastMovingAt >= RUN_TRUST_HOLD_MS)
+    if ((!activeRun && !this.lateralActive && nowMs - this.lastMovingAt >= RUN_TRUST_HOLD_MS)
       || nowMs - this.lastStrideAt >= LATERAL_BRIDGE_CAP_MS) this.trusted = false;
-    else if (!this.trusted && this.moving && nowMs - this.movingSince >= RUN_TRUST_MS
-      && (this.lateralActive || strideEvidence)) this.trusted = true;
+    else if (!this.trusted && (kneeRunning
+      || (activeRun && nowMs - this.movingSince >= RUN_TRUST_MS
+        && (this.lateralActive || strideEvidence || periodicEvidence)))) this.trusted = true;
     // Running wins: its bounce also sways.
-    if (!this.moving) return this.walking
+    if (!activeRun) return this.walking
       ? { cadenceSpm: this.walkSpm, speed01: speedFromCadence(this.walkSpm), step, running: this.trusted }
       : { cadenceSpm: 0, speed01: 0, step, running: this.trusted };
-    const cadenceSpm = this.intervals.length ? 60_000 / median(this.intervals) : DEFAULT_SPM;
+    const cadenceSpm = this.moving
+      ? (this.intervals.length ? 60_000 / median(this.intervals) : (periodicSpm > 0 ? periodicSpm : DEFAULT_SPM))
+      : (kneeRunning ? kneeSpm : periodicSpm);
     return { cadenceSpm, speed01: speedFromCadence(cadenceSpm), step, running: this.trusted };
   }
 
@@ -241,6 +391,12 @@ export class CadenceTracker {
     this.lastStrideAt = Number.NEGATIVE_INFINITY;
     this.lateralWindow = [];
     this.lateralActive = false;
+    this.verticalWindow = [];
+    this.periodicSince = undefined;
+    this.periodicAt = Number.NEGATIVE_INFINITY;
+    this.kneeWindow = [];
+    this.kneeSince = undefined;
+    this.kneeAt = Number.NEGATIVE_INFINITY;
     this.suspended = this.ranBeforeJump = this.lastStepWitnessed = false;
   }
 }
