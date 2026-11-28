@@ -57,12 +57,24 @@ export function createHand() {
   const basis = new THREE.Matrix4();
   const center = new THREE.Vector3();
   const span = new THREE.Vector3();
-
+  const updatePalmSurface = (
+    mesh: THREE.Mesh,
+    sx: number,
+    sy: number,
+    sz: number,
+    side: number,
+    palmSide: 1 | -1,
+  ) => {
+    mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.scale.set(sx, sy, sz);
+    mesh.position.copy(center).addScaledVector(zAxis, side * palmSide * 0.13);
+  };
   const update = (pose: HandRigPose) => {
-    pose.joints.forEach((joint, index) => {
+    for (let index = 0; index < pose.joints.length; index += 1) {
+      const joint = pose.joints[index]!;
       points[index]!.set(joint.x, joint.y, joint.z);
       joints[index]!.position.copy(points[index]!);
-    });
+    }
     for (const { from, to, mesh } of bones) {
       span.subVectors(points[to]!, points[from]!);
       const length = span.length();
@@ -77,15 +89,9 @@ export function createHand() {
     basis.makeBasis(xAxis, yAxis, zAxis);
     center.copy(points[0]!).lerp(points[9]!, 0.52);
     const halfWidth = Math.max(0.22, points[5]!.distanceTo(points[17]!) * 0.52);
-    for (const [mesh, sx, sy, sz, side] of [
-      [pad, halfWidth, 0.56, 0.17, 0],
-      [palmPatch, halfWidth * 0.68, 0.38, 0.07, 1],
-      [backPlate, halfWidth * 0.74, 0.44, 0.07, -1],
-    ] as const) {
-      mesh.quaternion.setFromRotationMatrix(basis);
-      mesh.scale.set(sx, sy, sz);
-      mesh.position.copy(center).addScaledVector(zAxis, side * pose.palmSide * 0.13);
-    }
+    updatePalmSurface(pad, halfWidth, 0.56, 0.17, 0, pose.palmSide);
+    updatePalmSurface(palmPatch, halfWidth * 0.68, 0.38, 0.07, 1, pose.palmSide);
+    updatePalmSurface(backPlate, halfWidth * 0.74, 0.44, 0.07, -1, pose.palmSide);
     cuff.quaternion.setFromRotationMatrix(basis);
     cuff.position.copy(points[0]!).addScaledVector(yAxis, -0.16);
     cuff.scale.set(1, 1, 0.7);
