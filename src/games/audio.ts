@@ -261,8 +261,6 @@ export class ProceduralAudio {
     return shaper;
   }
 
-  /** Where an impact sound goes: the shared arcade bus, panned when the browser can. */
-
   bell(kind: 'round' | 'ko'): void {
     if (kind === 'round') {
       // round bell: three quick dings
