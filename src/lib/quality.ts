@@ -17,10 +17,10 @@ import { readStored, writeStored } from './storage.ts';
 export type Tier = 'lite' | 'medium' | 'ultra';
 export type Mode = 'auto' | Tier;
 
-export const TIERS: Record<Tier, { dpr: number; octaves: number; taps: number; bloom: boolean; warp: boolean; particles: number }> = {
-  lite: { dpr: 1, octaves: 2, taps: 6, bloom: false, warp: false, particles: 30 },
-  medium: { dpr: 1.25, octaves: 3, taps: 10, bloom: true, warp: true, particles: 60 },
-  ultra: { dpr: 1.75, octaves: 5, taps: 20, bloom: true, warp: true, particles: 90 },
+export const TIERS: Record<Tier, { dpr: number; octaves: number; taps: number; warp: boolean; particles: number }> = {
+  lite: { dpr: 1, octaves: 2, taps: 6, warp: false, particles: 30 },
+  medium: { dpr: 1.25, octaves: 3, taps: 10, warp: true, particles: 60 },
+  ultra: { dpr: 1.75, octaves: 5, taps: 20, warp: true, particles: 90 },
 };
 
 /** Quality steps from lightest to heaviest: resolution changes first, then the profile. */

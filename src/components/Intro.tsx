@@ -37,8 +37,8 @@ function benchFrame(index: number): Frame {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const layers = [.9, .7, .5].map((size) => ({
-    texture: total, x: width / 2, y: height / 2, w: (width * size) / 2, h: (height * size) / 2,
-    alpha: 1, blur: .03, gain: .86, feather: 1,
+    texture: 0, x: width / 2, y: height / 2, w: (width * size) / 2, h: (height * size) / 2,
+    alpha: 1, blur: .03, gain: 1,
   }));
   return { time: index / 60, travel: index / 30, lightX: 0, lightY: 0, glow: 1, fade: 1, layers };
 }
@@ -85,6 +85,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   const [leaving, setLeaving] = useState(false);
   const [flat, setFlat] = useState(false); // sem WebGL: as obras entram como imagens
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const markRef = useRef<HTMLImageElement>(null);
   const [saved] = useState(loadQuality);
   const [mode, setMode] = useState<Mode>(saved.mode);
   const modeRef = useRef(mode);
@@ -109,7 +110,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const scene = createIntroScene(canvas, historicDrawings.map((item) => item.image), '/images/nevergear-logo.webp');
+    const scene = createIntroScene(canvas, historicDrawings.map((item) => item.image));
     if (!scene) setFlat(true);
     const lost = () => setFlat(true);
     canvas.addEventListener('webglcontextlost', lost);
@@ -164,7 +165,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         const x = tall ? side(index) * width * .04 : side(index) * width * .19;
         const y = tall ? -height * .14 : -height * .02;
         const shown = clamp((t - LEAD + .6) / 1.6) * (1 - clamp((t - OUTRO_AT + .2) / 1.4));
-        const presence = ahead >= 0 ? Math.exp(-ahead * 1.5) : clamp(1 + ahead * 1.5);
+        // Only the work being visited shows: a distant one would sit behind the text as a grey smudge.
+        const presence = clamp(1 - Math.abs(ahead) * 1.5);
         layers.push({
           texture: index,
           x: width / 2 + (x + swayX * width) * scale,
@@ -173,27 +175,25 @@ export default function Intro({ onDone }: { onDone: () => void }) {
           h: (w / aspect / 2) * scale,
           alpha: presence * shown,
           blur: Math.min(.05, Math.abs(ahead) * .032),
-          gain: .86,
-          feather: 1,
+          gain: 1,
         });
       }
 
       // The wordmark opens the story, recedes into the haze, and returns at the end.
-      const opening = ease(t / 2.4) * (1 - ease((t - LEAD + 1.6) / 1.6));
-      const closing = ease((t - OUTRO_AT - .5) / 1.8);
+      const opening = ease(t / 3.2) * (1 - ease((t - LEAD + 2.2) / 2.2));
+      const closing = ease((t - OUTRO_AT - .3) / 2.8);
       const strength = Math.max(opening * .9, closing);
-      const markW = Math.min(width * .8, height * 1.1) * (closing ? .9 + closing * .1 : .82 + clamp(t / LEAD) * .18);
-      layers.push({
-        texture: total,
-        x: width / 2 + swayX * width * .6,
-        y: height * (closing ? .5 : .4) + swayY * height * .6,
-        w: markW / 2,
-        h: markW / 4,
-        alpha: strength,
-        blur: calm ? 0 : (1 - (closing || ease(t / 2.4))) * .045,
-        gain: .94,
-        feather: 0,
-      });
+      const markW = Math.min(width * .8, height * 1.1);
+      // Grow through transform, not width: width snaps to whole pixels and makes the letters tremble.
+      const grow = closing ? .94 + closing * .06 : .92 + Math.sin(clamp(t / LEAD) * Math.PI / 2) * .08;
+      const mark = markRef.current;
+      if (mark) {
+        mark.style.opacity = String(strength);
+        mark.style.width = `${markW * (1160 / 1200)}px`;
+        mark.style.scale = String(grow);
+        mark.style.translate = `calc(-50% + ${swayX * width * .6}px) calc(-50% + ${swayY * height * .6}px)`;
+        mark.style.top = `${height * (closing ? .5 : .4)}px`;
+      }
 
       const index = Math.round(Math.min(total - 1, Math.max(0, camera)));
       const lit = t >= LEAD && t < OUTRO_AT;
@@ -259,7 +259,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       style={{ '--shot': `${SHOT}s`, '--lead': `${LEAD}s` } as CSSProperties}
     >
       <canvas className="intro-canvas" ref={canvasRef} aria-hidden="true" tabIndex={-1} />
-      {flat && (step === -1 || step === total) && <div className="intro-flat-mark" aria-hidden="true"><img className="brand-logo" src="/images/nevergear-logo.webp" alt="" width={1200} height={234} /></div>}
+      {!flat && <img className="intro-mark" ref={markRef} src="/images/nevergear-wordmark.webp" alt="" width={2400} height={468} />}
+      {flat && (step === -1 || step === total) && <div className="intro-flat-mark" aria-hidden="true"><img className="brand-logo" src="/images/nevergear-wordmark.webp" alt="" width={1200} height={234} /></div>}
 
       {step === -1 && OPENING.map((line, index) => (
         <p className="intro-line" key={line.pt} style={{ '--n': index } as CSSProperties}>{tr(line.pt, line.en)}</p>
@@ -276,7 +277,6 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         )}
       </div>
 
-      <p className="intro-note">{tr('Falas imaginadas, inspiradas nos criadores e nas obras.', 'Imagined lines, inspired by the creators and their work.')}</p>
       {!flat && <button className="intro-quality" type="button" onClick={cycleMode}>
         {tr('qualidade', 'quality')}: {mode}{mode === 'auto' && shownTier ? ` · ${shownTier}` : ''}
       </button>}
