@@ -170,7 +170,7 @@ export interface BoxingGameOptions {
    * Reports how much forward travel a punch needs to confirm — generous while teaching,
    * adapted to the measured player once the warm-up ends, exactly like the tennis one.
    */
-  onPunchTravel?: (travel: number) => void;
+  onPunchTravel?: (travel: number, hand?: Hand) => void;
   /** The warm-up is over and the player has seen its closing message. */
   onTutorialDone?: () => void;
 }
@@ -505,7 +505,7 @@ export class BoxingGame {
   }
 
   onAction(event: SportActionEvent): void {
-    if (event.type !== 'punch-start' && event.type !== 'punch') return;
+    if (event.type !== 'punch-start' && event.type !== 'punch' && event.type !== 'punch-rejected') return;
     if (event.type === 'punch-start') {
       if (event.timestampMs < this.runningSinceWallMs || performance.now() - event.timestampMs > MAX_PUNCH_LOOKBACK_MS || this.seenPunchStartIds.has(event.id)) return;
       if (this.punchingActive() || (this.mode === 'dodge' && this.trainingActive()) || (this.mode === 'tutorial' && this.gate.phase === 'running')) {
@@ -514,6 +514,16 @@ export class BoxingGame {
         this.startPunchAnimation(event.hand);
         this.audio?.whoosh(0.55);
       }
+      return;
+    }
+
+    if (event.type === 'punch-rejected') {
+      const tutorial = this.tutorial;
+      if (this.mode !== 'tutorial' || !tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
+      const attempt = tutorial.punchAttempt(event.hand, event.reason, event.measurement);
+      if (attempt === 'wrong-hand') this.setFeedback('ALTERNE OS BRAÇOS', 'bad');
+      else if (attempt === 'reach') this.setFeedback('LEVE O PUNHO MAIS LONGE', 'bad');
+      else if (attempt === 'extension') this.setFeedback('ESTIQUE MAIS O BRAÇO', 'bad');
       return;
     }
 
@@ -526,11 +536,16 @@ export class BoxingGame {
     if (this.mode === 'tutorial') {
       const tutorial = this.tutorial;
       if (!tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
-      if (event.type === 'punch' && tutorial.punch()) {
+      const punchResult = tutorial.punch(event.hand, event.measurement);
+      if (punchResult === 'counted') {
         this.setFeedback('ISSO!', 'good');
         this.audio?.punchImpact(0.3 + 0.4 * event.power01, false);
         this.opponentHitS = OPPONENT_HIT_S;
         this.spawnOpponentImpact(event.power01, 'hit');
+      } else if (punchResult === 'false-positive') {
+        this.setFeedback('BRAÇO LIDO COMO SOCO', 'bad');
+      } else if (punchResult === 'wrong-hand') {
+        this.setFeedback('ALTERNE OS BRAÇOS', 'bad');
       }
       return;
     }
@@ -799,6 +814,10 @@ export class BoxingGame {
       if (!this.travelAdapted) {
         this.travelAdapted = true;
         this.options.onPunchTravel?.(PUNCH_THRESHOLDS.confirmForwardTravel);
+        for (const hand of HANDS) {
+          const travel = tutorial.punchTravel(hand);
+          if (travel < PUNCH_THRESHOLDS.confirmForwardTravel) this.options.onPunchTravel?.(travel, hand);
+        }
       }
       this.restartMsLeft = MATCH_PAUSE_MS;
       this.audio?.bell('ko');

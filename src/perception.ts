@@ -1,4 +1,4 @@
-import type { PoseSnapshot, SportActionEvent } from './cv/protocol';
+import type { Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
@@ -51,7 +51,7 @@ export class Perception {
 
   recenterLane = () => this.actions.recenterLane();
   setStrokeTravel = (travel: number) => this.actions.setStrokeTravel(travel);
-  setPunchTravel = (travel: number) => this.actions.setPunchTravel(travel);
+  setPunchTravel = (travel: number, hand?: Hand) => this.actions.setPunchTravel(travel, hand);
   resetSwings = () => this.actions.resetSwings();
 
   get laneZone() {

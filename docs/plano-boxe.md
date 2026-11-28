@@ -513,3 +513,126 @@ A ordem evita o caminho tentador e errado: inventar interações de jogo em cima
 3. **Guarda baixa entra já?** Recomendação: não antes da validação de alvo; guarda alta + recuo bastam para golpes de corpo na primeira iteração.
 4. **Usar BoxingVI sem licença explícita?** Pode ser usado para avaliação interna se o download for acessível, mas nada de redistribuir; pedir/licenciar ou preferir Zenodo CC BY para artefatos públicos.
 5. **Quando endurecer `PunchDetector`?** Somente depois dos contadores de falha mostrarem a causa; não usar a taxa 14/32 como desculpa para ajuste cego.
+
+---
+
+## 14. Nova gravação frontal e teste de alinhamento temporal (28/11/2026)
+
+Uma segunda gravação local (`boxe-CPU-1795878900463.json`, não versionada) foi reexecutada pelo `AdaptiveCalibrator` e pelo `ActionPipeline` atuais, nas 12 janelas positivas e 8 negativas do roteiro. O script `scripts/analyze-boxing-recording.mjs` relata qualidade de pose, cadência, eventos e motivos de rejeição sem imprimir nem copiar os landmarks crus.
+
+### Medição da entrada
+
+| Medida | Resultado |
+| --- | ---: |
+| quadros / duração | 605 / 82,98 s |
+| taxa efetiva | 7,28 quadros/s |
+| intervalo entre quadros | mediana 150 ms; p95 200 ms; máximo 283,5 ms |
+| atraso do resultado da pose | mediana 148 ms; p95 205 ms |
+| pose `tracked` / escala pronta | 99,2% / 98,5% |
+
+O corpo permanece visível. O problema desta execução não é perda geral de tracking: são a pouca amostragem de um golpe curto e as decisões do detector sobre o sinal que chega. Um estudo de captura 3D com 15 boxeadores amadores reporta jab com entrega média de 405 ± 150 ms; a esta taxa, um jab médio ocupa só cerca de três intervalos medidos. Essa comparação é indicativa, não uma expectativa para um jogador casual ou uma webcam específica ([estudo biomecânico de seis tipos de soco](https://doi.org/10.1080/24748668.2018.1525651)).
+
+### Replay e varredura controlada
+
+O comportamento anterior exigia que velocidade para a frente e abertura do cotovelo cruzassem seus limiares no mesmo quadro. Os novos contadores distinguem amostras `onsetSpeedOnly`, `onsetElbowOnly`, `onsetBothCues` e, com a mudança abaixo, `onsetTemporalMatches`.
+
+| Velocidade mínima | Janela entre sinais | Curso para confirmar | Janelas positivas com soco | Confirmações positivas | Confirmações em 8 janelas negativas |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,5 sw/s | 0 ms | 0,15 sw (tutorial) | 7/12 | 10 | 0 |
+| 1,5 sw/s | 150 ms | 0,15 sw | 9/12 | 14 | 0 |
+| 1,5 sw/s | 200 ms | 0,15 sw | 9/12 | 14 | 0 |
+| 1,5 sw/s | 250 ms | 0,15 sw | 10/12 | 16 | 0 |
+| 1,5 sw/s | 300 ms | 0,15 sw | 11/12 | 19 | 0 |
+| 1,0 sw/s | 0 ms | 0,25 sw | 8/12 | 13 | 2 |
+| 1,0 sw/s | 0 ms | 0,15 sw | 10/12 | 21 | 3 |
+
+`sw` significa largura de ombro normalizada. A gravação segue instruções de uma tentativa por janela, mas não tem anotação quadro a quadro do movimento físico. Assim, as 16 confirmações em 12 janelas a 250 ms — e as janelas com múltiplas confirmações — não podem ser chamadas de duplicatas com certeza: podem ser repetições do jogador ou segmentações extras. O dado é um sinal para revisar contagem e precisão, não uma métrica final de recall por soco.
+
+**Mudança adotada:** os dois sinais continuam com o mesmo limiar (`1,5 sw/s` e `0,5` de abertura de cosseno/s), mas agora podem ocorrer em quadros diferentes dentro de 250 ms. Isso cobre um intervalo maior que o p95 de 200 ms desta captura, sem abaixar o piso de velocidade. Neste replay, passou de 7 para 10 janelas positivas com confirmação e manteve zero confirmações negativas. É evidência de uma gravação, portanto o valor é um ponto de partida a validar com outras pessoas, não um limiar universal.
+
+A varredura mostra por que não devemos simplesmente “sensibilizar” o detector. Reduzir a velocidade de 1,5 para 1,0 sw/s recuperou tentativas, mas produziu confirmações nas janelas de guarda/defesa sem soco. Com a janela de 250 ms, o roteiro ainda perde uma tentativa de jab que não fornece o sinal de velocidade exigido, e um uppercut que inicia mas expira sem mostrar a extensão exigida. O próximo trabalho de recall deve separar critérios por geometria de movimento — deslocamento lateral/vertical para gancho e uppercut, avanço para direto — mantendo veto de tronco e confirmação temporal. Não afrouxar o limiar atual a partir desta única gravação.
+
+### Implicações para a arquitetura
+
+- **Preservar múltiplos canais.** A documentação do MediaPipe confirma que o Pose Landmarker fornece coordenadas 2D de imagem e landmarks 3D estimados em escala corporal. A pose 3D monocular não é uma medição de profundidade estereoscópica; a ambiguidade de profundidade é um problema conhecido em estimação 3D por uma câmera. Para o punho, a implementação deve guardar a trajetória 2D normalizada e a trajetória corpo-local, junto com confiança e timestamps, e tratar o eixo de profundidade como evidência ruidosa ([MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker), [análise probabilística de ambiguidade monocular](https://arxiv.org/abs/2107.13788)).
+- **Separar detecção de classe.** Um detector de candidato de baixo atraso responde “o braço iniciou uma ação”; a confirmação decide se houve um golpe; só então um classificador distingue direto, gancho e uppercut pela janela temporal completa. `unknown` continua válido quando a trajetória é ambígua.
+- **Tutorial como calibração supervisionada, não só limiar mais baixo.** Guardar tentativas candidatas, inclusive as não confirmadas; estimar baseline de movimento e ruído por pessoa; mostrar feedback da falha dominante; adaptar curso e velocidade dentro de limites validados. A versão atual aprende curso por mão apenas a partir de golpes já confirmados, então uma pessoa cujo primeiro jab não confirma ainda não oferece amostra para a adaptação.
+- **Não treinar um classificador no dispositivo ainda.** BoxingVI traz 6.915 clipes anotados de seis tipos e 18 atletas, útil para avaliar localização/classificação visual; sua filmagem de luta/treino não representa a webcam frontal do jogo. Smart Boxer demonstra reconhecimento de golpe com IMUs a 200 Hz, mas o sensor no punho e o protocolo de boxeadores treinados não substituem vídeo de webcam a ~7 quadros/s ([BoxingVI](https://arxiv.org/abs/2511.16524), [Smart Boxer](https://pmc.ncbi.nlm.nih.gov/articles/PMC12061147/)). A primeira etapa deve ser capturar gravações frontais rotuladas de outras pessoas; só então comparar regras temporais, modelos de sequência e padrões personalizados. TCNs têm pesquisa específica para segmentar ações finas no tempo, enquanto ST-GCN aprende relações espaço-temporais entre articulações; PoseC3D relata robustez a ruído de pose, mas isso não demonstra desempenho ou custo adequado ao nosso worker CPU. São candidatos a benchmark offline, não uma recomendação de embarque ([TCN para segmentação/detecção de ação](https://openaccess.thecvf.com/content_cvpr_2017/html/Lea_Temporal_Convolutional_Networks_CVPR_2017_paper.html), [ST-GCN](https://doi.org/10.1609/aaai.v32i1.12328), [PoseC3D](https://arxiv.org/abs/2104.13586)).
+- **Manter a filtragem responsiva.** O 1€ Filter ajusta o corte conforme a velocidade para equilibrar jitter e atraso em interação; continua adequado como filtro leve, mas não recupera eventos que não foram amostrados. A velocidade real do worker precisa ser medida em hardware-alvo antes de trocar CPU/GPU ou escolher outro modelo ([artigo original do 1€ Filter, CHI 2012](https://doi.org/10.1145/2207676.2208639)).
+
+### Próxima validação
+
+1. Repetir o roteiro com pelo menos três pessoas além do desenvolvedor, incluindo uma pessoa canhota e iniciantes; gravar vídeo somente com consentimento e manter arquivos fora do Git.
+2. Anotar começo, extensão/contato aproximado e retorno de cada repetição. Distinguir `event precision`, `recall por tentativa`, taxa de falso golpe em guarda/esquiva e latência pico→confirmação.
+3. Comparar a janela de 250 ms com 150/200/300 ms em sujeitos mantidos fora do ajuste. Verificar se a janela maior une movimentos independentes ou só alinha sinais deslocados pelo frame rate.
+4. Adicionar candidatos com curso 2D lateral/vertical e avaliar contra negativos de braços, esquivas e agachamento. Manter a geometria classificada desconhecida se a evidência for curta ou ruidosa.
+
+## 15. Iteração do detector e tutorial (28/11/2026)
+
+### O que mudou
+
+- O início do soco usa a velocidade 3D do punho em relação ao próprio ombro, junto com a abertura do cotovelo. Os dois sinais continuam com os limiares atuais, mas podem chegar em quadros diferentes dentro de 250 ms. O walk-back da origem acompanha a direção do movimento, em vez de exigir que a trajetória já avance para a câmera.
+- A confirmação separa três formas: direto por avanço e extensão, gancho por deslocamento lateral com cotovelo dobrado, e uppercut por subida. O encerramento usa desaceleração/retorno radial. A medição conserva `contact` como proxy do avanço frontal e adiciona `motionPeak` para o maior deslocamento em qualquer eixo.
+- O classificador mede até o pico da trajetória, não só até o maior avanço frontal. Isso remove a dependência geométrica que tornava ganchos e uppercuts impossíveis de classificar, mas não significa que os tipos já estejam validados.
+- Uma tentativa iniciada e rejeitada emite `punch-rejected` com motivo `reach` ou `extension`. No tutorial, isso dá uma correção específica. Tentativas repetidas de alcance curto e com landmarks confiáveis entram na estimativa de curso por mão; movimentos vistos em passos que não são de soco bloqueiam essa adaptação. O perfil fica somente na memória da sessão.
+- O primeiro soco confirmado no tutorial define a mão dianteira daquela sessão; as tentativas anteriores não recebem erro de braço. A sequência de alternância se adapta a essa mão, sem assumir que todo mundo começa pelo lado esquerdo. Isso ajusta a instrução, mas ainda não cria uma classe `jab`/`cross`: `straight` continua sendo a geometria do golpe.
+- As decisões de confirmação e classe usam as coordenadas filtradas corpo-locais, que acompanham a orientação do tronco. A projeção com orientação congelada permanece no evento para diagnóstico. Isso evita contar o deslocamento do tronco como deslocamento do punho em relação ao ombro.
+
+### Replay exploratório da mesma pessoa
+
+O replay agora relata eventos, eixos medidos e motivos de rejeição com `node scripts/analyze-boxing-recording.mjs <arquivo> --compact=1`. A captura é a mesma tabela da seção 14: 7,28 quadros/s, intervalo mediano de 150 ms e p95 de 200 ms.
+
+| Curso frontal mínimo | Janelas positivas com confirmação | Confirmações nessas janelas | Eventos em janelas de outras instruções |
+| ---: | ---: | ---: | ---: |
+| 0,15 sw | 11/12 | 21 | 3 |
+| 0,25 sw (padrão) | 10/12 | 15 | 2 |
+| 0,30 sw | 8/12 | 13 | 1 |
+
+O curso de 0,15 sw é o modo permissivo usado no tutorial; 0,25 sw é o padrão da luta. Essa varredura mostra a troca entre sensibilidade e eventos extras no roteiro, mas não estima precisão: o vídeo não foi rotulado quadro a quadro e uma janela pode conter mais de uma repetição. Além disso, as classes previstas ainda divergem do prompt em várias janelas, então não se deve usar esse replay para declarar reconhecimento confiável de jab, gancho ou uppercut.
+
+### Interpretação e limite técnico
+
+Um estudo cinemático de seis classes encontrou diferenças entre jab, direto, gancho e uppercut, e reportou entrega do jab em aproximadamente 405 ± 150 ms ([estudo de biomecânica do boxe](https://doi.org/10.1080/24748668.2018.1525651)). A nossa captura tem só cerca de três intervalos medianos dentro de um jab desse tamanho. Por isso, a janela temporal e a direção da trajetória são mais adequadas do que um único quadro de pico. A profundidade 3D do MediaPipe continua sendo estimada por uma câmera e deve ter menos peso que extensão, lateralidade e subida ([Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)).
+
+O gate lateral/vertical é uma primeira hipótese de engenharia, não um limiar publicado nem validado em outros corpos. A próxima mudança de threshold deve esperar vídeos consentidos de pessoas diferentes, com cada tentativa anotada. Até lá, `unknown` deve continuar uma classe normal; aumentar confirmações neste roteiro não é objetivo por si só. O trabalho seguinte com melhor retorno é avaliar cada tentativa e os negativos de defesa com rótulos temporais, depois comparar as regras com um modelo temporal offline. Os datasets BoxingVI e Olympic/Zenodo da seção 5 ajudam nas classes e nos alvos, mas não substituem a gravação frontal do produto.
+
+## 16. Janela de classificação degenerada em captura esparsa (28/11/2026)
+
+O replay quadro a quadro de `boxe-CPU-1795878900463.json` encontrou uma falha concreta no primeiro bloco de jab. O detector guardou cinco amostras e mediu `forwardTravel=0,263`, `lateralExcursion=0,264` e `maxElbowCosine=0,36`, mas o auto-bracketing do classificador escolheu só a última amostra. A forma derivada tinha caminho zero, então o golpe confirmado virava `unknown`. O fallback agora usa as medidas do detector quando a janela classificada tem menos de duas amostras ou caminho quase nulo.
+
+Havia ainda um corte incoerente: a confirmação aceitava cosseno de cotovelo a partir de `0,2`, enquanto a classe `straight` exigia `0,62` (além de `0,55` de participação do avanço no caminho). A classe agora usa `0,3` para o cosseno e `0,35` para a participação, e também exige que o avanço frontal domine os cursos lateral e vertical. Isso não reduz os limiares de início nem de confirmação.
+
+No replay da mesma gravação, os eventos confirmados ficaram em 15 e as confirmações nos blocos negativos ficaram em 2; as classificações `straight` nos três blocos de jab passaram de um para dois. O bloco restante contém eventos com avanço frontal medido em zero e subida vertical dominante, então continua ambíguo. A taxa da captura foi 7,28 quadros/s; os prompts fornecem rótulos por janela, não por repetição, portanto este resultado mede a correção específica e não uma taxa geral de acerto.
+
+## 17. Roteiro completo após a adaptação inicial (28/11/2026)
+
+`boxe-CPU-1795908753249.json` contém os 628 frames do roteiro de boxe (82,996 s), CPU, 7,55 quadros/s. O tracking ficou `tracked` em 98,7% e a escala pronta em 90,9%; atraso mediano de pose 118 ms, p95 236 ms. A captura não perdeu o corpo em geral, embora tenha um intervalo máximo de 1.284 ms.
+
+### Resultado por instrução
+
+| Instrução | Janelas com confirmação | Confirmações | Tipos previstos |
+| --- | ---: | ---: | --- |
+| Jab | 3/3 | 7 | 4 `straight`, 1 `hook`, 1 `uppercut`, 1 `unknown` |
+| Cruzado | 3/3 | 3 | 1 `straight`, 1 `hook`, 1 `unknown` |
+| Gancho | 1/2 | 3 | 1 `hook`, 1 `straight`, 1 `unknown` |
+| Uppercut | 1/2 | 1 | 1 `uppercut` |
+| Soco no corpo | 2/2 | 8 | 1 `straight`, 1 `uppercut`, 6 `unknown` |
+
+O detector confirma pelo menos um golpe em todas as janelas de jab, mas produz sete eventos para três tentativas previstas. `straight` aparece em duas das três janelas. Os sinais mais limpos são dois `straight` na segunda janela e dois na terceira; a primeira terminou como `hook` com avanço frontal 0,148 sw e excursão lateral 0,442 sw. Isso não distingue golpe mal executado de erro geométrico sem vídeo ou rótulo por repetição.
+
+As janelas de controle do roteiro tiveram 11 confirmações: três no primeiro slip, duas no segundo duck, uma em “levante o braço sem socar” e cinco em “tire o pulso do quadro”. Nos samples dessas cinco confirmações, o landmark 2D do punho continuava dentro da imagem e com visibilidade alta; uma rejeição baseada apenas em confiança de pose não resolveria o caso. O gesto medido ainda era um movimento real do braço, mas o classificador não consegue separar sozinho uma elevação rápida de uma intenção de uppercut.
+
+### O que explica as falhas
+
+- Os jabs têm 8,1–8,6 quadros/s e tracking completo nas três janelas. A falta de jabs em todas as tentativas não parece vir de perda geral de pose; a dificuldade principal aqui é a forma e a segmentação do movimento.
+- Nas janelas de cruzado, a cadência cai para 4,4–5,2 quadros/s; há um gap de 1.284 ms na primeira. Essa amostragem torna direção, pico e separação de golpes menos confiáveis.
+- O onset abriu 20 candidatos nas janelas de jab; 11 terminaram rejeitados por alcance/extensão e sete foram confirmados. `punch-start` é um candidato para animação, não uma confirmação de golpe.
+- A varredura do curso frontal confirma o custo de baixar o limite: `0,25 sw` dá 22 confirmações positivas e 11 nas janelas negativas; `0,15 sw` dá 26 e 13; `0,30 sw` dá 20 e 10. As três opções cobrem as mesmas 10 de 12 janelas positivas. A gravação não justifica reduzir o limite.
+
+Uma hipótese A/B de exigir componente frontal mínima de 0,12 sw para uppercut reduziu as confirmações negativas de 11 para 6 nesta gravação, mas também tirou uma janela positiva na captura anterior. O ajuste não foi mantido: os prompts classificam janelas inteiras, não cada movimento real.
+
+### Próxima implementação
+
+1. Levar a mão dianteira aprendida no tutorial até a luta, preservando-a quando o jogo remonta. A geometria continua `straight`; o papel de jab ou cruzado precisa combinar `straight` com a mão dianteira/traseira.
+2. Melhorar a captura no CPU para evitar gaps longos. Medir `?delegate=gpu` na mesma máquina antes de trocar o default.
+3. Comparar mudanças de confirmação com tentativas e negativos anotados no tempo. Não baixar thresholds para compensar a baixa taxa de frames nem tratar todas as confirmações dentro de uma janela como repetições corretas.

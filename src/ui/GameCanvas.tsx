@@ -50,7 +50,7 @@ interface Props {
   onExit?: () => void;
   /** Receives the stroke length the tennis warm-up settles on. */
   onStrokeTravel?: (travel: number) => void;
-  onPunchTravel?: (travel: number) => void;
+  onPunchTravel?: (travel: number, hand?: Hand) => void;
   initialRacketHand?: Hand;
   onRacketHand?: (hand: Hand) => void;
 }
@@ -208,7 +208,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 holdResult: ironActive,
                 opponent: boxingOpponent,
                 motionRng: Math.random,
-                onPunchTravel: (travel) => punchTravelRef.current?.(travel),
+                onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
               });
         if (disposed) { engine.dispose(); return; }

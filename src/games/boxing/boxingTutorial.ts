@@ -1,3 +1,6 @@
+import type { Hand, PunchMeasurement, PunchRejectionReason } from '../../cv/protocol';
+import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
+
 /** No progress for this long and the step explains itself; longer still and it moves on. */
 export const HINT_AFTER_S = 9;
 export const GIVE_UP_AFTER_S = 22;
@@ -16,12 +19,21 @@ export const PROOF_WINDOW_S = 1;
 const PROOF_CYCLE_S = PROOF_WARN_S + PROOF_WINDOW_S + 0.6;
 /** While teaching, even a compact punch should confirm; the fight goes back to the default. */
 export const LEARNING_PUNCH_TRAVEL = 0.15;
+const TRAVEL_ADAPTATION_SHARE = 0.75;
+const MIN_TRAVEL_SAMPLES_PER_HAND = 2;
+
+export type TutorialPunchResult = 'counted' | 'false-positive' | 'ignored' | 'wrong-hand';
+export type TutorialPunchAttemptResult = 'reach' | 'extension' | 'ignored' | 'wrong-hand';
 
 export type BoxingStepKind = 'guard' | 'punch' | 'left' | 'right' | 'duck' | 'proof';
 
 const STEPS: readonly { kind: BoxingStepKind; title: string; hint: string }[] = [
   { kind: 'guard', title: 'Defesa: punhos no rosto', hint: 'Levante os dois punhos até o queixo' },
-  { kind: 'punch', title: 'Soco: 5 para a frente', hint: 'Estique o braço na direção da tela, rápido' },
+  {
+    kind: 'punch',
+    title: 'Soco: comece com sua mão da frente',
+    hint: 'Estique o braço na direção da tela; depois alterne',
+  },
   { kind: 'left', title: 'Esquiva: incline para a esquerda', hint: 'Incline o tronco, sem tirar os pés do lugar' },
   { kind: 'right', title: 'Agora para a direita', hint: 'Incline o tronco, sem tirar os pés do lugar' },
   { kind: 'duck', title: 'Agora abaixe', hint: 'Dobre os joelhos e leve a cabeça para baixo' },
@@ -47,10 +59,14 @@ export class BoxingTutorial {
   private stepS = 0;
   private heldS = 0;
   private punches = 0;
+  private leadHand: Hand | undefined;
   private proofDodged = 0;
   private proofJudged = 0;
   private dodgedThisAttack = false;
   private retried = false;
+  private readonly travelSamples: Record<Hand, number[]> = { left: [], right: [] };
+  private readonly shortReachSamples: Record<Hand, number[]> = { left: [], right: [] };
+  private readonly falsePunches: Record<Hand, number> = { left: 0, right: 0 };
   /** Steps completed by doing them, not by giving up. */
   learned = 0;
 
@@ -79,8 +95,14 @@ export class BoxingTutorial {
     const step = STEPS[this.index];
     if (!step) return { title: 'Pronto!', detail: 'Agora é pra valer' };
     let detail = 'Levante as duas mãos para pular';
-    if (step.kind === 'punch') detail = `${this.punches} de ${PUNCHES_NEEDED}`;
-    else if (step.kind === 'proof') detail = this.attackInS !== undefined ? 'ESQUIVE!' : `${this.proofDodged} de ${PROOF_NEEDED}`;
+    if (step.kind === 'punch') {
+      detail =
+        this.punches === 0 && this.leadHand === undefined
+          ? `0 de ${PUNCHES_NEEDED} · comece com a mão da frente`
+          : `${this.punches} de ${PUNCHES_NEEDED} · agora: braço ${this.nextPunchHand === 'left' ? 'esquerdo' : 'direito'}`;
+    } else if (step.kind === 'proof') {
+      detail = this.attackInS !== undefined ? 'ESQUIVE!' : `${this.proofDodged} de ${PROOF_NEEDED}`;
+    }
     return { title: step.title, detail: this.stepS >= HINT_AFTER_S ? step.hint : detail };
   }
 
@@ -106,12 +128,52 @@ export class BoxingTutorial {
     if (this.stepS >= (step === 'guard' ? GUARD_GIVE_UP_S : GIVE_UP_AFTER_S)) this.advance(false);
   }
 
-  /** A confirmed punch; returns true when it counted. */
-  punch(): boolean {
-    if (this.step !== 'punch') return false;
-    this.punches += 1;
-    if (this.punches >= PUNCHES_NEEDED) this.advance(true);
-    return true;
+  /** A confirmed punch trains the reach on its own hand; one seen during a defense step is a negative sample. */
+  punch(hand?: Hand, measurement?: PunchMeasurement): TutorialPunchResult {
+    if (this.step === 'punch') {
+      if (hand && this.leadHand && hand !== this.nextPunchHand) return 'wrong-hand';
+      if (hand && this.punches === 0) this.leadHand = hand;
+      this.punches += 1;
+      const travel = measurement?.forwardTravel;
+      if (hand && travel !== undefined && Number.isFinite(travel) && travel > 0) this.travelSamples[hand].push(travel);
+      if (this.punches >= PUNCHES_NEEDED) this.advance(true);
+      return 'counted';
+    }
+    if (hand && this.step !== undefined) {
+      this.falsePunches[hand] += 1;
+      return 'false-positive';
+    }
+    return 'ignored';
+  }
+
+  /** Rejected punch-like attempts give the player a specific correction and can teach compact reach. */
+  punchAttempt(hand: Hand, reason: PunchRejectionReason, measurement: PunchMeasurement): TutorialPunchAttemptResult {
+    if (this.step !== 'punch') return 'ignored';
+    if (this.leadHand && hand !== this.nextPunchHand) return 'wrong-hand';
+    if (reason === 'reach') {
+      const peakConfidence = measurement.motionPeak?.confidence ?? measurement.contact.confidence;
+      if (peakConfidence >= 0.55 && measurement.forwardTravel > 0.02) {
+        this.shortReachSamples[hand].push(measurement.forwardTravel);
+      }
+      return 'reach';
+    }
+    return 'extension';
+  }
+
+  private get nextPunchHand(): Hand {
+    if (!this.leadHand) return this.punches % 2 === 0 ? 'left' : 'right';
+    if (this.punches % 2 === 0) return this.leadHand;
+    return this.leadHand === 'left' ? 'right' : 'left';
+  }
+
+  /** Per-hand travel floor learned from confirmed examples, guarded by the tutorial's negative samples. */
+  punchTravel(hand: Hand): number {
+    const samples = [...this.travelSamples[hand], ...this.shortReachSamples[hand]];
+    if (this.falsePunches[hand] > 0 || samples.length < MIN_TRAVEL_SAMPLES_PER_HAND) return PUNCH_THRESHOLDS.confirmForwardTravel;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+    return Math.max(LEARNING_PUNCH_TRAVEL, Math.min(PUNCH_THRESHOLDS.confirmForwardTravel, median * TRAVEL_ADAPTATION_SHARE));
   }
 
   skip(): void { this.index = STEPS.length; }
