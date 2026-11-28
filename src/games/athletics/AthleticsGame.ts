@@ -9,6 +9,7 @@ import { createHudPublisher, type HudFeedback } from '../core/hud';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
 import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED } from './race';
 import { buildStadium, type Stadium } from './stadiumScene';
+import { RaceEffects } from './raceEffects';
 import { LANE_WIDTH, R_RUN, sampleTrack, type TrackSample } from './trackCurve';
 import type { Lang } from '../../i18n';
 import { gameText, placeLabel } from '../../gameText';
@@ -32,7 +33,11 @@ const INTRO_S = 2.2;
 const CHASE_RATE = 6;
 const RECORDS_KEY = 'nevergear-athletics-records';
 /** The player runs in lane 1; the rivals, in this order, in lanes 2 to 4. */
-const RIVAL_SHIRTS = [0xe8604c, 0x4fbf58, 0xf5b52e];
+const RIVAL_STYLES = [
+  { shirt: 0xe8604c, accent: 0x8b2c31, shoes: 0xffd1a1, stride: 0.92 },
+  { shirt: 0x4fbf58, accent: 0x196e62, shoes: 0xffffff, stride: 1.06 },
+  { shirt: 0xf5b52e, accent: 0x913f87, shoes: 0x5c4bc2, stride: 1.14 },
+] as const;
 /** Arms and legs keep moving during the warm-up, so the player sees the Mii copy them on the spot. */
 const WARMUP_STRIDE_SPEED = 7;
 
@@ -42,6 +47,7 @@ interface Athlete {
   lane: number;
   stridePhase: number;
   lean: number;
+  strideRate: number;
 }
 
 const strideStep = (dt: number, speedMps: number) => (dt * Math.PI * (1.4 + speedMps * 0.28));
@@ -56,10 +62,11 @@ export class AthleticsGame {
   private readonly camera = new THREE.PerspectiveCamera(54, 1, 0.1, 350);
   private readonly faceCache = new FaceCache();
   private readonly faceVisibility: FaceVisibilityController;
-  private readonly player: Athlete = { mii: createMiiRunner(0x2f9be8, loadPlayerMii()), lane: 0, stridePhase: 0, lean: 0 };
+  private readonly player: Athlete = { mii: createMiiRunner(0x2f9be8, loadPlayerMii()), lane: 0, stridePhase: 0, lean: 0, strideRate: 1 };
   private readonly rivals: Athlete[];
   private readonly loop: GameLoop;
   private readonly stadium: Stadium;
+  private readonly effects: RaceEffects;
   private readonly hudTimer: number;
   private readonly race: Race;
   private readonly intro: THREE.CatmullRomCurve3;
@@ -84,12 +91,14 @@ export class AthleticsGame {
     this.race = new Race(goal, Math.random, language);
     this.loop = new GameLoop(canvas, this.scene, this.camera, (dt, _simulationTimeMs, wallTimeMs) => this.update(dt, wallTimeMs));
     this.stadium = buildStadium(this.scene, this.loop.renderer);
-    this.loop.onQualityChange = (tier) => this.stadium.setShadows(tier === 0);
-    this.rivals = RIVAL_SHIRTS.map((shirt, i) => ({
-      mii: createMiiRunner(shirt, generateMiiFromSeed(`athletics-rival-${i}`)),
+    this.effects = new RaceEffects(this.scene);
+    this.loop.onQualityChange = (tier) => { this.stadium.setShadows(tier === 0); this.effects.setQuality(tier); };
+    this.rivals = RIVAL_STYLES.map((style, i) => ({
+      mii: createMiiRunner(style.shirt, generateMiiFromSeed(`athletics-rival-${i}`), style),
       lane: i + 1,
       stridePhase: i,
       lean: 0,
+      strideRate: 1 / style.stride,
     }));
     this.rivalSpeeds = this.rivals.map(() => 0);
     this.faceVisibility = new FaceVisibilityController({ cache: this.faceCache, renderer: this.loop.renderer });
@@ -146,7 +155,7 @@ export class AthleticsGame {
    * Places and animates one athlete. Distance is offset by the goal, so every lane finishes on the
    * painted line and outer lanes get the staggered start of a real track.
    */
-  private draw(athlete: Athlete, distance: number, speedMps: number, dt: number): TrackSample {
+  private draw(athlete: Athlete, distance: number, speedMps: number, dt: number, finishS?: number): TrackSample {
     const at = sampleTrack(distance - this.race.goal, athlete.lane);
     const { root } = athlete.mii;
     root.position.set(at.x, 0, at.z);
@@ -154,16 +163,17 @@ export class AthleticsGame {
     const radius = R_RUN + athlete.lane * LANE_WIDTH;
     const lean = Math.abs(at.tangentZ) > 1e-3 ? Math.atan((speedMps * speedMps) / (9.81 * radius)) : 0;
     athlete.lean = THREE.MathUtils.damp(athlete.lean, lean, 6, dt);
-    athlete.mii.animate(athlete.stridePhase, Math.min(1, speedMps / TOP_SPEED), athlete.lean);
+    const celebration = finishS === undefined ? 0 : THREE.MathUtils.smoothstep(this.race.elapsedS - finishS, 0.5, 1.5);
+    athlete.mii.animate(athlete.stridePhase, Math.min(1, speedMps / TOP_SPEED), athlete.lean, celebration);
     return at;
   }
 
   private drawAll(dt: number): void {
     const { race } = this;
-    race.rivals.forEach((rival, i) => { this.draw(this.rivals[i]!, rival.distance, this.rivalSpeeds[i]!, dt); });
+    race.rivals.forEach((rival, i) => { this.draw(this.rivals[i]!, rival.distance, this.rivalSpeeds[i]!, dt, rival.finishS); });
     // While warming up the Mii runs on the spot, at the speed the player shows.
     const shown = race.phase === 'warmup' ? race.effort01 * WARMUP_STRIDE_SPEED : race.speed;
-    const at = this.draw(this.player, race.distance, shown, dt);
+    const at = this.draw(this.player, race.distance, shown, dt, race.finishS);
     this.chasePosition.set(at.x - at.tangentX * 6, 3.2, at.z - at.tangentZ * 6);
     this.chaseTarget.set(at.x + at.tangentX * 5, 1.1, at.z + at.tangentZ * 5);
   }
@@ -181,9 +191,13 @@ export class AthleticsGame {
     }
     const shown = race.phase === 'warmup' ? race.effort01 * WARMUP_STRIDE_SPEED : race.speed;
     if (shown > 0.2) this.player.stridePhase += strideStep(dt, shown);
-    this.rivals.forEach((rival, i) => { if (this.rivalSpeeds[i]! > 0.2) rival.stridePhase += strideStep(dt, this.rivalSpeeds[i]!); });
+    this.rivals.forEach((rival, i) => { if (this.rivalSpeeds[i]! > 0.2) rival.stridePhase += strideStep(dt, this.rivalSpeeds[i]!) * rival.strideRate; });
     this.playCues();
     this.drawAll(dt);
+    this.effects.update(dt, race.phase === 'racing', [
+      { x: this.player.mii.root.position.x, z: this.player.mii.root.position.z, phase: this.player.stridePhase, speed: race.speed },
+      ...this.rivals.map((rival, i) => ({ x: rival.mii.root.position.x, z: rival.mii.root.position.z, phase: rival.stridePhase, speed: this.rivalSpeeds[i]! })),
+    ], race.finishS !== undefined);
 
     if (this.introTime < INTRO_S) {
       const t = THREE.MathUtils.smoothstep(this.introTime / INTRO_S, 0, 1);

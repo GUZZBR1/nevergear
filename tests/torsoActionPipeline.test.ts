@@ -216,3 +216,28 @@ describe('torso action pipeline integration', () => {
   });
 
 });
+
+describe('unusable torso samples', () => {
+  it('coasts rather than publishing measured speed when confident shoulders have invalid geometry', () => {
+    const pipeline = new ActionPipeline();
+    for (let t = 0; t <= 2000; t += 33) {
+      pipeline.update(poseWithHipBounce(t, -0.02 * Math.sin(2 * Math.PI * 2.5 * t / 1000)));
+    }
+    const active = pipeline.update(poseWithHipBounce(2013, 0));
+    expect(active.controls.sprintSpeed01).toBeGreaterThan(0);
+    const invalid = (t: number) => {
+      const frame = pose(t);
+      const landmarks = frame.landmarks.map((point, i) => i === 11 ? { ...point, x: Number.NaN } : point);
+      return pipeline.update({ ...frame, landmarks });
+    };
+    const first = invalid(2046);
+    expect(first.controls.trackingState).toBe('degraded');
+    expect(first.controls.sprintSpeed01).toBeGreaterThan(0);
+    expect(first.controls.sprintSpeed01).toBeLessThan(active.controls.sprintSpeed01);
+    expect(first.events.filter((event) => event.type === 'sprint')).toMatchObject([{ trackingState: 'degraded' }]);
+    const results = [];
+    for (let t = 2079; t <= 3000; t += 33) results.push(invalid(t));
+    expect(results.at(-1)!.controls).toMatchObject({ sprintSpeed01: 0, trackingState: 'lost' });
+    expect(results.flatMap((result) => result.events).filter((event) => event.type === 'sprint' && event.speed01 === 0)).toHaveLength(1);
+  });
+});
