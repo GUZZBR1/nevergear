@@ -262,34 +262,6 @@ export class ProceduralAudio {
   }
 
   /** Where an impact sound goes: the shared arcade bus, panned when the browser can. */
-  private sfxOutput(context: AudioContext, pan: number): AudioNode {
-    const bus = this.sfxDestination(context);
-    if (pan === 0 || typeof context.createStereoPanner !== 'function') return bus;
-    const panner = context.createStereoPanner();
-    panner.pan.value = pan;
-    panner.connect(bus);
-    return panner;
-  }
-
-  /** Saturation into a compressor, built once per context; plain output where either is missing. */
-  private sfxDestination(context: AudioContext): AudioNode {
-    const cached = this.sfxBuses.get(context);
-    if (cached) return cached;
-    if (typeof context.createWaveShaper !== 'function' || typeof context.createDynamicsCompressor !== 'function') {
-      return context.destination;
-    }
-    const shaper = context.createWaveShaper();
-    shaper.curve = saturationCurve();
-    const compressor = context.createDynamicsCompressor();
-    compressor.threshold.value = -18;
-    compressor.ratio.value = 12;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.1;
-    shaper.connect(compressor);
-    compressor.connect(context.destination);
-    this.sfxBuses.set(context, shaper);
-    return shaper;
-  }
 
   bell(kind: 'round' | 'ko'): void {
     if (kind === 'round') {
