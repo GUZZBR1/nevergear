@@ -304,6 +304,32 @@ describe('PunchDetector', () => {
     expect(confirmed.measurement.origin.forward).toBeLessThan(confirmed.measurement.contact.forward - 0.5);
   });
 
+  it('confirms a fast angular punch whose forward component is below the onset speed', () => {
+    const hook: Arm = { elbow: { x: 0.18, y: 0.05, z: -0.15 }, wrist: { x: 0.34, y: 0.02, z: -0.32 } };
+    const outputs = run(new PunchDetector('right'), [
+      [0, GUARD], [300, GUARD], [600, hook], [900, hook], [1100, GUARD], [1700, GUARD],
+    ], { fps: 9 });
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
+  });
+
+  it('re-arms for the second punch of a fast combination at camera rate', () => {
+    const chamber: Arm = { elbow: { x: 0.05, y: 0.18, z: -0.05 }, wrist: { x: 0.22, y: 0.09, z: -0.08 } };
+    const outputs = run(new PunchDetector('right'), [
+      [0, GUARD], [300, GUARD], [450, STRAIGHT], [600, STRAIGHT], [700, chamber], [830, chamber],
+      [950, STRAIGHT], [1450, STRAIGHT], [1850, GUARD], [2250, GUARD],
+    ], { fps: 9 });
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed', 'onset', 'confirmed']);
+  });
+
+  it('measures travel across a brief hesitation before the final extension', () => {
+    const outputs = run(new PunchDetector('right'), [
+      [0, GUARD], [300, GUARD], [900, mix(GUARD, STRAIGHT, 0.35)], [1250, mix(GUARD, STRAIGHT, 0.82)],
+      [1380, mix(GUARD, STRAIGHT, 0.75)], [1460, mix(GUARD, STRAIGHT, 0.95)], [1850, mix(GUARD, STRAIGHT, 0.95)],
+      [2050, GUARD], [2600, GUARD],
+    ], { fps: 15 });
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
+  });
+
   it('confirms a compact punch whose extension peak coincides with the retraction', () => {
     // Shadow-boxing punches retract as soon as they extend: at 15 fps the filtered extension
     // peak only appears in the first retracting frames, and the window must not close before it.

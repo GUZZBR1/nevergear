@@ -39,8 +39,10 @@ export type PunchOutput =
  * physically at their own extension peak and the filtered signals lag it.
  */
 export const PUNCH_THRESHOLDS = {
-  /** Forward wrist speed and elbow opening rate that must coincide to start a punch. */
+  /** Wrist speed and elbow opening rate that must coincide to start a punch. Angular punches
+   * may use the total wrist speed, but only with this much commitment along the forward axis. */
   onsetForwardSpeed: 1.5,
+  onsetForwardComponentSpeed: 0.5,
   onsetElbowCosineRatePerSec: 0.5,
   /** Peak forward speed that reads as power 1. */
   fullPowerForwardSpeed: 6,
@@ -69,10 +71,13 @@ export const PUNCH_THRESHOLDS = {
   /** A longer gap between samples restarts the detector. */
   maxSampleGapMs: 350,
   /** The onset fires once the wrist is already fast, so the first part of the course happened
-   * before it. The measurement walks back this far looking for where the forward motion started. */
-  originWalkBackMs: 300,
-  /** Noise tolerance while walking the monotonic filtered forward series backwards. */
+   * before it. The measurement walks back this far looking for where the forward motion started;
+   * slow punches observed at camera rate can wind up for most of a second before that late onset. */
+  originWalkBackMs: 800,
+  /** Noise tolerance while walking the filtered forward series backwards. A brief hesitation
+   * inside one continuous punch may regress this far without ending the walk-back. */
   originWalkBackEpsilon: 0.02,
+  originWalkBackMaxRegression: 0.12,
   /** The walk-back never crosses a sample this extended: punches start chambered, elbow bent. */
   walkBackMaxElbowCosine: 0.5,
   /** Maximal extension physically coincides with the start of the retraction, and the filtered
@@ -190,8 +195,10 @@ export class PunchDetector {
   constructor(private readonly hand: Hand) {}
 
   private readonly forwardFilter = new OneEuroFilter(FILTER_OPTIONS);
+  private readonly lateralFilter = new OneEuroFilter(FILTER_OPTIONS);
+  private readonly verticalFilter = new OneEuroFilter(FILTER_OPTIONS);
   private readonly elbowFilter = new OneEuroFilter(FILTER_OPTIONS);
-  private previous?: { forward: number; cosine: number; time: number; sample?: PunchTrajectorySample };
+  private previous?: { forward: number; lateral: number; vertical: number; cosine: number; time: number; sample?: PunchTrajectorySample };
   /** Recent filtered samples, oldest first, for walking the punch's origin back before its onset. */
   private recent: { forward: number; time: number; sample: PunchTrajectorySample; worldWrist: Point3 }[] = [];
   private mode: 'ready' | 'punch' | 'return' = 'ready';
@@ -235,9 +242,12 @@ export class PunchDetector {
       this.reset();
     }
     const confidence = landmarkConfidence(leftShoulder, rightShoulder, leftHip, rightHip, elbow, wrist);
+    const armConfidence = landmarkConfidence(shoulder, elbow, wrist);
     const current = {
       // Body depth points away from the camera when facing it, so forward is decreasing local z.
       forward: this.forwardFilter.filter(-localWrist.z, time),
+      lateral: this.lateralFilter.filter(localWrist.x, time),
+      vertical: this.verticalFilter.filter(localWrist.y, time),
       cosine: this.elbowFilter.filter(rawCosine, time),
       time,
       sample: undefined as PunchTrajectorySample | undefined,
@@ -260,22 +270,32 @@ export class PunchDetector {
 
     const dt = Math.max((time - previous.time) / 1000, 1 / 120);
     const speed = (current.forward - previous.forward) / dt;
+    const wristSpeed = Math.hypot(
+      current.forward - previous.forward,
+      current.lateral - previous.lateral,
+      current.vertical - previous.vertical,
+    ) / dt;
 
     if (this.mode === 'ready') {
       const extending = (current.cosine - previous.cosine) / dt >= PUNCH_THRESHOLDS.onsetElbowCosineRatePerSec;
-      if (suppressOnset || !extending || speed < PUNCH_THRESHOLDS.onsetForwardSpeed || time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) return undefined;
+      const fastEnough = speed >= PUNCH_THRESHOLDS.onsetForwardSpeed
+        || (wristSpeed >= PUNCH_THRESHOLDS.onsetForwardSpeed && speed >= PUNCH_THRESHOLDS.onsetForwardComponentSpeed);
+      if (suppressOnset || !extending || !fastEnough || time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) return undefined;
       this.onsets += 1;
       // The wrist was already fast when the onset fired: walk the filtered series backwards while
       // it keeps decreasing and measure the course from where the forward motion really started.
       const originSamples = [previous.sample, sample];
       let originForward = previous.forward;
+      let backwardRegression = 0;
       for (let index = this.recent.length - 2; index > 0; index -= 1) {
         const entry = this.recent[index]!;
         const earlier = this.recent[index - 1]!;
-        if (entry.forward < originForward + PUNCH_THRESHOLDS.originWalkBackEpsilon && earlier.forward <= entry.forward + PUNCH_THRESHOLDS.originWalkBackEpsilon) {
-          originForward = earlier.forward;
-          originSamples.unshift(earlier.sample);
-        } else break;
+        const backwardStep = entry.forward - earlier.forward;
+        if (backwardStep < -PUNCH_THRESHOLDS.originWalkBackEpsilon) backwardRegression += -backwardStep - PUNCH_THRESHOLDS.originWalkBackEpsilon;
+        else backwardRegression = Math.max(0, backwardRegression - Math.max(0, backwardStep));
+        if (backwardRegression > PUNCH_THRESHOLDS.originWalkBackMaxRegression) break;
+        originForward = earlier.forward;
+        originSamples.unshift(earlier.sample);
       }
       const scale = calibration.world.shoulderWidth;
       const frozenBasis = bodyBasis(leftShoulder, rightShoulder, leftHip, rightHip);
@@ -352,11 +372,14 @@ export class PunchDetector {
       };
     }
 
-    if (current.cosine < PUNCH_THRESHOLDS.retractedElbowCosine) this.retractedSince ??= time;
+    // Forward punches measure artificially bent along the optical axis, so the raw angle only
+    // shortcuts the dwell when it is strongly folded; otherwise the lagged filtered angle decides.
+    const stronglyFolded = rawCosine < 0 && armConfidence >= 0.5 && Number.isFinite(this.lastPunchAt);
+    if (stronglyFolded || current.cosine < PUNCH_THRESHOLDS.retractedElbowCosine) this.retractedSince ??= time;
     else this.retractedSince = undefined;
     if (Math.abs(speed) < PUNCH_THRESHOLDS.restForwardSpeed) this.restSince ??= time;
     else this.restSince = undefined;
-    const retracted = this.retractedSince !== undefined && time - this.retractedSince >= PUNCH_THRESHOLDS.retractedDwellMs;
+    const retracted = stronglyFolded || (this.retractedSince !== undefined && time - this.retractedSince >= PUNCH_THRESHOLDS.retractedDwellMs);
     const rested = this.restSince !== undefined && time - this.restSince >= PUNCH_THRESHOLDS.restDwellMs;
     if (retracted || rested) {
       this.mode = 'ready';
@@ -384,5 +407,5 @@ export class PunchDetector {
   /** Explicitly rejected/degraded samples break re-arm continuity even when no valid sample reaches this detector. */
   interruptRearm(): void { this.retractedSince = undefined; this.restSince = undefined; }
 
-  reset(): void { this.forwardFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.interruptRearm(); }
+  reset(): void { this.forwardFilter.reset(); this.lateralFilter.reset(); this.verticalFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.interruptRearm(); }
 }
