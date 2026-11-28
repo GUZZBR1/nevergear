@@ -9,7 +9,7 @@ import { disposeObjectTree } from '../games/core/GameLoop';
 import { useLang } from '../i18n';
 import { HAND_FOV, STAGE_VIEW } from '../lib/handPlacement';
 import { CREATOR_HAND_POSE, sampleIdleHand } from '../lib/handRig';
-import { createAsciiPass } from './handAsciiPass';
+import { ASCII_FRAME_INTERVAL_MS, createAsciiPass, MAX_ASCII_PIXEL_RATIO } from './handAsciiPass';
 import { addHandLights, createHand, paintHands } from './handMesh';
 
 export type ProductHandStageHandle = {
@@ -66,7 +66,7 @@ export default function ProductHandStage({ ref }: { ref?: Ref<ProductHandStageHa
       setNoWebgl(true);
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_ASCII_PIXEL_RATIO));
 
     const scene = new THREE.Scene();
     const view = new THREE.PerspectiveCamera(HAND_FOV, 1.5, 0.1, 50);
@@ -86,27 +86,37 @@ export default function ProductHandStage({ ref }: { ref?: Ref<ProductHandStageHa
     const hover = { x: 0, y: 0 };
     let drag: { id: number; x: number; y: number } | undefined;
     let frame = 0;
+    let lastRenderAt = Number.NEGATIVE_INFINITY;
     let contextLost = false;
     let disposed = false;
 
     const blocked = () =>
       disposed || contextLost || shutdownRef.current || document.hidden || document.body.classList.contains('intro-active');
+    const animatingIdleHand = () => !liveRef.current && !reducedMotion.matches;
 
     const render = (now: number) => {
-      const pose = sampleIdleHand(reducedMotion.matches ? 0 : now / 1000);
-      const center = hand.update(pose);
-      hand.group.position.copy(center).negate();
-      pivot.position.set(pose.offset.x, pose.offset.y, pose.offset.z).add(center);
-      pivot.rotation.set(orbit.pitch + hover.y, orbit.yaw + hover.x, 0);
-      pivot.visible = !liveRef.current;
+      const live = liveRef.current;
+      pivot.visible = !live;
+      if (!live) {
+        const pose = sampleIdleHand(reducedMotion.matches ? 0 : now / 1000);
+        const center = hand.update(pose);
+        hand.group.position.copy(center).negate();
+        pivot.position.set(pose.offset.x, pose.offset.y, pose.offset.z).add(center);
+        pivot.rotation.set(orbit.pitch + hover.y, orbit.yaw + hover.x, 0);
+      }
       ascii.render(scene, view);
     };
 
     const tick = (now: number) => {
       frame = 0;
       if (blocked()) return;
+      if (animatingIdleHand() && now - lastRenderAt < ASCII_FRAME_INTERVAL_MS) {
+        wake();
+        return;
+      }
       render(now);
-      if (!reducedMotion.matches) wake();
+      lastRenderAt = now;
+      if (animatingIdleHand()) wake();
     };
     const wake = () => {
       if (!frame && !blocked()) frame = requestAnimationFrame(tick);

@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { chooseGlyph, rankGlyphs } from '../lib/ascii';
 
 const GLYPH_LEVELS = 24;
+/** Keep ASCII canvases at CSS-pixel resolution; dense subpixel detail adds fill cost without adding glyph detail. */
+export const MAX_ASCII_PIXEL_RATIO = 1;
+/** The subtle showcase motion does not need a full display-rate render. */
+export const ASCII_FRAME_INTERVAL_MS = 1000 / 30;
 /** Glyphs are ranked on cells this many times larger than drawn, where coverage is measurable. */
 const RANK_SCALE = 4;
 

@@ -19,5 +19,5 @@ its source record.
 Pending a decision before this repository is made public:
 
 - `kinect.jpg` — CC BY 2.0 requires crediting the photographer; add the name from the Commons file page.
-- `sailor-moon-eyes-open.png` / `sailor-moon-eyes-closed.png` (`../vision/`) — portrait
+- `sailor-moon-eyes-open.webp` / `sailor-moon-eyes-closed.webp` (`../vision/`) — lossless portrait
   derivatives with unconfirmed rights.

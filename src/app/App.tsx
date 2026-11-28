@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react';
-import { motion } from 'motion/react';
+import { domAnimation, LazyMotion, m } from 'motion/react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterArrival } from '../lib/arrival';
 import DrawTip from '../components/DrawTip';
@@ -8,10 +8,7 @@ import LocalErrorBoundary from '../components/LocalErrorBoundary';
 import ScrollbarControl from '../components/ScrollbarControl';
 import SiteHeader from '../components/SiteHeader';
 import HomePage from '../pages/HomePage';
-import PapersPage from '../pages/PapersPage';
-import ProductPage from '../pages/ProductPage';
 import ArenaShell from '../components/ArenaShell';
-import VisionPage from '../pages/VisionPage';
 import { SiteHandProvider, useSiteHand } from './SiteHandContext';
 import { useLang } from '../i18n';
 
@@ -23,6 +20,14 @@ export default function App() {
   const location = useLocation();
   const [productRefresh, setProductRefresh] = useState(0);
   const [articleLoadAttempt, setArticleLoadAttempt] = useState(0);
+  const [routeLoadAttempt, setRouteLoadAttempt] = useState(0);
+  // Recreate lazy route modules on retry so a rejected page chunk can be requested again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: routeLoadAttempt intentionally resets the failed lazy routes.
+  const { PapersPage, ProductPage, VisionPage } = useMemo(() => ({
+    PapersPage: lazy(() => import('../pages/PapersPage')),
+    ProductPage: lazy(() => import('../pages/ProductPage')),
+    VisionPage: lazy(() => import('../pages/VisionPage')),
+  }), [routeLoadAttempt]);
   // Recreate lazy() on retry so a rejected import can be requested again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: articleLoadAttempt intentionally resets the failed lazy boundary.
   const ArticlePage = useMemo(() => lazy(() => import('../pages/ArticlePage')), [articleLoadAttempt]);
@@ -47,7 +52,8 @@ export default function App() {
   }, [inArena]);
 
   return (
-    <SiteHandProvider inArena={inArena}>
+    <LazyMotion features={domAnimation}>
+      <SiteHandProvider inArena={inArena}>
       {introOpen && <Intro onDone={() => setIntroOpen(false)} />}
       {!inArena && <DrawTip />}
       {!inArena && <SiteHeader
@@ -56,14 +62,19 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'instant' });
         }}
       />}
-      <motion.div
+      <m.div
         className="route-transition"
         key={location.pathname}
         initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: 'easeOut' }}
       >
-        <Routes location={location}>
+        <RouteLoadBoundary
+          key={`${location.pathname}:${routeLoadAttempt}`}
+          onRetry={() => setRouteLoadAttempt((attempt) => attempt + 1)}
+        >
+          <Suspense fallback={<RouteLoading />}>
+            <Routes location={location}>
           <Route path="/" element={<HomePage />} />
           <Route path="/vision" element={<VisionPage />} />
           <Route path="/papers" element={<PapersPage />} />
@@ -78,8 +89,10 @@ export default function App() {
           <Route path="/product" element={<ProductPage key={productRefresh} />} />
           <Route path="/app" element={<ArenaShell />} />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </motion.div>
+            </Routes>
+          </Suspense>
+        </RouteLoadBoundary>
+      </m.div>
       {!inArena && <ScrollbarControl />}
       {!inArena && !introOpen && plazaReady && (
         <Suspense fallback={null}>
@@ -87,7 +100,8 @@ export default function App() {
         </Suspense>
       )}
       {!inArena && <SiteHandControls />}
-    </SiteHandProvider>
+      </SiteHandProvider>
+    </LazyMotion>
   );
 }
 
@@ -118,6 +132,44 @@ function SiteHandControls() {
       )}
     </>
   );
+}
+
+function RouteLoading() {
+  const { tr } = useLang();
+  return (
+    <main className="route-loading" id="page-content" role="status">
+      {tr('Carregando página…', 'Loading page…')}
+    </main>
+  );
+}
+
+function RouteFailed({ onRetry }: { onRetry: () => void }) {
+  const { tr } = useLang();
+  return (
+    <main className="route-loading" id="page-content">
+      <div>
+        <p role="alert">{tr('Não foi possível carregar esta página.', 'This page could not be loaded.')}</p>
+        <button className="article-retry" type="button" onClick={onRetry}>{tr('Tentar novamente', 'Try again')}</button>
+      </div>
+    </main>
+  );
+}
+
+class RouteLoadBoundary extends Component<{ children: ReactNode; onRetry: () => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Failed to load site route', error, info);
+  }
+
+  render() {
+    if (this.state.failed) return <RouteFailed onRetry={this.props.onRetry} />;
+    return this.props.children;
+  }
 }
 
 function ArticleLoading() {

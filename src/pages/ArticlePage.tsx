@@ -1,22 +1,27 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Markdown is parsed in fixed source order; positional keys preserve document positions.
 // biome-ignore-all lint/a11y/useSemanticElements: Matrix cells are an interactive button group, not form fields.
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: Article tables are focusable for keyboard scrolling when they overflow.
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { drafts, type Draft } from '../data/papers';
 import { useLang } from '../i18n';
 import { buildPdf, markdownToPdfBlocks } from '../lib/pdf';
 
-// Bundle both article languages with the page instead of making a request per article.
+// Markdown modules load on demand so opening one article does not fetch the others.
+type ArticleLoader = () => Promise<string>;
 const sources = import.meta.glob<string>('../data/articles-pt/[0-9][0-9]-*.md', {
   query: '?raw',
   import: 'default',
-  eager: true,
 });
-const englishSources = import.meta.glob<string>('../data/articles-en/*.md', { query: '?raw', import: 'default', eager: true });
-const englishArticles = new Map(Object.entries(englishSources).map(([path, text]) => [path.split('/').pop()?.slice(0, 2), text]));
-const articles = new Map(
-  Object.entries(sources).map(([path, markdown]) => [path.split('/').pop()?.slice(0, 2), markdown]),
+const englishSources = import.meta.glob<string>('../data/articles-en/*.md', { query: '?raw', import: 'default' });
+function articleId(path: string): string {
+  return path.split('/').pop()?.slice(0, 2) ?? '';
+}
+const englishArticles = new Map<string, ArticleLoader>(
+  Object.entries(englishSources).map(([path, load]) => [articleId(path), load] as const),
+);
+const articles = new Map<string, ArticleLoader>(
+  Object.entries(sources).map(([path, load]) => [articleId(path), load] as const),
 );
 const fileNames = new Map(
   Object.keys(sources).map((path) => {
@@ -249,25 +254,55 @@ function DownloadButton({ className, onClick }: { className: string; onClick: ()
   );
 }
 
+type ArticleSourceState =
+  | { key: string; status: 'loading' | 'error' }
+  | { key: string; status: 'loaded'; markdown: string };
+
 export default function ArticlePage() {
   const { lang, tr } = useLang();
   activeLang = lang;
   const [canReturn, setCanReturn] = useState(false);
-  showReturnButton = () => setCanReturn(true);
+  const [source, setSource] = useState<ArticleSourceState>();
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   const { n = '' } = useParams();
   const id = n.padStart(2, '0');
   const idx = drafts.findIndex((p) => p.n === id);
+  const englishLoader = englishArticles.get(id);
+  const useEnglish = lang === 'en' && englishLoader !== undefined;
+  const loader = useEnglish ? englishLoader : articles.get(id);
+  const sourceKey = `${id}-${useEnglish ? 'en' : 'pt'}-${sourceAttempt}`;
+
+  useEffect(() => {
+    let current = true;
+    if (!loader) {
+      setSource({ key: sourceKey, status: 'error' });
+      return () => { current = false; };
+    }
+    setSource({ key: sourceKey, status: 'loading' });
+    void loader().then(
+      (markdown) => {
+        if (current) setSource({ key: sourceKey, status: 'loaded', markdown });
+      },
+      () => {
+        if (current) setSource({ key: sourceKey, status: 'error' });
+      },
+    );
+    return () => { current = false; };
+  }, [loader, sourceKey]);
+
+  showReturnButton = () => setCanReturn(true);
   if (idx === -1) return <Navigate to="/papers" replace />;
 
-  const english = englishArticles.get(id);
-  const useEnglish = lang === 'en' && !!english;
-  const md = useEnglish ? english : articles.get(id);
+  const sourceIsCurrent = source?.key === sourceKey;
+  const md = sourceIsCurrent && source?.status === 'loaded' ? source.markdown : undefined;
+  const loading = !sourceIsCurrent || source?.status === 'loading';
+  const loadFailed = sourceIsCurrent && source?.status === 'error';
   const prev = drafts[idx - 1];
   const next = drafts[idx + 1];
   const paper = drafts[idx];
   // Use the current UI language for the title and short label; both versions live in papers.ts.
   const copy = (p: Draft) => (lang === 'en' ? p.en : p);
-  const title = useEnglish ? (english.match(/^# (.+)$/m)?.[1] ?? copy(paper).title) : paper.title;
+  const title = useEnglish ? (md?.match(/^# (.+)$/m)?.[1] ?? copy(paper).title) : paper.title;
 
   return (
     <main className="article" id="page-content">
@@ -275,8 +310,14 @@ export default function ArticlePage() {
         <Link className="article-back" to="/papers">← papers</Link>
         {md && <DownloadButton className="article-download article-download--top" onClick={() => downloadArticle(id, title, md, useEnglish)} />}
       </div>
-      {lang === 'en' && !english && <p className="article-language-note">The full English translation of this article is not available yet. Showing the Portuguese original.</p>}
-      {md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={`${id}-${useEnglish ? 'en' : 'pt'}`} markdown={md} english={useEnglish} /></article> : <p>{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>}
+      {lang === 'en' && !englishLoader && <p className="article-language-note">The full English translation of this article is not available yet. Showing the Portuguese original.</p>}
+      {loading ? <p role="status">{tr('Carregando artigo…', 'Loading article…')}</p>
+        : loadFailed ? <div role="alert">
+          <p>{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>
+          <button className="article-retry" type="button" onClick={() => setSourceAttempt((attempt) => attempt + 1)}>{tr('Tentar novamente', 'Try again')}</button>
+        </div>
+          : md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={`${id}-${useEnglish ? 'en' : 'pt'}`} markdown={md} english={useEnglish} /></article>
+            : <p role="alert">{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>}
       {md && <DownloadButton className="article-download" onClick={() => downloadArticle(id, title, md, useEnglish)} />}
       {canReturn && <button type="button" className="article-return" onClick={() => {
         const target = returnToCitation;

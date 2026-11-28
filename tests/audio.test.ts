@@ -251,6 +251,24 @@ describe('ProceduralAudio boxing cues', () => {
     audio.dispose();
   });
 
+  it('racket clicks and applause reuse the cached noise buffer', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const audio = new ProceduralAudio();
+    await audio.unlock();
+    const context = contextOf(audio);
+
+    audio.cheer(0.25); // ten overlapping claps
+    expect(context.bufferSources).toHaveLength(10);
+    expect(context.bufferSources.every((source) => source.loop)).toBe(true);
+    expect(context.buffers).toHaveLength(1);
+
+    audio.racket(0.7);
+    expect(context.bufferSources).toHaveLength(11);
+    expect(context.buffers).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(1);
+    audio.dispose();
+  });
+
   it('punchImpact blocked and unblocked produce observably different scheduling', async () => {
     vi.stubGlobal('AudioContext', FakeAudioContext);
     const audio = new ProceduralAudio();
@@ -353,6 +371,40 @@ describe('ProceduralAudio boxing cues', () => {
     audio.setMuted(false);
     audio.whoosh(1);
     expect(context.bufferSources).toHaveLength(1);
+    audio.dispose();
+  });
+});
+
+describe('ProceduralAudio impact bus', () => {
+  it('sends impacts through one saturation and compressor chain, panned to the side of the blow', async () => {
+    const node = () => ({ connect: vi.fn((target: unknown) => target) });
+    const param = () => ({ value: 0 });
+    const shapers: ReturnType<typeof node>[] = [];
+    const panners: (ReturnType<typeof node> & { pan: { value: number } })[] = [];
+    class BusContext extends FakeAudioContext {
+      createWaveShaper() {
+        const shaper = { ...node(), curve: null };
+        shapers.push(shaper);
+        return shaper;
+      }
+      createDynamicsCompressor() {
+        return { ...node(), threshold: param(), ratio: param(), attack: param(), release: param() };
+      }
+      createStereoPanner() {
+        const panner = { ...node(), pan: param() };
+        panners.push(panner);
+        return panner;
+      }
+    }
+    vi.stubGlobal('AudioContext', BusContext);
+    const audio = new ProceduralAudio();
+    await audio.unlock();
+    audio.punchImpact(1, false, -0.5);
+    audio.thud(0.5);
+
+    expect(shapers).toHaveLength(1);
+    expect(panners.map((panner) => panner.pan.value)).toEqual([-0.5, 0.5]);
+    for (const panner of panners) expect(panner.connect).toHaveBeenCalledWith(shapers[0]);
     audio.dispose();
   });
 });
