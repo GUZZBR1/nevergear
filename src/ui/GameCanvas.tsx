@@ -29,6 +29,7 @@ import { forwardKeyDown } from './keys';
 import { useLang, type Lang } from '../i18n';
 import { onReducedMotionChange, prefersReducedMotion } from '../lib/motionPreference';
 import { placeLabel } from '../gameText';
+import { checkpointKey } from './gameCheckpoint';
 
 const GAME_ERROR_TEXT: Readonly<Record<string, { pt: string; en: string }>> = {
   'Canvas 2D indisponível': { pt: 'Canvas 2D indisponível', en: '2D canvas is unavailable' },
@@ -133,9 +134,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
 
   // Same rules as playing again: only after the result has been seen, and from arms that were down.
   const over = Boolean(hud.finished || hud.tennis?.winner);
-  const checkpoint = hud.tennis ? JSON.stringify([hud.tennis.points, hud.tennis.games, hud.tennis.winner])
-    : hud.boxing ? `${hud.boxing.round} ${hud.boxing.winner ?? ''}`
-    : hud.finished ? 'finished' : '';
+  const checkpoint = checkpointKey(hud);
   const lastCheckpointRef = useRef('');
   const checkpointRef = useRef(onCheckpoint);
   checkpointRef.current = onCheckpoint;

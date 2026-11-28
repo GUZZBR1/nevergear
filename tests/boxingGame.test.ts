@@ -305,7 +305,7 @@ describe('BoxingGame guard', () => {
   it('publishes the scoreboard', () => {
     const { run, read } = start();
     run(1.95);
-    expect(read().boxing).toEqual({ streak: 0, playerHp: 90, opponentHp: 100, maxHp: 100, round: 1, rounds: 3, secondsLeft: 59 });
+    expect(read().boxing).toEqual({ streak: 0, playerHp: 90, opponentHp: 100, maxHp: 100, round: 1, rounds: 3, secondsLeft: 59, segmentRound: 1 });
   });
 });
 

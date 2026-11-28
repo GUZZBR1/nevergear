@@ -253,6 +253,11 @@ export interface BoxingScoreboard {
   round: number;
   rounds: number;
   secondsLeft: number;
+  /**
+   * The round a recorded segment belongs to: `round` while fighting, the round that just played
+   * during a bell break. Equals `round` everywhere else, so it is safe to use as the segment id.
+   */
+  segmentRound: number;
   /** Present before the first bell and after a terminal fight/training result. */
   selectionOpen?: boolean;
   winner?: 'player' | 'opponent' | 'draw';
@@ -1636,6 +1641,9 @@ export class BoxingGame {
         round: this.match.round,
         rounds: ROUND_COUNT,
         secondsLeft: this.pendingBell ? 0 : Math.ceil(this.match.roundMsLeft / 1000),
+        // `match.round` advances with the bell, so a segment that ends with the round reports the
+        // round that just played while the break is still on screen.
+        segmentRound: this.breakMsLeft > 0 ? Math.max(1, this.match.round - 1) : this.match.round,
         ...(selectionOpen ? { selectionOpen: true } : {}),
         ...(this.mode === 'fight' && this.match.winner ? { winner: this.match.winner } : {}),
         ...(training ? { training } : {}),
