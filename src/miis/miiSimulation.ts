@@ -42,8 +42,10 @@ export function createWalkers(count: number, bounds: Bounds, rng: () => number =
 
 /** Distance beyond the edge where a Mii starts. */
 export const OFFSTAGE = 40;
-/** Minimum interval between arrivals; the maximum is almost twice as long. */
-export const ARRIVAL_GAP = 1;
+/** Seconds the page stays empty before the first Mii arrives. */
+export const FIRST_ARRIVAL = 5;
+/** Average spacing between arrivals, one Mii at a time. */
+export const ARRIVAL_GAP = 1.5;
 
 /** Rotating entry points: an edge and a position (0..1) along it. */
 const ENTRIES = [
@@ -85,7 +87,7 @@ export function enterFromEdge(
     walker.heading = edge === 'left' ? slope : Math.PI - slope;
   }
   walker.walking = true;
-  walker.delay = index === 0 ? 0 : index * ARRIVAL_GAP + rng() * ARRIVAL_GAP * 0.8;
+  walker.delay = FIRST_ARRIVAL + (index === 0 ? 0 : index * ARRIVAL_GAP + rng() * ARRIVAL_GAP * 0.8);
   walker.entering = OFFSTAGE + 90 + rng() * 220;
 }
 

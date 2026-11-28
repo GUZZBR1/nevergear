@@ -7,6 +7,7 @@ import {
   createWalkers,
   depthScale,
   enterFromEdge,
+  FIRST_ARRIVAL,
   GRUMP_SECONDS,
   grumpPose,
   SIDE_MARGIN,
@@ -100,11 +101,13 @@ describe('chegada dos Miis', () => {
     expect(walkers.some(({ x }) => x < 0)).toBe(true);
     expect(walkers.some(({ x }) => x > bounds.width)).toBe(true);
     expect(walkers.some(({ y }) => y > 1100)).toBe(true);
-    expect(walkers[5].delay).toBeGreaterThan(walkers[0].delay);
+    // The page stays empty at first, then the Miis arrive one at a time.
+    expect(walkers[0].delay).toBe(FIRST_ARRIVAL);
+    for (let i = 1; i < walkers.length; i++) expect(walkers[i].delay - walkers[i - 1].delay).toBeGreaterThan(0);
     const startX = walkers[5].x;
     stepWalker(walkers[5], 0.05, bounds, rng);
     expect(walkers[5].x).toBe(startX);
-    for (let i = 0; i < 900; i++) for (const walker of walkers) stepWalker(walker, 1 / 60, bounds, rng);
+    for (let i = 0; i < 1500; i++) for (const walker of walkers) stepWalker(walker, 1 / 60, bounds, rng);
     for (const { x, entering } of walkers) {
       expect(entering).toBeLessThanOrEqual(0);
       expect(x).toBeGreaterThanOrEqual(SIDE_MARGIN);
