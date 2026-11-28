@@ -251,6 +251,24 @@ describe('ProceduralAudio boxing cues', () => {
     audio.dispose();
   });
 
+  it('racket clicks and applause reuse the cached noise buffer', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const audio = new ProceduralAudio();
+    await audio.unlock();
+    const context = contextOf(audio);
+
+    audio.cheer(0.25); // ten overlapping claps
+    expect(context.bufferSources).toHaveLength(10);
+    expect(context.bufferSources.every((source) => source.loop)).toBe(true);
+    expect(context.buffers).toHaveLength(1);
+
+    audio.racket(0.7);
+    expect(context.bufferSources).toHaveLength(11);
+    expect(context.buffers).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(1);
+    audio.dispose();
+  });
+
   it('punchImpact blocked and unblocked produce observably different scheduling', async () => {
     vi.stubGlobal('AudioContext', FakeAudioContext);
     const audio = new ProceduralAudio();

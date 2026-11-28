@@ -70,7 +70,7 @@ function placement(index: number, turn: number, ring: boolean): CSSProperties {
 }
 
 function Logo() {
-  return <span className="logo"><img className="brand-logo" src="/images/nevergear-logo.png" alt="Nevergear" width={1200} height={234} /> <i>Sports</i></span>;
+  return <span className="logo"><img className="brand-logo" src="/images/nevergear-logo.webp" alt="Nevergear" width={1200} height={234} /> <i>Sports</i></span>;
 }
 
 function Clock({ locale }: { locale: string }) {

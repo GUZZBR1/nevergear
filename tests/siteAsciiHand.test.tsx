@@ -10,13 +10,15 @@ import { HAND_IDLE, type HandCursorInput } from '../src/ui/handCursorTypes';
 
 const harness = vi.hoisted(() => ({
   input: undefined as unknown,
+  camera: 'on' as 'off' | 'on',
   webglFails: true,
   presence: 0,
   smoothers: 0,
+  asciiRenders: 0,
 }));
 
 vi.mock('../src/app/SiteHandContext', () => ({
-  useSiteHand: () => ({ camera: 'on', subscribe: () => () => undefined }),
+  useSiteHand: () => ({ camera: harness.camera, subscribe: () => () => undefined }),
   useSiteHandInput: () => harness.input,
 }));
 
@@ -38,10 +40,12 @@ vi.mock('../src/lib/handRig', async (original) => ({
 }));
 
 vi.mock('../src/components/handAsciiPass', () => ({
+  ASCII_FRAME_INTERVAL_MS: 1000 / 30,
+  MAX_ASCII_PIXEL_RATIO: 1,
   createAsciiPass: () => ({
     setSize: () => undefined,
     setLight: () => undefined,
-    render: () => undefined,
+    render: () => { harness.asciiRenders += 1; },
     dispose: () => undefined,
   }),
 }));
@@ -84,6 +88,7 @@ function mockAnimationFrames() {
     callbacks.delete(id);
   });
   return {
+    pending: () => callbacks.size,
     step(now: number) {
       const pending = [...callbacks.values()];
       callbacks.clear();
@@ -94,9 +99,11 @@ function mockAnimationFrames() {
 
 beforeEach(() => {
   document.elementFromPoint = () => null;
+  harness.camera = 'on';
   harness.webglFails = true;
   harness.presence = 0;
   harness.smoothers = 0;
+  harness.asciiRenders = 0;
   container = document.createElement('div');
   root = createRoot(container);
 });
@@ -128,6 +135,49 @@ describe('SiteAsciiHand', () => {
     expect(container.querySelector('.site-tip-flash')).not.toBeNull();
   });
 
+  it('renders the empty overlay on demand instead of running a blank animation loop', async () => {
+    harness.webglFails = false;
+    const frames = mockAnimationFrames();
+
+    await render(false, HAND_IDLE, () => undefined);
+    expect(frames.pending()).toBe(1);
+    await act(async () => frames.step(16));
+    expect(harness.asciiRenders).toBe(1);
+    expect(frames.pending()).toBe(0);
+
+    harness.presence = 1;
+    await render(false, tracked, () => undefined);
+    expect(frames.pending()).toBe(1);
+    await act(async () => frames.step(32));
+    expect(harness.asciiRenders).toBe(2);
+    // The DOM hit-test loop remains active for the settled pointer, but the WebGL pass sleeps.
+    expect(frames.pending()).toBe(1);
+    await act(async () => frames.step(48));
+    expect(harness.asciiRenders).toBe(2);
+    expect(frames.pending()).toBe(1);
+  });
+
+  it('wakes the WebGL overlay when the camera changes without a new input sample', async () => {
+    harness.webglFails = false;
+    harness.camera = 'off';
+    harness.presence = 1;
+    const frames = mockAnimationFrames();
+
+    await render(false, tracked, () => undefined);
+    await act(async () => frames.step(16));
+    expect(harness.asciiRenders).toBe(1);
+    expect(frames.pending()).toBe(0);
+
+    harness.camera = 'on';
+    await render(false, tracked, () => undefined);
+    expect(frames.pending()).toBe(2); // WebGL wake + DOM hit-test loop.
+    await act(async () => frames.step(32));
+    expect(harness.asciiRenders).toBe(2);
+    expect(frames.pending()).toBe(1);
+    await act(async () => frames.step(48));
+    expect(harness.asciiRenders).toBe(2);
+  });
+
   it('does not click while the hand is still rising', async () => {
     harness.webglFails = false;
     harness.presence = 0.97;
@@ -145,9 +195,9 @@ describe('SiteAsciiHand', () => {
 
     await render(false, tracked, () => undefined);
     harness.presence = 0.98;
-    await act(async () => frames.step(32));
+    await act(async () => frames.step(50));
     // Hover follows on the next display frame, once the hand has settled.
-    await act(async () => frames.step(48));
+    await act(async () => frames.step(66));
     expect(button.getAttribute('data-hand-hover')).toBe('true');
     await render(false, { ...tracked, pinchRelease: true }, () => undefined);
     expect(click).toHaveBeenCalledTimes(1);

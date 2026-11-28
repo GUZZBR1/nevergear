@@ -117,6 +117,19 @@ function coveredDurationMs(samples: readonly CoreFrameValidity[], startMs: numbe
   return Math.max(0, covered);
 }
 
+/** Keep rolling evidence in place: pruning runs on every pose frame, not only on publication. */
+function pruneRecent<T extends { timestampMs: number }>(samples: T[], now: number, windowMs: number): void {
+  let retained = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = samples[index]!;
+    if (now - sample.timestampMs <= windowMs) {
+      if (retained !== index) samples[retained] = sample;
+      retained += 1;
+    }
+  }
+  samples.length = retained;
+}
+
 function makeWristState(): WristState {
   return {
     filters: { x: new OneEuroFilter(), y: new OneEuroFilter(), z: new OneEuroFilter() },
@@ -259,10 +272,10 @@ export class AdaptiveCalibrator {
   }
 
   private prune(now: number): void {
-    this.coreObservations = this.coreObservations.filter((sample) => now - sample.timestampMs <= CORE_WINDOW_MS);
-    this.coreFrameValidity = this.coreFrameValidity.filter((sample) => now - sample.timestampMs <= CORE_WINDOW_MS);
+    pruneRecent(this.coreObservations, now, CORE_WINDOW_MS);
+    pruneRecent(this.coreFrameValidity, now, CORE_WINDOW_MS);
     for (const hand of ['left', 'right'] as const) {
-      this.wrists[hand].observations = this.wrists[hand].observations.filter((sample) => now - sample.timestampMs <= WRIST_WINDOW_MS);
+      pruneRecent(this.wrists[hand].observations, now, WRIST_WINDOW_MS);
     }
   }
 
