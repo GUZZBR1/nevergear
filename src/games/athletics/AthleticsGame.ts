@@ -5,7 +5,7 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import type { HudFeedback } from '../core/hud';
+import { createHudPublisher, type HudFeedback } from '../core/hud';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
 import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED } from './race';
 import { buildStadium, type Stadium } from './stadiumScene';
@@ -68,7 +68,7 @@ export class AthleticsGame {
   private record?: { best: number; isNew: boolean };
   private feedback?: HudFeedback;
   private cue = '';
-  private lastHud = '';
+  private readonly hudPublisher = createHudPublisher<AthleticsHudState>((state) => this.onHud(state));
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -249,10 +249,7 @@ export class AthleticsGame {
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',
     };
-    const key = JSON.stringify(state);
-    if (key === this.lastHud) return;
-    this.lastHud = key;
-    this.onHud(state);
+    this.hudPublisher.publish(state);
   }
 
   dispose(): void {

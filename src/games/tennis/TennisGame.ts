@@ -4,7 +4,7 @@ import type { ArmMotion } from '../../kinematics/armMotion';
 import type { SwingTracking } from '../../kinematics/actionPipeline';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import type { GameHudState, HudFeedback } from '../core/hud';
+import { createHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import {
   elapsedSimulationSeconds,
   isBeforeOrAtPauseBoundary,
@@ -191,7 +191,7 @@ export class TennisGame {
   private status = 'Faça uma raquetada para sacar';
   private feedback: HudFeedback | undefined;
   private feedbackCounter = 0;
-  private lastHud = '';
+  private readonly hudPublisher = createHudPublisher<GameHudState>((state) => this.onHud(state));
   private faults = 0;
   private servingFlight = false;
   private pendingPoint?: { deadAt: number; winner: PlayerSide; label: string };
@@ -226,8 +226,8 @@ export class TennisGame {
     this.loop = new GameLoop(canvas, this.scene, this.camera, (dt, simulationTimeMs, wallTimeMs) => (
       this.update(dt, simulationTimeMs, wallTimeMs)
     ));
-    // Lower the resolution if frames get slow; the pose worker shares the same machine.
-    this.loop.onQualityChange = () => {};
+    // Lower render cost with adaptive resolution and a shorter ball trail on slower machines.
+    this.loop.onQualityChange = (tier) => this.effects.setQuality(tier);
     if (options.tutorial) {
       this.tutorial = new TennisTutorial();
       this.phase = { kind: 'tutorial' };
@@ -1138,10 +1138,7 @@ export class TennisGame {
 
   /** Publishes only changes, so an idle tick does not re-render React. */
   private emitHud(state: GameHudState): void {
-    const key = JSON.stringify(state);
-    if (key === this.lastHud) return;
-    this.lastHud = key;
-    this.onHud(state);
+    this.hudPublisher.publish(state);
   }
 
   dispose(): void {

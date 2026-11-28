@@ -60,6 +60,23 @@ function punch(peakTimestampMs: number): SportActionEvent {
 }
 
 describe('BoxingGame', () => {
+  it('does not republish an unchanged HUD on repeated timer ticks', () => {
+    const states: BoxingHudState[] = [];
+    const game = new BoxingGame(document.createElement('canvas'), (state) => states.push(state));
+    const internals = game as unknown as { publishHud: () => void; status: string };
+    internals.publishHud();
+    expect(states).toHaveLength(1);
+
+    for (let tick = 0; tick < 10; tick += 1) internals.publishHud();
+    expect(states).toHaveLength(1);
+
+    internals.status = 'Novo estado';
+    internals.publishHud();
+    expect(states).toHaveLength(2);
+    expect(states[1]!.status).toBe('Novo estado');
+    game.dispose();
+  });
+
   it('publishes and holds the final fight result for Iron Man', () => {
     const { game, run, read, setMatch } = start({ holdResult: true });
     expect(read().boxing.winner).toBeUndefined();

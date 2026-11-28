@@ -41,8 +41,8 @@ export default function VisionAsciiPortrait() {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const closedImage = new Image();
     const openImage = new Image();
-    closedImage.src = '/images/vision/sailor-moon-eyes-closed.png';
-    openImage.src = '/images/vision/sailor-moon-eyes-open.png';
+    closedImage.src = '/images/vision/sailor-moon-eyes-closed.webp';
+    openImage.src = '/images/vision/sailor-moon-eyes-open.webp';
     const source = document.createElement('canvas');
     const sourceContext = source.getContext('2d', { willReadFrequently: true });
     if (!sourceContext) return;

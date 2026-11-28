@@ -514,6 +514,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 .product-emerge { animation: archive-develop 900ms cubic-bezier(.22,.61,.36,1) calc(var(--emerge, 0) * 1ms) backwards; }
 .product-emerge:focus-visible { animation: none; }
 .route-transition { min-height: 100%; }
+.route-loading { display: grid; min-height: 60vh; place-items: center; color: var(--muted); font: 400 13px 'DM Mono', monospace; }
 
 @media (max-width: 640px) {
   .site-header.is-scrolled .location { display: none; }
@@ -981,7 +982,7 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
   .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta { transition: none; }
 }
 
-/* Marca Nevergear: sempre o logo (public/images/nevergear-logo.png), nunca o nome redesenhado em fonte. */
+/* Marca Nevergear: sempre o logo (public/images/nevergear-logo.webp), nunca o nome redesenhado em fonte. */
 .brand-logo { display: block; width: 100%; height: auto; }
 .wordmark .brand-logo { width: 5.2em; max-width: none; }
 .definition-card h1 .brand-logo { width: 150px; }

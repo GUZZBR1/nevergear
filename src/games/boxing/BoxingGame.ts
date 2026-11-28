@@ -6,7 +6,7 @@ import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import type { GameHudState, HudFeedback } from '../core/hud';
+import { createHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
 import { applyLatePunch, applyOpponentPunch, applyPlayerPunch, createBoxing, MAX_HP, ROUND_COUNT, tickRound, type BoxingState } from './boxingRules';
@@ -18,7 +18,6 @@ import { createMiiBoxer, type MiiBoxer, type MiiBoxerFootwork, type MiiBoxerStat
 import {
   createOpponentAi,
   IMPACT_GRACE_MS,
-  isDodgedTyped,
   MAX_PUNCH_LOOKBACK_MS,
   type OpponentAiState,
   type OpponentAttack,
@@ -209,6 +208,20 @@ interface QueuedPunch {
   kind: 'unknown' | 'straight' | 'hook' | 'uppercut'; target: 'unknown' | 'head' | 'body';
 }
 
+interface ZoneSample {
+  atMs: number;
+  zone: Zone;
+  guarded: boolean;
+  ducked: boolean;
+  inRange: boolean;
+  playerPos: RingPosition;
+  opponentPos: RingPosition;
+  playerPunching: boolean;
+  guardKnown: boolean;
+  zoneKnown: boolean;
+  duckKnown: boolean;
+}
+
 interface PendingImpact {
   untilMs: number;
   attack?: OpponentAttack;
@@ -307,10 +320,7 @@ export class BoxingGame {
   private readonly defenseHistory: { slipped: boolean; ducked: boolean }[] = [];
   /** Fight-time bounds of the open counter window, if any. */
   private counter: { fromMs: number; untilMs: number } | undefined;
-  private zoneHistory: {
-    atMs: number; zone: Zone; guarded: boolean; ducked: boolean; inRange: boolean;
-    playerPos: RingPosition; opponentPos: RingPosition; playerPunching: boolean; guardKnown: boolean; zoneKnown: boolean; duckKnown: boolean;
-  }[] = [];
+  private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private punchAnimS: Record<Hand, number> = { left: PUNCH_ANIM_S, right: PUNCH_ANIM_S };
   private opponentHitS = 0;
@@ -325,6 +335,7 @@ export class BoxingGame {
   private hipsHiddenSinceMs: number | undefined;
   private hipsHiddenForMs = 0;
   private feedback: HudFeedback | undefined;
+  private readonly hudPublisher = createHudPublisher<BoxingHudState>((state) => this.onHud(state));
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -615,13 +626,22 @@ export class BoxingGame {
     return this.mode === 'fight' ? this.fighting() : this.mode === 'bag' && this.trainingActive();
   }
 
+  /** The history is chronological; walk it backwards without copying it to answer time queries. */
+  private latestZoneAtOrBefore(atMs: number, afterMs = Number.NEGATIVE_INFINITY): ZoneSample | undefined {
+    for (let i = this.zoneHistory.length - 1; i >= 0; i -= 1) {
+      const sample = this.zoneHistory[i]!;
+      if (sample.atMs <= atMs) return sample.atMs > afterMs ? sample : undefined;
+    }
+    return undefined;
+  }
+
   private landPunch(hand: Hand, power01: number, atMs: number, apply = applyPlayerPunch, kind: 'unknown' | 'straight' | 'hook' | 'uppercut' = 'unknown', target: 'unknown' | 'head' | 'body' = 'unknown', onsetMs = atMs): void {
-    const sample = [...this.zoneHistory].reverse().find((entry) => entry.atMs <= atMs);
+    const sample = this.latestZoneAtOrBefore(atMs);
     if (!(sample?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
       this.setFeedback('LONGE DEMAIS', 'neutral');
       return;
     }
-    const onset = [...this.zoneHistory].reverse().find((entry) => entry.atMs <= onsetMs);
+    const onset = this.latestZoneAtOrBefore(onsetMs);
     if (onset && sample && onset.atMs < sample.atMs && evadedByFootwork(onset.playerPos, onset.opponentPos, sample.opponentPos)) {
       this.setFeedback('ADVERSÁRIO ESQUIVOU', 'neutral');
       this.audio?.whoosh(0.6);
@@ -855,20 +875,24 @@ export class BoxingGame {
     this.moveFighters(activeMs);
     this.recordZone();
 
-    const observed = [...this.zoneHistory].reverse().find((sample) => sample.atMs <= this.fightMs - 200 && sample.atMs > this.perceptionEpochMs);
+    const observed = this.latestZoneAtOrBefore(this.fightMs - 200, this.perceptionEpochMs);
     const phaseBefore = this.ai.phase;
     if (!this.pendingImpact && phaseBefore.kind === 'windup' && phaseBefore.impactAtMs <= this.fightMs) {
       this.pendingImpact = { untilMs: phaseBefore.impactAtMs + IMPACT_GRACE_MS, punches: [] };
+    }
+    let slips = 0;
+    let ducks = 0;
+    if (observed) {
+      for (const sample of this.defenseHistory) {
+        if (sample.slipped) slips += 1;
+        if (sample.ducked) ducks += 1;
+      }
     }
     const stepped = stepOpponent(this.ai, this.fightMs, observed?.zoneKnown ? observed.zone : 0, this.rng, observed ? {
       inRange: observed.inRange && (!this.cameraSeen || (this.cameraTracking && !this.requiresFreshZone)),
       playerGuarding: observed.guarded,
       style: this.profile.id,
-      habits: {
-        samples: this.defenseHistory.length,
-        slips: this.defenseHistory.filter((sample) => sample.slipped).length,
-        ducks: this.defenseHistory.filter((sample) => sample.ducked).length,
-      },
+      habits: { samples: this.defenseHistory.length, slips, ducks },
     } : { inRange: false, playerGuarding: false, style: this.profile.id });
     this.ai = stepped.state;
     if (stepped.attack && this.pendingImpact) this.pendingImpact.attack = stepped.attack;
@@ -901,13 +925,15 @@ export class BoxingGame {
   private resolvePendingImpact(pending: PendingImpact): void {
     const { attack, punches } = pending;
     punches.sort((a, b) => a.atMs - b.atMs);
-    for (const hit of punches.filter((item) => !attack || item.atMs <= attack.impactAtMs)) {
+    for (const hit of punches) {
+      if (attack && hit.atMs > attack.impactAtMs) continue;
       this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
       if (this.match.winner) return;
     }
     if (attack) this.resolveAttack(attack);
-    if (this.match.winner) return;
-    if (attack) for (const hit of punches.filter((item) => item.atMs > attack.impactAtMs)) {
+    if (this.match.winner || !attack) return;
+    for (const hit of punches) {
+      if (hit.atMs <= attack.impactAtMs) continue;
       this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
       if (this.match.winner) return;
     }
@@ -915,12 +941,14 @@ export class BoxingGame {
 
   private recordZone(): void {
     const inRange = inPunchRange(this.playerPos, this.opponentPos);
+    const wallNowMs = performance.now();
     this.zoneHistory.push({
       atMs: this.fightMs, zone: this.zone, guarded: this.guarding(), ducked: this.cameraDuck, inRange,
-      playerPos: { ...this.playerPos }, opponentPos: { ...this.opponentPos }, playerPunching: HANDS.some((hand) => this.punchAnimS[hand] < PUNCH_ANIM_S),
-      guardKnown: this.keyGuard || !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && performance.now() - this.cameraGuardAtMs <= 500),
-      zoneKnown: !this.cameraSeen || (this.cameraTracking && this.cameraZoneValid && performance.now() - this.cameraZoneAtMs <= 500),
-      duckKnown: !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && performance.now() - this.cameraDuckAtMs <= 500),
+      playerPos: { ...this.playerPos }, opponentPos: { ...this.opponentPos },
+      playerPunching: this.punchAnimS.left < PUNCH_ANIM_S || this.punchAnimS.right < PUNCH_ANIM_S,
+      guardKnown: this.keyGuard || !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && wallNowMs - this.cameraGuardAtMs <= 500),
+      zoneKnown: !this.cameraSeen || (this.cameraTracking && this.cameraZoneValid && wallNowMs - this.cameraZoneAtMs <= 500),
+      duckKnown: !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
     });
     while (this.zoneHistory[0] && this.zoneHistory[0].atMs < this.fightMs - ZONE_HISTORY_MS) this.zoneHistory.shift();
   }
@@ -964,7 +992,7 @@ export class BoxingGame {
   private moveFighters(dtMs: number): void {
     this.movePlayer(dtMs);
 
-    const observed = [...this.zoneHistory].reverse().find((sample) => sample.atMs <= this.fightMs - 200 && sample.atMs > this.perceptionEpochMs);
+    const observed = this.latestZoneAtOrBefore(this.fightMs - 200, this.perceptionEpochMs);
     this.opponentMotion = stepOpponentMotion(
       this.opponentMotion,
       this.playerPos,
@@ -1004,25 +1032,36 @@ export class BoxingGame {
   }
 
   private resolveAttack(attack: OpponentAttack): void {
-    const samples = this.zoneHistory
-      .filter(({ atMs }) => atMs >= attack.impactAtMs && atMs <= attack.impactAtMs + IMPACT_GRACE_MS);
+    const impactEndsAtMs = attack.impactAtMs + IMPACT_GRACE_MS;
+    let firstSample: ZoneSample | undefined;
+    let hasSamples = false;
+    let allDefensesKnown = true;
+    let slipped = false;
+    let ducked = false;
+    let guarded = false;
+    for (const sample of this.zoneHistory) {
+      if (sample.atMs < attack.impactAtMs) continue;
+      if (sample.atMs > impactEndsAtMs) break;
+      firstSample ??= sample;
+      hasSamples = true;
+      if (sample.zone !== attack.targetZone) slipped = true;
+      if (sample.ducked) ducked = true;
+      if (sample.guarded) guarded = true;
+      if (!sample.zoneKnown || !sample.duckKnown) allDefensesKnown = false;
+    }
     // Range is judged as the fist arrives; the bell path may resolve before any sample.
-    if (!(samples[0]?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
+    if (!(firstSample?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
       this.setFeedback('LONGE DEMAIS', 'neutral');
       this.audio?.whoosh(0.6);
       return;
     }
-    const dodged = isDodgedTyped(attack, samples.map(({ zone }) => zone), samples.map(({ ducked }) => ducked));
+    const dodged = slipped || ducked;
     // Samples without a valid camera opinion cannot be treated as a failed defense.
-    if (samples.length > 0 && samples.every((sample) => sample.zoneKnown && sample.duckKnown)) {
-      this.defenseHistory.push({
-        slipped: samples.some((sample) => sample.zone !== attack.targetZone),
-        ducked: samples.some((sample) => sample.ducked),
-      });
+    if (hasSamples && allDefensesKnown) {
+      this.defenseHistory.push({ slipped, ducked });
       if (this.defenseHistory.length > 8) this.defenseHistory.shift();
     }
     // Same grace as the dodge: fists that come up within the pose-latency window count.
-    const guarded = samples.some((sample) => sample.guarded);
     const result = applyOpponentPunch(this.match, { dodged, guarded });
     this.match = result.state;
     if (dodged) {
@@ -1388,7 +1427,7 @@ export class BoxingGame {
         ? { title: 'ESQUIVE!' }
         : undefined;
     const selectionOpen = this.gate.phase === 'countdown' || finished;
-    this.onHud({
+    this.hudPublisher.publish({
       score: training?.score ?? this.match.opponentHp,
       label: training ? String(training.score) : `${this.match.playerHp} × ${this.match.opponentHp}`,
       speed01: 0,

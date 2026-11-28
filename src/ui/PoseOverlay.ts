@@ -1,15 +1,24 @@
 import type { PoseSnapshot } from '../cv/protocol';
 
 const BONES: readonly [number, number][] = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32]];
+const LANDMARKS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28] as const;
+const WRISTS = [15, 16] as const;
 const previousWrists = new Map<number, { x: number; y: number; timestampMs: number }>();
+/** The camera overlay canvas lives for the duration of a session; acquire its context only once. */
+const contexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
 
 function prepCanvas(canvas: HTMLCanvasElement | null, video: HTMLVideoElement | null): { ctx: CanvasRenderingContext2D; width: number; height: number } | null {
   if (!canvas || !video) return null;
   const width = video.videoWidth || 640;
   const height = video.videoHeight || 480;
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+  let ctx = contexts.get(canvas);
+  if (!ctx) {
+    const acquired = canvas.getContext('2d');
+    if (!acquired) return null;
+    contexts.set(canvas, acquired);
+    ctx = acquired;
+  }
   ctx.clearRect(0, 0, width, height);
   return { ctx, width, height };
 }
@@ -27,12 +36,12 @@ export function drawPose(canvas: HTMLCanvasElement | null, video: HTMLVideoEleme
     if (!p || !q || Math.min(p.visibility ?? 0, q.visibility ?? 0) < 0.35) continue;
     ctx.beginPath(); ctx.moveTo(p.x * width, p.y * height); ctx.lineTo(q.x * width, q.y * height); ctx.stroke();
   }
-  for (const index of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+  for (const index of LANDMARKS) {
     const p = snapshot.landmarks[index];
     if (!p || (p.visibility ?? 0) < 0.35) continue;
     ctx.beginPath(); ctx.arc(p.x * width, p.y * height, Math.max(3, width / 120), 0, Math.PI * 2); ctx.fill();
   }
-  for (const index of [15, 16]) {
+  for (const index of WRISTS) {
     const wrist = snapshot.landmarks[index];
     const previous = previousWrists.get(index);
     if (wrist && (wrist.visibility ?? 0) >= 0.5 && previous && snapshot.trackingState === 'tracked') {

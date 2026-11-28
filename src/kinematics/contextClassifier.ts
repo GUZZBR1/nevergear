@@ -79,30 +79,8 @@ const RUNNING_MIN_SPM = 90;
 const RUNNING_FULL_SPM = 150;
 const IDLE_ENERGY_FULL = 1.2;
 
-interface Burst {
-  active: boolean;
-  peakSpeed: number;
-  peakLateralRatio: number;
-  peakForwardRatio: number;
-}
-
 function hypot3(v: { x: number; y: number; z: number }): number {
   return Math.hypot(v.x, v.y, v.z);
-}
-
-function mean(values: readonly number[]): number {
-  return values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
-}
-
-function range(values: readonly number[]): number {
-  if (!values.length) return 0;
-  let lo = Number.POSITIVE_INFINITY;
-  let hi = Number.NEGATIVE_INFINITY;
-  for (const v of values) {
-    if (v < lo) lo = v;
-    if (v > hi) hi = v;
-  }
-  return hi - lo;
 }
 
 /**
@@ -234,20 +212,32 @@ export class ContextClassifier {
     if (spanMs < this.options.minWindowMs) return undefined;
     const windowSec = spanMs / 1000;
 
-    // Frames without both knees measurable carry no step evidence at all — an occluded knee is
-    // NaN, never zero — so they are excluded rather than read as phantom leg motion.
-    const kneeFrames = frames.filter((f) => Number.isFinite(f.kneeLiftLeft) && Number.isFinite(f.kneeLiftRight));
-    const kneeDeltas = kneeFrames.map((f) => f.kneeLiftLeft - f.kneeLiftRight);
-    const stepMean = mean(kneeDeltas);
-    const stepAmplitude = range(kneeDeltas) / 2;
-    const { stepsPerMin, coherence } = this.stepRate(kneeDeltas, stepMean, stepAmplitude, windowSec, kneeFrames);
+    // Accumulate directly over the window: no filtered frame list, mapped delta list or speed list
+    // is needed just to compute these small scalar statistics.
+    let kneeCount = 0;
+    let kneeSum = 0;
+    let kneeMin = Number.POSITIVE_INFINITY;
+    let kneeMax = Number.NEGATIVE_INFINITY;
+    let guardedFrames = 0;
+    let wristSpeedSum = 0;
+    for (const frame of frames) {
+      if (Number.isFinite(frame.kneeLiftLeft) && Number.isFinite(frame.kneeLiftRight)) {
+        const delta = frame.kneeLiftLeft - frame.kneeLiftRight;
+        kneeCount += 1;
+        kneeSum += delta;
+        kneeMin = Math.min(kneeMin, delta);
+        kneeMax = Math.max(kneeMax, delta);
+      }
+      if (frame.wristHeightLeft > GUARD_HEIGHT && frame.wristHeightRight > GUARD_HEIGHT) guardedFrames += 1;
+      wristSpeedSum += hypot3(frame.wristVelocityLeft) + hypot3(frame.wristVelocityRight);
+    }
+    const stepMean = kneeCount > 0 ? kneeSum / kneeCount : 0;
+    const stepAmplitude = kneeCount > 0 ? (kneeMax - kneeMin) / 2 : 0;
+    const { stepsPerMin, coherence } = this.stepRate(stepMean, stepAmplitude, windowSec, frames, kneeCount);
 
     const bursts = this.wristBursts(frames);
-    const guardRatio =
-      frames.filter((f) => f.wristHeightLeft > GUARD_HEIGHT && f.wristHeightRight > GUARD_HEIGHT).length /
-      frames.length;
-
-    const meanWristSpeed = mean(frames.map((f) => hypot3(f.wristVelocityLeft) + hypot3(f.wristVelocityRight)));
+    const guardRatio = guardedFrames / frames.length;
+    const meanWristSpeed = wristSpeedSum / frames.length;
     const motionEnergy = meanWristSpeed + stepsPerMin / 180;
 
     return {
@@ -267,29 +257,53 @@ export class ContextClassifier {
    * one minus the coefficient of variation of the inter-crossing intervals.
    */
   private stepRate(
-    deltas: readonly number[],
-    mu: number,
+    meanDelta: number,
     amplitude: number,
     windowSec: number,
     frames: readonly CanonicalBodyFeatures[],
+    kneeCount: number,
   ): { stepsPerMin: number; coherence: number } {
-    if (frames.length < 8) return { stepsPerMin: 0, coherence: 0 };
-    if (amplitude < STEP_MIN_AMPLITUDE) return { stepsPerMin: 0, coherence: 0 };
+    if (kneeCount < 8 || amplitude < STEP_MIN_AMPLITUDE) return { stepsPerMin: 0, coherence: 0 };
     const band = Math.max(amplitude * 0.4, STEP_MIN_AMPLITUDE * 0.5);
-    const crossings: number[] = [];
+    let crossings = 0;
     let side = 0;
-    for (let i = 0; i < deltas.length; i += 1) {
-      const centered = deltas[i]! - mu;
+    let previousCrossingMs: number | undefined;
+    let intervalSum = 0;
+    for (const frame of frames) {
+      if (!Number.isFinite(frame.kneeLiftLeft) || !Number.isFinite(frame.kneeLiftRight)) continue;
+      const centered = frame.kneeLiftLeft - frame.kneeLiftRight - meanDelta;
       const nextSide = centered > band ? 1 : centered < -band ? -1 : side;
-      if (nextSide !== 0 && side !== 0 && nextSide !== side) crossings.push(frames[i]!.timestampMs);
+      if (nextSide !== 0 && side !== 0 && nextSide !== side) {
+        crossings += 1;
+        if (previousCrossingMs !== undefined) intervalSum += frame.timestampMs - previousCrossingMs;
+        previousCrossingMs = frame.timestampMs;
+      }
       if (nextSide !== 0) side = nextSide;
     }
-    if (crossings.length < 3) return { stepsPerMin: 0, coherence: 0 };
-    const stepsPerMin = (crossings.length / windowSec) * 60;
-    const intervals = crossings.slice(1).map((t, i) => t - crossings[i]!);
-    const intervalMean = mean(intervals);
+    if (crossings < 3) return { stepsPerMin: 0, coherence: 0 };
+    const stepsPerMin = (crossings / windowSec) * 60;
+    const intervalCount = crossings - 1;
+    const intervalMean = intervalSum / intervalCount;
     if (intervalMean <= 0) return { stepsPerMin: 0, coherence: 0 };
-    const variance = mean(intervals.map((i) => (i - intervalMean) ** 2));
+
+    // A second pass computes population variance without allocating crossing/interval arrays.
+    let intervalSquaredDeviation = 0;
+    previousCrossingMs = undefined;
+    side = 0;
+    for (const frame of frames) {
+      if (!Number.isFinite(frame.kneeLiftLeft) || !Number.isFinite(frame.kneeLiftRight)) continue;
+      const centered = frame.kneeLiftLeft - frame.kneeLiftRight - meanDelta;
+      const nextSide = centered > band ? 1 : centered < -band ? -1 : side;
+      if (nextSide !== 0 && side !== 0 && nextSide !== side) {
+        if (previousCrossingMs !== undefined) {
+          const deviation = frame.timestampMs - previousCrossingMs - intervalMean;
+          intervalSquaredDeviation += deviation * deviation;
+        }
+        previousCrossingMs = frame.timestampMs;
+      }
+      if (nextSide !== 0) side = nextSide;
+    }
+    const variance = intervalSquaredDeviation / intervalCount;
     const cv = Math.sqrt(variance) / intervalMean;
     return { stepsPerMin, coherence: clamp(1 - cv) };
   }
@@ -300,37 +314,41 @@ export class ContextClassifier {
    * (racket arc) or forward (punch) by which axis dominates the velocity at the peak frame.
    */
   private wristBursts(frames: readonly CanonicalBodyFeatures[]): { lateral: number; forward: number; peakSpeed: number } {
-    const open: Burst = { active: false, peakSpeed: 0, peakLateralRatio: 0, peakForwardRatio: 0 };
-    const burst: Burst = { ...open };
+    let active = false;
+    let burstPeak = 0;
+    let peakLateralRatio = 0;
+    let peakForwardRatio = 0;
     let lateral = 0;
     let forward = 0;
     let peakSpeed = 0;
     const close = () => {
-      if (burst.active && burst.peakSpeed >= BURST_MIN_PEAK) {
+      if (active && burstPeak >= BURST_MIN_PEAK) {
         // Classify by the strictly dominant axis; diagonal bursts where neither direction
         // clearly wins stay unclassified instead of being decided by check order.
-        const { peakLateralRatio: lat, peakForwardRatio: fwd } = burst;
-        if (lat >= DIRECTION_DOMINANCE && lat > fwd) lateral += 1;
-        else if (fwd >= DIRECTION_DOMINANCE && fwd > lat) forward += 1;
+        if (peakLateralRatio >= DIRECTION_DOMINANCE && peakLateralRatio > peakForwardRatio) lateral += 1;
+        else if (peakForwardRatio >= DIRECTION_DOMINANCE && peakForwardRatio > peakLateralRatio) forward += 1;
       }
-      Object.assign(burst, open);
+      active = false;
+      burstPeak = 0;
+      peakLateralRatio = 0;
+      peakForwardRatio = 0;
     };
-    for (const f of frames) {
-      const left = hypot3(f.wristVelocityLeft);
-      const right = hypot3(f.wristVelocityRight);
+    for (const frame of frames) {
+      const left = hypot3(frame.wristVelocityLeft);
+      const right = hypot3(frame.wristVelocityRight);
       const speed = Math.max(left, right);
-      const v = left >= right ? f.wristVelocityLeft : f.wristVelocityRight;
+      const velocity = left >= right ? frame.wristVelocityLeft : frame.wristVelocityRight;
       if (speed > peakSpeed) peakSpeed = speed;
       if (speed < BURST_OFF_SPEED) {
-        if (burst.active) close();
+        if (active) close();
         continue;
       }
-      if (speed < BURST_ON_SPEED && !burst.active) continue;
-      burst.active = true;
-      if (speed > burst.peakSpeed) {
-        burst.peakSpeed = speed;
-        burst.peakLateralRatio = Math.abs(v.x) / speed;
-        burst.peakForwardRatio = Math.abs(v.z) / speed;
+      if (speed < BURST_ON_SPEED && !active) continue;
+      active = true;
+      if (speed > burstPeak) {
+        burstPeak = speed;
+        peakLateralRatio = Math.abs(velocity.x) / speed;
+        peakForwardRatio = Math.abs(velocity.z) / speed;
       }
     }
     close();
