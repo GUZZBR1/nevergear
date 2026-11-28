@@ -573,3 +573,32 @@ describe('mii boxer guard flash', () => {
     expect(material.emissive.getHex()).toBe(0xffffff);
   });
 });
+
+describe('Mii boxer following the player arms', () => {
+  const gloveY = (boxer: ReturnType<typeof createMiiBoxer>, hand: 'left' | 'right') => {
+    boxer.root.updateMatrixWorld(true);
+    return boxer.root.getObjectByName(`mii-boxer-${hand}-elbow`)!.localToWorld(new THREE.Vector3(0, -0.34, 0)).y;
+  };
+
+  it('raises only the arm it was told about, and returns to the stance without it', () => {
+    const boxer = createMiiBoxer();
+    let time = 0;
+    const run = () => {
+      for (let i = 0; i < 90; i += 1) {
+        time += 1 / 60;
+        boxer.animate(time);
+      }
+    };
+    boxer.setState('ready');
+    run();
+    const left = gloveY(boxer, 'left');
+    const right = gloveY(boxer, 'right');
+    boxer.setArms({ right: { raise: -1.5, side: 0, extend01: 1 } });
+    run();
+    expect(gloveY(boxer, 'right')).toBeLessThan(right - 0.2);
+    expect(gloveY(boxer, 'left')).toBeCloseTo(left, 1);
+    boxer.setArms(undefined);
+    run();
+    expect(gloveY(boxer, 'right')).toBeCloseTo(right, 1);
+  });
+});

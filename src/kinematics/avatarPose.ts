@@ -1,0 +1,38 @@
+/**
+ * Where each arm is right now, for drawing the player's own boxer. Looser than any detector on
+ * purpose: nothing is scored from it, so a rough reading every frame beats a certain one. Pure.
+ */
+import type { ContinuousControls, PoseSnapshot } from '@nevergear/spatial-core';
+import { clamp } from './math';
+
+type ArmPose = NonNullable<NonNullable<ContinuousControls['avatar']>['left']>;
+
+const MIN_VISIBILITY = 0.5;
+/** Elbow cosines read as a fully folded and a fully extended arm. */
+const FOLDED_COSINE = -0.2;
+const STRAIGHT_COSINE = 0.9;
+
+/** `undefined` for an arm that cannot be seen: the boxer keeps its own stance there. */
+export function readArmPose(snapshot: PoseSnapshot, hand: 'left' | 'right'): ArmPose | undefined {
+  const [shoulderIndex, elbowIndex, wristIndex] = hand === 'right' ? [12, 14, 16] : [11, 13, 15];
+  const [left, right, shoulder, wrist] = [11, 12, shoulderIndex!, wristIndex!].map((index) => snapshot.landmarks[index]);
+  const [a, b, c] = [shoulderIndex!, elbowIndex!, wristIndex!].map((index) => snapshot.worldLandmarks[index]);
+  if (!left || !right || !shoulder || !wrist || !a || !b || !c) return undefined;
+  if ((wrist.visibility ?? 0) < MIN_VISIBILITY) return undefined;
+  const aspect = snapshot.frameHeight && snapshot.frameWidth ? snapshot.frameHeight / snapshot.frameWidth : 0.75;
+  const width = Math.hypot(left.x - right.x, (left.y - right.y) * aspect);
+  if (!(width > 0.03)) return undefined;
+  const upper = [b.x - a.x, b.y - a.y, b.z - a.z] as const;
+  const fore = [c.x - b.x, c.y - b.y, c.z - b.z] as const;
+  const lengths = Math.hypot(...upper) * Math.hypot(...fore);
+  if (!(lengths > 1e-8)) return undefined;
+  const cosine = (upper[0] * fore[0] + upper[1] * fore[1] + upper[2] * fore[2]) / lengths;
+  // Outward is away from the other shoulder, whichever way the image is mirrored.
+  const other = hand === 'right' ? left : right;
+  const outward = Math.sign(shoulder.x - other.x);
+  return {
+    raise: clamp(((shoulder.y - wrist.y) * aspect) / width, -1.6, 1.2),
+    side: clamp(((wrist.x - shoulder.x) * outward) / width, -1, 1.4),
+    extend01: clamp((cosine - FOLDED_COSINE) / (STRAIGHT_COSINE - FOLDED_COSINE)),
+  };
+}

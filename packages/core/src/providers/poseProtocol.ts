@@ -163,7 +163,27 @@ export type SportActionEvent =
       measurement?: PunchMeasurement;
     };
 
+/** One arm as it is now, in shoulder widths relative to its own shoulder. For drawing only. */
+export interface ArmPose {
+  /** Wrist height above the shoulder. */
+  raise: number;
+  /** Wrist distance outward from the shoulder; negative crosses the body. */
+  side: number;
+  extend01: number;
+}
+
+/** The player's body as it is now, for drawing their avatar. Rules never read it. */
+export interface AvatarPose {
+  /** -1..1 of the way into a lean dodge, signed like `dodgeZone`. */
+  lean: number;
+  /** 0..1 of the way into a duck. */
+  drop01: number;
+  left?: ArmPose;
+  right?: ArmPose;
+}
+
 export interface ContinuousControls {
+  avatar?: AvatarPose;
   /**
    * Decays smoothly through brief tracking blackouts (coasting) instead of dropping in a
    * step; neutral only once the coast has run out or the sprint never started.

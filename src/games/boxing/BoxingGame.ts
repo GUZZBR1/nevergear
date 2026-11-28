@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Hand, SportActionEvent } from '../../cv/protocol';
+import type { AvatarPose, Hand, SportActionEvent } from '../../cv/protocol';
 import { FaceCache } from '../../mii/faceCache';
 import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
@@ -98,6 +98,10 @@ const CAMERA_DODGE_FOLLOW = 0.35;
 const HIPS_HINT_AFTER_MS = 1500;
 /** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
 const HUD_MIN_INTERVAL_MS = 80;
+/** An older body reading no longer describes the player. */
+const AVATAR_STALE_MS = 500;
+/** Share of a full dodge the boxer shows for a lean or duck the rules have not counted. */
+const PARTIAL_DODGE_SHOWN = 0.6;
 const PLAYER_OPACITY = 0.6;
 /** The player's punch must be extended when its impact shows, `PUNCH_OUT_S` in; the camera already lags. */
 export const PLAYER_PUNCH_SPEED = 2.2;
@@ -408,6 +412,8 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
+  private avatar: AvatarPose | undefined;
+  private avatarAtMs = Number.NEGATIVE_INFINITY;
   private opponentHitS = 0;
   private streak = 0;
   /** Lit on the glove that is about to strike. */
@@ -537,6 +543,7 @@ export class BoxingGame {
       this.cameraDepth = 0;
       this.cameraDepthSpeed = undefined;
       this.cameraMissing = true;
+      this.avatar = undefined;
       this.cameraGuardValid = this.cameraDuckValid = this.cameraZoneValid = false;
       this.cameraGuardAtMs = this.cameraDuckAtMs = this.cameraZoneAtMs = this.cameraDepthAtMs = this.cameraDepthSpeedAtMs = Number.NEGATIVE_INFINITY;
     } else {
@@ -578,6 +585,17 @@ export class BoxingGame {
     this.cameraDuckAtMs = typeof _atMs === 'number' ? _atMs : performance.now();
     this.cameraDuckValid = ducked !== undefined && _atMs !== null;
     this.cameraDuck = ducked === true;
+  }
+
+  /** Visual only: the player's boxer follows the body between the discrete dodges the rules read. */
+  setAvatarPose(pose: AvatarPose | undefined, atMs?: number | null): void {
+    if (typeof atMs === 'number' && atMs <= this.cameraInvalidatedAtMs) return;
+    this.avatar = atMs === null ? undefined : pose;
+    this.avatarAtMs = performance.now();
+  }
+
+  private liveAvatar(): AvatarPose | undefined {
+    return performance.now() - this.avatarAtMs <= AVATAR_STALE_MS ? this.avatar : undefined;
   }
 
   setHipsHidden(hidden: boolean, atMs: number): void {
@@ -1411,7 +1429,9 @@ export class BoxingGame {
     const { playerPos, opponentPos } = this;
     // Each channel settles at its own rate, independent of the frame rate; `snap` places it at once.
     const blend = (rate: number, stepS = dtS) => (snap ? 1 : 1 - Math.exp(-rate * stepS));
-    this.dodgeOffset += (this.zone * ZONE_WIDTH - this.dodgeOffset) * blend(DODGE_RATE);
+    const avatar = this.liveAvatar();
+    const sideways = this.zone !== 0 ? this.zone : (avatar?.lean ?? 0) * PARTIAL_DODGE_SHOWN;
+    this.dodgeOffset += (sideways * ZONE_WIDTH - this.dodgeOffset) * blend(DODGE_RATE);
     this.eye = {
       x: this.eye.x + (playerPos.x - this.eye.x) * blend(EYE_RATE),
       z: this.eye.z + (playerPos.z - this.eye.z) * blend(EYE_RATE),
@@ -1423,7 +1443,8 @@ export class BoxingGame {
       x: this.lookTarget.x + (opponentPos.x - this.lookTarget.x) * blend(LOOK_RATE),
       z: this.lookTarget.z + (opponentPos.z - this.lookTarget.z) * blend(LOOK_RATE),
     };
-    this.duck01 += ((this.cameraDuck ? 1 : 0) - this.duck01) * blend(DODGE_RATE);
+    const drop = this.cameraDuck ? 1 : (avatar?.drop01 ?? 0) * PARTIAL_DODGE_SHOWN;
+    this.duck01 += (drop - this.duck01) * blend(DODGE_RATE);
     const right = rightOf(playerPos, opponentPos);
     const dx = opponentPos.x - this.eye.x;
     const dz = opponentPos.z - this.eye.z;
@@ -1527,6 +1548,7 @@ export class BoxingGame {
   private poseBoxers(): void {
     const player = this.playerAnimationState();
     this.playerBoxer.setState(player.state, player.hand);
+    this.playerBoxer.setArms(this.liveAvatar());
     this.playerBoxer.setPunchHeld(player.state === 'punch' && player.hand !== undefined && this.punchVisual.held(player.hand));
     this.playerBoxer.animate(this.animTimeS);
     if (this.opponentBoxer) {

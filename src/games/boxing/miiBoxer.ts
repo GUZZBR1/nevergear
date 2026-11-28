@@ -1,3 +1,4 @@
+import type { ArmPose } from '@nevergear/spatial-core';
 import * as THREE from 'three';
 import {
   createMiiFacePatch,
@@ -80,6 +81,11 @@ export interface MiiBoxer {
    * `hand` picks the arm for `windup` and `punch`.
    */
   setState(state: MiiBoxerState, hand?: MiiBoxerHand): void;
+  /**
+   * Drives the arms from the player's own while standing in `ready` or `guard`, and the free arm
+   * during a punch. An omitted arm keeps the state's pose.
+   */
+  setArms(arms: { left?: ArmPose; right?: ArmPose } | undefined): void;
   /** While held, a `punch` stops at full extension; released, it returns from there. */
   setPunchHeld(held: boolean): void;
   /**
@@ -464,6 +470,19 @@ function punchExtensionAmount(ageS: number): number {
   return 1 - smooth01((ageS - PUNCH_ATTACK_S) / (PUNCH_END_S - PUNCH_ATTACK_S));
 }
 
+const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
+
+/** Overrides one arm's joints in `pose` with where the player's own arm is. */
+function followArm(pose: BoxerPose, hand: MiiBoxerHand, { raise, side, extend01 }: ArmPose): void {
+  const outward = hand === 'right' ? 1 : -1;
+  const lift = raise * 0.55;
+  pose[`${hand}ShoulderX`] = Math.max(0.1, Math.min(2.2, mix(0.95, 1.32, extend01) + lift));
+  pose[`${hand}ShoulderY`] = outward * 0.06;
+  pose[`${hand}ShoulderZ`] = outward * Math.max(-0.35, Math.min(1.2, side * 0.8));
+  // A hanging arm is straight whatever its elbow reads; a raised, folded one tucks the glove in.
+  pose[`${hand}ElbowX`] = mix(1.9, 0.16, extend01);
+}
+
 function poseForState(
   state: MiiBoxerState,
   stateTime: number,
@@ -736,6 +755,7 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
   };
 
   let punchHeld = false;
+  let liveArms: { left?: ArmPose; right?: ArmPose } | undefined;
 
   return {
     root,
@@ -746,6 +766,9 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       stateEntryPose = copyPose(currentPose);
       state = nextState;
       stateStartedAt = currentTime;
+    },
+    setArms(arms) {
+      liveArms = arms;
     },
     setPunchHeld(held) {
       punchHeld = held;
@@ -760,6 +783,12 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       // Holding stops the punch clock at the crest, so the release continues without a jump.
       if (punchHeld && state === 'punch') stateStartedAt = Math.max(stateStartedAt, timeSeconds - PUNCH_ATTACK_S / rate);
       const target = poseForState(state, Math.max(0, timeSeconds - stateStartedAt) * rate, stateHand, stateEntryPose);
+      if (liveArms && (state === 'ready' || state === 'guard' || state === 'punch')) {
+        for (const hand of ['left', 'right'] as const) {
+          const arm = liveArms[hand];
+          if (arm && !(state === 'punch' && hand === stateHand)) followArm(target, hand, arm);
+        }
+      }
       stepPoseSpring(currentPose, poseVelocity, target, dtS * rate, STATE_OMEGA[state]);
       stride = stepStride(stride, dtS, footwork);
       applyPose(withFootwork(currentPose, stride));

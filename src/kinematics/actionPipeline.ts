@@ -5,6 +5,7 @@ import { upsideDown } from './framing';
 import { IntensityMeter } from './intensity';
 import { JumpDetector } from './jumpDetector';
 import { DodgeZoneTracker, LanePositionTracker, REFERENCE_VETO_SPEED_SW_PER_S, RingDepthTracker, ShoulderLineVerticalSpeed } from './postureSignals';
+import { readArmPose } from './avatarPose';
 import { BodyDodgeDetector } from './bodyDodge';
 import { isGuardingPose, PunchDetector, type PunchDiagnostics } from './punchDetector';
 import { classifyPunch } from './punchClassifier';
@@ -286,6 +287,8 @@ export class ActionPipeline {
     // Dodges are judged against the body itself; the position tracker above only gives calibration context.
     const dodging = this.bodyDodge.update(current, punching);
     if (dodging) controls = { ...controls, dodgeZone: dodging.zone, duck: dodging.duck };
+    const progress = dodging ? this.bodyDodge.progress : { lean: 0, drop01: 0 };
+    controls = { ...controls, avatar: { ...progress, left: readArmPose(current, 'left'), right: readArmPose(current, 'right') } };
 
     return { snapshot: current, events, controls, rawEffort, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
   }

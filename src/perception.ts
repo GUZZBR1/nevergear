@@ -119,6 +119,7 @@ export class Perception {
     engine?.setDodgeZone?.(result.controls.dodgeZone, atMs);
     engine?.setGuard?.(result.controls.guard, atMs);
     engine?.setDuck?.(result.controls.duck, atMs);
+    engine?.setAvatarPose?.(result.controls.avatar, atMs);
     engine?.setHipsHidden?.(hipsHidden(raw), atMs);
     engine?.setDepthMove?.(result.controls.ringDepthMove, atMs);
     engine?.setDepthSpeed?.(result.controls.ringDepth01, atMs);
