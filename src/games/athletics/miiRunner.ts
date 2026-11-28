@@ -15,11 +15,13 @@ export interface MiiRunner {
   /** Faces local -Z. The owner sets position and heading; the runner handles limbs, bob and lean. */
   root: THREE.Group;
   facePatch: MiiFaceMount;
-  animate(stridePhase: number, speed01: number, lean: number): void;
+  animate(stridePhase: number, speed01: number, lean: number, celebration01?: number): void;
 }
 
-export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAULT_MII_FACE_SPEC): MiiRunner {
-  const accent = 0x2f9be8;
+export interface RunnerStyle { accent: number; shoes: number; stride: number; }
+
+export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAULT_MII_FACE_SPEC, style: RunnerStyle = { accent: 0x2f9be8, shoes: 0xff8a2a, stride: 1 }): MiiRunner {
+  const { accent } = style;
   const skin = SKIN_PALETTE[face.skin];
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
@@ -74,7 +76,7 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
     part(new THREE.CapsuleGeometry(0.13, 0.22, 4, 10), 0x35516e, -0.2, hip);
     const knee = joint(0, -0.42, hip);
     part(new THREE.CapsuleGeometry(0.1, 0.24, 4, 10), skin, -0.2, knee);
-    part(shoe(1.15, 0.75, 1), 0xff8a2a, -0.42, knee, -0.07);
+    part(shoe(1.15, 0.75, 1), style.shoes, -0.42, knee, -0.07);
     part(shoe(1.2, 0.3, 1.04), 0xffffff, -0.48, knee, -0.07);
     const shoulder = joint(side * 0.4, 1.5, body);
     part(new THREE.CapsuleGeometry(0.095, 0.18, 4, 10), shirtColor, -0.16, shoulder);
@@ -95,18 +97,26 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
   return {
     root,
     facePatch,
-    animate(stridePhase, speed01, lean) {
+    animate(stridePhase, speed01, lean, celebration01 = 0) {
       const effort = Math.min(1, speed01 * 1.4);
       for (const { side, hip, knee, shoulder, elbow } of limbs) {
         const phase = stridePhase + (side > 0 ? Math.PI : 0);
-        hip.rotation.x = Math.sin(phase) * 0.95 * effort;
+        hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride;
         // Knees only fold backwards, most while the leg swings forward.
         knee.rotation.x = -Math.max(0, Math.cos(phase)) * 1.5 * effort;
         shoulder.rotation.x = -Math.sin(phase) * 0.9 * effort;
         shoulder.rotation.z = side * 0.12;
         elbow.rotation.x = 0.25 + effort * 1.1;
+        // A finish pose blends in as the runner slows, rather than snapping out of the stride.
+        shoulder.rotation.z += side * 2.2 * celebration01;
+        shoulder.rotation.x *= 1 - celebration01;
+        elbow.rotation.x *= 1 - celebration01 * 0.7;
       }
-      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.1 * effort;
+      // Counter-rotation and a small side-to-side weight shift make each stride feel grounded.
+      body.rotation.y = Math.sin(stridePhase) * 0.09 * effort;
+      body.rotation.z = Math.sin(stridePhase) * 0.035 * effort;
+      body.position.x = Math.sin(stridePhase) * 0.025 * effort;
+      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.07 * effort;
       root.rotation.x = -0.18 * speed01;
       root.rotation.z = lean;
     },

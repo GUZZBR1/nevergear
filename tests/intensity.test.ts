@@ -103,3 +103,17 @@ describe('running intensity', () => {
     expect(after).toBeLessThan(value);
   });
 });
+
+it('measures lateral effort when the head and both wrists are hidden', () => {
+  const meter = new IntensityMeter();
+  let effort = 0;
+  for (let t = 0; t <= 5000; t += 33) {
+    effort = meter.update(t, {
+      head: Number.NaN, shoulders: 0.5, width: WIDTH,
+      x: 0.075 * WIDTH * Math.sin(2 * Math.PI * 2 * t / 1000),
+      leftWrist: Number.NaN, rightWrist: Number.NaN,
+    }, true);
+  }
+  expect(effort).toBeGreaterThan(0.1);
+  expect(meter.sampleAtMs).not.toBeNull();
+});

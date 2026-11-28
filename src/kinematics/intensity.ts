@@ -87,7 +87,7 @@ export class IntensityMeter {
     const bounce = headVelocity * shoulderVelocity > 0 ? Math.min(headSpeed, Math.abs(shoulderVelocity)) : 0;
     const lateralSpeed = Number.isFinite(lateralVelocity) ? Math.abs(lateralVelocity) * LATERAL_GAIN : 0;
     this.previous = { t, positions: smoothed };
-    return Number.isFinite(headVelocity) || seen.length > 0 ? Math.max(headSpeed + armSpeed, bounce * BOUNCE_GAIN) + lateralSpeed : undefined;
+    return Number.isFinite(headVelocity) || seen.length > 0 || Number.isFinite(lateralVelocity) ? Math.max(headSpeed + armSpeed, bounce * BOUNCE_GAIN) + lateralSpeed : undefined;
   }
 
   reset(): void { this.previous = this.at = undefined; this.measuredAtMs = null; this.speeds = []; this.level = 0; }
