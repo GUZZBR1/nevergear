@@ -80,6 +80,8 @@ export interface MiiBoxer {
    * `hand` picks the arm for `windup` and `punch`.
    */
   setState(state: MiiBoxerState, hand?: MiiBoxerHand): void;
+  /** While held, a `punch` stops at full extension; released, it returns from there. */
+  setPunchHeld(held: boolean): void;
   /**
    * Poses the boxer for an explicit, normally monotonic clock in seconds. No wall-clock timers
    * are read; repeating the same sequence of `setState`/`animate` calls gives the same pose. Joints
@@ -733,6 +735,8 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
     right.elbow.rotation.set(pose.rightElbowX, pose.rightElbowY, pose.rightElbowZ);
   };
 
+  let punchHeld = false;
+
   return {
     root,
     facePatch,
@@ -743,6 +747,9 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       state = nextState;
       stateStartedAt = currentTime;
     },
+    setPunchHeld(held) {
+      punchHeld = held;
+    },
     animate(timeSeconds, footwork) {
       requireFiniteTime(timeSeconds);
       // The clock starts at zero for a new boxer, so the first step covers everything since then.
@@ -750,6 +757,8 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       currentTime = timeSeconds;
       // A faster punch is the same curve and spring on a compressed clock.
       const rate = state === 'punch' ? punchSpeed : 1;
+      // Holding stops the punch clock at the crest, so the release continues without a jump.
+      if (punchHeld && state === 'punch') stateStartedAt = Math.max(stateStartedAt, timeSeconds - PUNCH_ATTACK_S / rate);
       const target = poseForState(state, Math.max(0, timeSeconds - stateStartedAt) * rate, stateHand, stateEntryPose);
       stepPoseSpring(currentPose, poseVelocity, target, dtS * rate, STATE_OMEGA[state]);
       stride = stepStride(stride, dtS, footwork);

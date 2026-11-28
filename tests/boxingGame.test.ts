@@ -803,10 +803,10 @@ it('rejects an old punch onset delivered after a tracking pause', () => {
   fight.game.setTracking('SEM POSE');
   fight.run(1.1);
   fight.game.setTracking('TRACKING');
-  const state = fight.game as unknown as { punchAnimS: { left: number } };
-  const before = state.punchAnimS.left;
+  const state = fight.game as unknown as { punchVisual: { age(hand: 'left'): number } };
+  const before = state.punchVisual.age('left');
   fight.game.onAction({ id: 99, timestampMs: oldAt, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'left' });
-  expect(state.punchAnimS.left).toBe(before);
+  expect(state.punchVisual.age('left')).toBe(before);
 });
 
 it('does not restore depth movement from a pose captured before loss', () => {
@@ -831,10 +831,10 @@ it('does not restart the animation from a duplicate punch onset', () => {
   const event = { id: 42, timestampMs: wallMs, confidence: 1, trackingState: 'tracked' as const, source: 'cv' as const, type: 'punch-start' as const, hand: 'left' as const };
   fight.game.onAction(event);
   fight.run(0.1);
-  const internal = fight.game as unknown as { punchAnimS: { left: number } };
-  const progress = internal.punchAnimS.left;
+  const internal = fight.game as unknown as { punchVisual: { age(hand: 'left'): number } };
+  const progress = internal.punchVisual.age('left');
   fight.game.onAction(event);
-  expect(internal.punchAnimS.left).toBe(progress);
+  expect(internal.punchVisual.age('left')).toBe(progress);
 });
 
 it('resolves a mid-round knockout after an earlier opponent impact in physical order', () => {
@@ -950,5 +950,38 @@ describe('BoxingGame final polish', () => {
     run(2);
     expect((game as unknown as { match: BoxingState }).match.winner).toBe('player');
     expect(pitch()).toBeLessThan(standing - 0.05);
+  });
+});
+
+describe('BoxingGame two-phase punch', () => {
+  const onset = (): SportActionEvent => ({
+    id: 7, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'right',
+  });
+  const glove = (game: object) => (game as unknown as { punchVisual: { age(hand: 'right'): number; held(hand: 'right'): boolean } }).punchVisual;
+
+  it('keeps the glove out until a late confirmation lands on it', () => {
+    const { game, run } = start();
+    run(1);
+    game.onAction(onset());
+    run(0.3);
+    expect(glove(game).age('right')).toBeCloseTo(0.08);
+    const impact = vi.spyOn(game as unknown as { triggerImpulse(...args: unknown[]): void }, 'triggerImpulse');
+    game.onAction(punch(wallMs - 100));
+    expect(impact).toHaveBeenCalledTimes(1);
+    expect(glove(game).held('right')).toBe(false);
+    game.dispose();
+  });
+
+  it('answers an unconfirmed punch with air, once', () => {
+    const { game, run } = start();
+    run(0.1);
+    const audio = new ProceduralAudio(); // never unlocked, so silent
+    Object.assign(game, { audio });
+    const whoosh = vi.spyOn(audio, 'whoosh');
+    game.onAction(onset());
+    run(1);
+    expect(whoosh.mock.calls.filter(([power]) => power === 0.2)).toHaveLength(1);
+    expect(glove(game).age('right')).toBeCloseTo(0.26);
+    game.dispose();
   });
 });

@@ -31,6 +31,7 @@ import {
 } from './opponentAi';
 import { opponentProfile, type OpponentProfile, type OpponentProfileId } from './opponentProfiles';
 import { createPunchingBag, type PunchingBag } from './punchingBag';
+import { PUNCH_ANIM_S, PUNCH_OUT_S, PunchVisual } from './punchVisual';
 import {
   createOpponentMotion,
   evadedByFootwork,
@@ -73,10 +74,6 @@ const KEY_PUNCH_COOLDOWN_MS = 250;
 const COUNTER_WINDOW_MS = 1100;
 const GUARD_KEYS = new Set(['arrowdown', 'q']);
 const PUNCH_KEY = 'e';
-/** The glove arrives fast and returns slower; together they are one punch animation. */
-const PUNCH_OUT_S = 0.08;
-const PUNCH_RETURN_S = 0.18;
-const PUNCH_ANIM_S = PUNCH_OUT_S + PUNCH_RETURN_S;
 /** How far to the side a blow sounds from. */
 const PAN = 0.5;
 const handPan = (hand: Hand): number => (hand === 'left' ? -PAN : PAN);
@@ -410,7 +407,7 @@ export class BoxingGame {
   private counter: { fromMs: number; untilMs: number } | undefined;
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
-  private punchAnimS: Record<Hand, number> = { left: PUNCH_ANIM_S, right: PUNCH_ANIM_S };
+  private readonly punchVisual = new PunchVisual();
   private opponentHitS = 0;
   private streak = 0;
   /** Lit on the glove that is about to strike. */
@@ -633,7 +630,7 @@ export class BoxingGame {
       if (this.punchingActive() || (this.mode === 'dodge' && this.trainingActive()) || (this.mode === 'tutorial' && this.gate.phase === 'running')) {
         this.seenPunchStartIds.add(event.id);
         if (this.seenPunchStartIds.size > 128) this.seenPunchStartIds.delete(this.seenPunchStartIds.values().next().value!);
-        this.startPunchAnimation(event.hand);
+        this.startPunchAnimation(event.hand, this.mode !== 'dodge');
         this.audio?.whoosh(0.55);
       }
       return;
@@ -649,6 +646,7 @@ export class BoxingGame {
       const tutorial = this.tutorial;
       if (!tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
       if (event.type === 'punch' && tutorial.punch()) {
+        this.landGlove(event.hand);
         this.setFeedback('ISSO!', 'good');
         this.feelImpact('hit', 'opponent', event.hand, undefined, () => {
           this.audio?.punchImpact(0.3 + 0.4 * event.power01, false, handPan(event.hand));
@@ -670,7 +668,10 @@ export class BoxingGame {
         onsetMs: this.fightMs - Math.max(0, performance.now() - event.onsetTimestampMs),
         kind: event.punchKind ?? 'unknown', target: event.punchTargetZone ?? 'unknown',
       };
-      if (this.pendingImpact) this.pendingImpact.punches.push(hit);
+      if (this.pendingImpact) {
+        this.punchVisual.wait(hit.hand);
+        this.pendingImpact.punches.push(hit);
+      }
       else this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
       return;
     }
@@ -687,6 +688,7 @@ export class BoxingGame {
     const kind = event.punchKind ?? 'unknown';
     const target = event.punchTargetZone ?? 'unknown';
     if (this.pendingBell) {
+      this.punchVisual.wait(event.hand);
       this.pendingBell.punches.push({ hand: event.hand, power01: event.power01, atMs, onsetMs, kind, target });
     } else {
       this.landPunch(event.hand, event.power01, atMs, applyLatePunch, kind, target, onsetMs);
@@ -751,6 +753,7 @@ export class BoxingGame {
   }
 
   private landPunch(hand: Hand, power01: number, atMs: number, apply = applyPlayerPunch, kind: 'unknown' | 'straight' | 'hook' | 'uppercut' = 'unknown', target: 'unknown' | 'head' | 'body' = 'unknown', onsetMs = atMs): void {
+    this.landGlove(hand);
     const sample = this.latestZoneAtOrBefore(atMs);
     if (!(sample?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
       this.setFeedback('LONGE DEMAIS', 'neutral');
@@ -801,6 +804,7 @@ export class BoxingGame {
 
   private landBagPunch(power01: number, hand: Hand): void {
     if (this.bagTrainer?.snapshot.status !== 'active') return;
+    this.landGlove(hand);
     if (!inPunchRange(this.playerPos, this.opponentPos)) {
       this.setFeedback('LONGE DEMAIS', 'neutral');
       this.audio?.whoosh(0.45);
@@ -820,11 +824,16 @@ export class BoxingGame {
   }
 
   /** A repeated punch of the same hand has to restart, so the boxer leaves the pose first. */
-  private startPunchAnimation(hand: Hand): void {
-    this.punchAnimS[hand] = 0;
+  private startPunchAnimation(hand: Hand, awaitsConfirmation = false): void {
+    this.punchVisual.throw(hand, awaitsConfirmation);
     this.playerBoxer.setState('ready');
     // Power is only known on confirmation; an open counter window is known already.
     this.trail = this.counterActive() ? { hand, tone: 'counter' } : undefined;
+  }
+
+  /** A verdict on this hand: the waiting glove is released, or thrown again if it is already back. */
+  private landGlove(hand: Hand): void {
+    if (this.punchVisual.land(hand)) this.playerBoxer.setState('ready');
   }
 
   private counterActive(): boolean {
@@ -834,7 +843,7 @@ export class BoxingGame {
   private poseTrail(): void {
     const trail = this.trail;
     // A heavy punch is only known on confirmation, which can lag the glove: it also trails the way back.
-    if (!trail || this.punchAnimS[trail.hand] >= (trail.tone === 'heavy' ? PUNCH_ANIM_S : PUNCH_OUT_S)) {
+    if (!trail || this.punchVisual.age(trail.hand) >= (trail.tone === 'heavy' ? PUNCH_ANIM_S : PUNCH_OUT_S)) {
       this.punchTrail.clear();
       return;
     }
@@ -857,7 +866,7 @@ export class BoxingGame {
   private feelImpact(kind: HitKind, struck: 'opponent' | 'player', hand?: Hand, directionOverride?: -1 | 0 | 1, effect?: () => void, shape: PunchShape = 'straight'): void {
     // A blow still travelling is about to be replaced: let its sound and sparks happen now, not never.
     this.pendingImpulse?.effect?.();
-    const delayS = hand ? Math.max(0, PUNCH_OUT_S - this.punchAnimS[hand]) : 0;
+    const delayS = hand ? Math.max(0, PUNCH_OUT_S - this.punchVisual.age(hand)) : 0;
     const direction: -1 | 0 | 1 = directionOverride ?? (hand === 'left' ? -1 : hand === 'right' ? 1 : 0);
     this.hitstop = { delayS, leftS: HIT_FEEL[kind].stopS };
     if (delayS > 0) {
@@ -922,7 +931,8 @@ export class BoxingGame {
     if (this.gate.phase !== 'paused') {
       animDt = this.animationStep(dt);
       this.animTimeS += animDt;
-      for (const hand of HANDS) this.punchAnimS[hand] = Math.min(PUNCH_ANIM_S, this.punchAnimS[hand] + animDt);
+      // Unconfirmed: the glove comes back with only the air moving.
+      if (this.punchVisual.advance(animDt)) this.audio?.whoosh(0.2);
       this.opponentHitS = Math.max(0, this.opponentHitS - animDt);
       this.hitShakeS = Math.max(0, this.hitShakeS - animDt);
       this.bag?.update(animDt);
@@ -1135,7 +1145,7 @@ export class BoxingGame {
     this.zoneHistory.push({
       atMs: this.fightMs, zone: this.zone, guarded: this.guarding(), ducked: this.cameraDuck, inRange,
       playerPos: { ...this.playerPos }, opponentPos: { ...this.opponentPos },
-      playerPunching: this.punchAnimS.left < PUNCH_ANIM_S || this.punchAnimS.right < PUNCH_ANIM_S,
+      playerPunching: this.punchVisual.punching,
       guardKnown: this.keyGuard || !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && wallNowMs - this.cameraGuardAtMs <= 500),
       zoneKnown: !this.cameraSeen || (this.cameraTracking && this.cameraZoneValid && wallNowMs - this.cameraZoneAtMs <= 500),
       duckKnown: !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
@@ -1331,6 +1341,7 @@ export class BoxingGame {
     this.counter = undefined;
     this.streak = 0;
     this.seenPunchStartIds.clear();
+    this.punchVisual.reset();
     this.zoneHistory = [];
     this.playerPos = PLAYER_START;
     this.opponentMotion = createOpponentMotion(OPPONENT_START);
@@ -1343,6 +1354,7 @@ export class BoxingGame {
   private resetTraining(): void {
     this.restartMsLeft = 0;
     this.fightMs = 0;
+    this.punchVisual.reset();
     this.zoneHistory = [];
     this.playerPos = PLAYER_START;
     this.opponentMotion = createOpponentMotion(this.mode === 'bag' ? BAG_POSITION : OPPONENT_START);
@@ -1506,8 +1518,8 @@ export class BoxingGame {
 
   private playerAnimationState(): { state: MiiBoxerState; hand?: Hand } {
     if (this.match.winner === 'opponent') return { state: 'knockdown' };
-    const [age, hand] = this.punchAnimS.left < this.punchAnimS.right ? [this.punchAnimS.left, 'left' as const] : [this.punchAnimS.right, 'right' as const];
-    if (age < PUNCH_ANIM_S) return { state: 'punch', hand };
+    const hand = this.punchVisual.active;
+    if (hand) return { state: 'punch', hand };
     if (this.hitShakeS > 0) return { state: 'hit', hand: this.playerHitHand };
     return { state: this.guarding() ? 'guard' : 'ready' };
   }
@@ -1515,6 +1527,7 @@ export class BoxingGame {
   private poseBoxers(): void {
     const player = this.playerAnimationState();
     this.playerBoxer.setState(player.state, player.hand);
+    this.playerBoxer.setPunchHeld(player.state === 'punch' && player.hand !== undefined && this.punchVisual.held(player.hand));
     this.playerBoxer.animate(this.animTimeS);
     if (this.opponentBoxer) {
       const state = this.opponentAnimationState();

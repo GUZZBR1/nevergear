@@ -41,3 +41,34 @@ describe('punch timing against the impact', () => {
     expect(opponent.indexOf(Math.max(...opponent))).toBeGreaterThanOrEqual(10);
   });
 });
+
+describe('a punch awaiting its confirmation', () => {
+  it('stays at full extension while held and returns once released', () => {
+    const boxer = createMiiBoxer({ punchSpeed: PLAYER_PUNCH_SPEED });
+    const elbow = boxer.root.getObjectByName('mii-boxer-right-elbow')!;
+    const reach = () => {
+      boxer.root.updateMatrixWorld(true);
+      return -new THREE.Vector3(0, -0.34, 0).applyMatrix4(elbow.matrixWorld).z;
+    };
+    let time = 0;
+    const run = (steps: number) => {
+      for (let i = 0; i < steps; i += 1) {
+        time += STEP_S;
+        boxer.animate(time);
+      }
+    };
+    boxer.setState('ready');
+    run(40);
+    const rest = reach();
+    boxer.setState('punch');
+    boxer.setPunchHeld(true);
+    run(12);
+    const crest = reach();
+    run(18);
+    expect(reach()).toBeCloseTo(crest, 2);
+    expect(crest - rest).toBeGreaterThan(0.15);
+    boxer.setPunchHeld(false);
+    run(30);
+    expect(reach() - rest).toBeLessThan((crest - rest) * 0.4);
+  });
+});
