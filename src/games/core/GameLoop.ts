@@ -41,6 +41,14 @@ export class GameLoop {
    * the draw. Per-frame work belongs here rather than in `update`, which runs 0–5 times a frame.
    */
   onBeforeRender?: (wallTimeMs: number) => void;
+  /**
+   * The loop's own simulation clock: it advances by exactly one fixed step for every `update` and
+   * freezes when no step runs (a hidden tab or a paused animation loop). State that must not drift
+   * from the simulation is stamped with this rather than with `performance.now()`.
+   */
+  get simulationClockMs(): number {
+    return this.simulationTimeMs;
+  }
   /** Preventing the default is what lets the browser hand the context back. */
   private readonly onContextLost = (event: Event) => event.preventDefault();
 

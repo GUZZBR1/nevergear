@@ -1,4 +1,17 @@
-/** Adaptive intro quality. Pure logic: no data leaves the device. */
+/**
+ * Adaptive quality for the *intro sequence* — the WebGL crystal in `components/Intro.tsx`.
+ *
+ * This is deliberately not the same system as `games/core/qualityGovernor.ts`. The intro renders a
+ * full-screen shader with no gameplay, so it can afford an expensive one-off capability measurement
+ * (`classify`), remember the result for a week (`loadQuality`/`saveQuality`), and switch through six
+ * fine-grained steps of resolution *and* shader profile (`LADDER`). The games run a fixed-step
+ * simulation where the frame budget is already spoken for; their governor reacts to sustained frame
+ * time with three coarse pixel-ratio tiers and never persists a guess. Sharing one governor would
+ * couple the intro's shader knobs to a contract the games cannot honour, so the two stay separate
+ * and each documents its own inputs, outputs and hysteresis.
+ *
+ * Pure logic: no data leaves the device.
+ */
 import { readStored, writeStored } from './storage.ts';
 
 export type Tier = 'lite' | 'medium' | 'ultra';

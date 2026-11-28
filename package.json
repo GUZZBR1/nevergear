@@ -18,6 +18,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test tests/quality.test.mjs && vitest run --maxWorkers=2",
     "test:watch": "vitest",
+    "bench:hud": "node scripts/hud-bench.mjs",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check:articles": "node scripts/check-articles.mjs"

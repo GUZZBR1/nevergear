@@ -5,7 +5,8 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createHudPublisher, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type HudFeedback } from '../core/hud';
+import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
 import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED } from './race';
 import { buildStadium, type Stadium } from './stadiumScene';
@@ -32,6 +33,8 @@ export interface AthleticsHudState {
 const INTRO_S = 2.2;
 const CHASE_RATE = 6;
 const RECORDS_KEY = 'nevergear-athletics-records';
+/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
+const HUD_MIN_INTERVAL_MS = 80;
 /** The player runs in lane 1; the rivals, in this order, in lanes 2 to 4. */
 const RIVAL_STYLES = [
   { shirt: 0xe8604c, accent: 0x8b2c31, shoes: 0xffd1a1, stride: 0.92 },
@@ -65,10 +68,12 @@ export class AthleticsGame {
   private readonly player: Athlete = { mii: createMiiRunner(0x2f9be8, loadPlayerMii()), lane: 0, stridePhase: 0, lean: 0, strideRate: 1 };
   private readonly rivals: Athlete[];
   private readonly loop: GameLoop;
-  private readonly stadium: Stadium;
+  /** Absent only under a renderer-less loop (tests); the scene itself does not need one. */
+  private readonly stadium: Stadium | undefined;
   private readonly effects: RaceEffects;
-  private readonly hudTimer: number;
   private readonly race: Race;
+  /** Capture time of the newest pose label applied; older ones are dropped. */
+  private readonly trackingClock = new PoseTrackingClock();
   private readonly intro: THREE.CatmullRomCurve3;
   private readonly lookTarget = new THREE.Vector3();
   private readonly chasePosition = new THREE.Vector3();
@@ -78,7 +83,7 @@ export class AthleticsGame {
   private record?: { best: number; isNew: boolean };
   private feedback?: HudFeedback;
   private cue = '';
-  private readonly hudPublisher = createHudPublisher<AthleticsHudState>((state) => this.onHud(state));
+  private readonly hudPublisher = createThrottledHudPublisher<AthleticsHudState>((state) => this.onHud(state), HUD_MIN_INTERVAL_MS);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -90,9 +95,14 @@ export class AthleticsGame {
     this.language = language;
     this.race = new Race(goal, Math.random, language);
     this.loop = new GameLoop(canvas, this.scene, this.camera, (dt, _simulationTimeMs, wallTimeMs) => this.update(dt, wallTimeMs));
-    this.stadium = buildStadium(this.scene, this.loop.renderer);
+    // Tests swap the loop for one without a renderer; the scene itself does not need it.
+    const { renderer } = this.loop;
+    this.stadium = renderer ? buildStadium(this.scene, renderer) : undefined;
     this.effects = new RaceEffects(this.scene);
-    this.loop.onQualityChange = (tier) => { this.stadium.setShadows(tier === 0); this.effects.setQuality(tier); };
+    this.loop.onQualityChange = (tier) => {
+      this.stadium?.setShadows(tier === 0);
+      this.effects.setQuality(tier);
+    };
     this.rivals = RIVAL_STYLES.map((style, i) => ({
       mii: createMiiRunner(style.shirt, generateMiiFromSeed(`athletics-rival-${i}`), style),
       lane: i + 1,
@@ -101,7 +111,7 @@ export class AthleticsGame {
       strideRate: 1 / style.stride,
     }));
     this.rivalSpeeds = this.rivals.map(() => 0);
-    this.faceVisibility = new FaceVisibilityController({ cache: this.faceCache, renderer: this.loop.renderer });
+    this.faceVisibility = new FaceVisibilityController({ cache: this.faceCache, renderer });
     this.faceVisibility.register(this.player.mii.facePatch);
     for (const rival of this.rivals) this.faceVisibility.register(rival.mii.facePatch);
     // Once per rendered frame, after the fixed steps have posed the runners and the camera.
@@ -122,8 +132,7 @@ export class AthleticsGame {
     ]);
     this.camera.position.copy(this.intro.getPoint(0));
     this.camera.lookAt(this.lookTarget);
-    this.stadium.follow(this.player.mii.root.position, this.camera.position);
-    this.hudTimer = window.setInterval(() => this.publishHud(), 80);
+    this.stadium?.follow(this.player.mii.root.position, this.camera.position);
     this.publishHud();
   }
 
@@ -132,7 +141,7 @@ export class AthleticsGame {
   setLanguage(language: Lang): void {
     this.language = language;
     this.race.setLanguage(language);
-    this.publishHud();
+    this.publishHud(true);
   }
 
   /** Played with the body only. */
@@ -145,6 +154,15 @@ export class AthleticsGame {
   setHandsRaised(raised: boolean, atMs: number | null): void { this.race.setHandsRaised(raised, atMs); }
 
   setTracking(tracking: string): void {
+    this.applyTracking(tracking);
+  }
+
+  /** Pose callbacks carry capture time: a late one can never undo a newer state. */
+  setPoseTracking(tracking: string, atMs: number): void {
+    if (this.trackingClock.accept(atMs)) this.applyTracking(tracking);
+  }
+
+  private applyTracking(tracking: string): void {
     // A player the camera lost stops pushing; momentum fades on its own.
     if (tracking !== 'SEM POSE') return;
     this.race.setHandsRaised(false, null);
@@ -198,6 +216,9 @@ export class AthleticsGame {
       { x: this.player.mii.root.position.x, z: this.player.mii.root.position.z, phase: this.player.stridePhase, speed: race.speed },
       ...this.rivals.map((rival, i) => ({ x: rival.mii.root.position.x, z: rival.mii.root.position.z, phase: rival.stridePhase, speed: this.rivalSpeeds[i]! })),
     ], race.finishS !== undefined);
+    // The HUD only needs a state built when one of its own triggers moved; the publisher drops
+    // unchanged states and rate-limits the rest, so this costs a few comparisons per step.
+    this.publishHud();
 
     if (this.introTime < INTRO_S) {
       const t = THREE.MathUtils.smoothstep(this.introTime / INTRO_S, 0, 1);
@@ -209,7 +230,7 @@ export class AthleticsGame {
       this.lookTarget.lerp(this.chaseTarget, blend);
     }
     this.camera.lookAt(this.lookTarget);
-    this.stadium.follow(this.player.mii.root.position, this.camera.position);
+    this.stadium?.follow(this.player.mii.root.position, this.camera.position);
   }
 
   /** A beep per countdown number, then the start and a win. */
@@ -226,7 +247,7 @@ export class AthleticsGame {
     if (split.metres === this.race.goal) this.saveRecord();
     else this.audio?.milestone();
     this.feedback = { id: (this.feedback?.id ?? 0) + 1, kind: 'clear', text: `${split.metres} m · ${formatTime(split.seconds)}` };
-    this.publishHud();
+    this.publishHud(true);
   }
 
   /** The record lives in this browser only; blocked storage just means it is not remembered. */
@@ -236,7 +257,8 @@ export class AthleticsGame {
     this.record = { best: result.best, isNew: result.isNew };
   }
 
-  private publishHud(): void {
+  /** `immediate` skips the rate limit for a moment the player must see at once. */
+  private publishHud(immediate = false): void {
     const { race } = this;
     const metres = Math.min(race.goal, Math.floor(race.distance));
     const banner = this.introTime < INTRO_S && race.phase !== 'framing' && race.phase !== 'warmup'
@@ -276,14 +298,13 @@ export class AthleticsGame {
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',
     };
-    this.hudPublisher.publish(state);
+    this.hudPublisher.publish(state, immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs);
   }
 
   dispose(): void {
-    window.clearInterval(this.hudTimer);
     this.faceVisibility.dispose();
     this.faceCache.disposeAll();
-    this.stadium.dispose();
+    this.stadium?.dispose();
     this.loop.dispose();
   }
 }

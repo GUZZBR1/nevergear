@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { prefersReducedMotion } from '../../lib/motionPreference';
 import type { QualityTier } from '../core/qualityGovernor';
 
 const SHAKE_S = 0.18;
@@ -11,10 +12,9 @@ const ZOOM_DEG = 2.2;
 const ZOOM_S = 0.18;
 
 /** What makes a stroke felt and timed: the "hit now" ring, the impact flash, camera shake and ball trail. */
-export function createTennisEffects(
-  scene: THREE.Scene,
-  reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-) {
+export function createTennisEffects(scene: THREE.Scene) {
+  // Live copy: `setReducedMotion` keeps it current when the player changes the preference.
+  let reducedMotion = prefersReducedMotion();
   const flat = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 36), flat(0xffffff, 0.85));
   ring.rotation.x = -Math.PI / 2;
@@ -37,14 +37,20 @@ export function createTennisEffects(
   let strength = 0;
   let hitstopS = 0;
   let zoomAge = ZOOM_S;
+  /** Offset applied since the last restore; `render` places the camera again on every sub-step. */
+  let shakeX = 0;
+  let shakeY = 0;
 
   return {
+    setReducedMotion(reduced: boolean): void {
+      reducedMotion = reduced;
+    },
     setQuality(tier: QualityTier): void {
       trailCount = tier === 0 ? TRAIL : tier === 1 ? Math.ceil(TRAIL / 2) : 0;
       history.length = Math.min(history.length, trailCount * 2);
       for (let i = trailCount; i < trail.length; i += 1) trail[i]!.visible = false;
     },
-    reducedMotion,
+    get reducedMotion(): boolean { return reducedMotion; },
     /** Time the picture still holds on the latest heavy contact. */
     get hitstopS(): number { return hitstopS; },
     /** Field of view to take away from the camera right now. */
@@ -69,7 +75,11 @@ export function createTennisEffects(
       ring.scale.setScalar(1 + Math.max(0, secondsToContact) * 2.4);
       ring.material.color.setHex(Math.abs(secondsToContact) <= windowS * 0.7 ? 0x5dff6a : 0xffffff);
     },
-    /** Call once per rendered frame, after the camera is placed. */
+    /**
+     * Call after the camera is placed, once per sub-step rather than once per rendered frame.
+     * `render` places the camera again on every sub-step, so the previous offset is removed
+     * before the next one is applied — otherwise a catch-up frame compounds the shake.
+     */
     step(dt: number, ball: THREE.Vector3 | undefined, camera: THREE.Camera): void {
       if (ball && trailCount > 0) history.unshift(ball.clone());
       else history.length = 0;
@@ -88,9 +98,15 @@ export function createTennisEffects(
       shake = Math.max(0, shake - dt);
       hitstopS = Math.max(0, hitstopS - dt);
       zoomAge = Math.min(ZOOM_S, zoomAge + dt);
+      // Remove the offset applied since the last restore before placing a fresh one: `render`
+      // repositions the camera on every sub-step, so without this a catch-up frame compounded it.
+      camera.position.x -= shakeX;
+      camera.position.y -= shakeY;
       const amount = reducedMotion ? 0 : strength * (shake / SHAKE_S);
-      camera.position.x += Math.sin(shake * 190) * amount;
-      camera.position.y += Math.cos(shake * 150) * amount * 0.7;
+      shakeX = Math.sin(shake * 190) * amount;
+      shakeY = Math.cos(shake * 150) * amount * 0.7;
+      camera.position.x += shakeX;
+      camera.position.y += shakeY;
     },
   };
 }

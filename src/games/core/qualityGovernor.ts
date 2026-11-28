@@ -1,4 +1,15 @@
-/** 0 = full quality; higher tiers are cheaper to render. */
+/**
+ * Adaptive quality for a *running game*, driven by the render loop in `GameLoop`.
+ *
+ * Three tiers only, because the contract handed to games (`onQualityChange`) is a pixel ratio plus
+ * optional effect trimming — see `TIER_PIXEL_RATIO` and the per-game `onQualityChange` handlers.
+ * It reacts to sustained frame time (EMA) with a 6 s cooldown, and deliberately keeps no memory
+ * across sessions: a browser under load today may be fine tomorrow, and a wrong guess would
+ * downgrade a player for a week. The intro sequence has its own, unrelated ladder in
+ * `lib/quality.ts`; see the note there for why they are not merged.
+ *
+ * 0 = full quality; higher tiers are cheaper to render.
+ */
 export type QualityTier = 0 | 1 | 2;
 export const TIER_PIXEL_RATIO: Record<QualityTier, number> = { 0: 1.5, 1: 1, 2: 0.75 };
 

@@ -156,11 +156,68 @@ export function isDodged(targetZone: Zone, zonesDuringImpact: readonly Zone[]): 
   return zonesDuringImpact.some((zone) => zone !== targetZone);
 }
 
-/** Any dodge beats any punch: leaning aside or ducking while it arrives. */
-export function isDodgedTyped(
-  attack: Pick<OpponentAttack, 'targetZone'>,
-  zonesDuringImpact: readonly Zone[],
-  duckedDuringImpact: readonly boolean[],
-): boolean {
-  return isDodged(attack.targetZone, zonesDuringImpact) || duckedDuringImpact.some(Boolean);
+/** What the defense during one punch's impact window looked like, folded in a single pass. */
+export interface DefenseRead {
+  /** Leaning out of the target lane or ducking; any dodge beats any punch. */
+  readonly dodged: boolean;
+  readonly slipped: boolean;
+  readonly ducked: boolean;
+  readonly guarded: boolean;
+  /** Range at the moment the fist arrives, from the first sample. */
+  readonly inRange: boolean | undefined;
+  readonly hasSamples: boolean;
+  /** Every sample carried both a zone and a duck opinion. */
+  readonly allDefensesKnown: boolean;
+}
+
+/** One entry of the chronological zone history the game keeps while the match runs. */
+export interface DefenseSample {
+  readonly atMs: number;
+  readonly zone: Zone;
+  readonly guarded: boolean;
+  readonly ducked: boolean;
+  readonly inRange: boolean;
+  readonly zoneKnown: boolean;
+  readonly duckKnown: boolean;
+}
+
+/**
+ * Folds the samples inside `[impactAtMs, impactAtMs + graceMs]` into one defense verdict.
+ *
+ * This is the single implementation of the adjudication rule: the game calls it once per punch
+ * instead of re-deriving the flags with a mutable loop, so the tested logic is the logic that runs.
+ * Samples without a camera opinion never count as a failed defense — they only make the history
+ * entry unusable (`allDefensesKnown` false) while still letting a *confirmed* dodge stand.
+ */
+export function readDefense(
+  history: readonly DefenseSample[],
+  impactAtMs: number,
+  graceMs: number,
+  targetZone: Zone,
+): DefenseRead {
+  let firstSample: DefenseSample | undefined;
+  let hasSamples = false;
+  let allDefensesKnown = true;
+  let slipped = false;
+  let ducked = false;
+  let guarded = false;
+  for (const sample of history) {
+    if (sample.atMs < impactAtMs) continue;
+    if (sample.atMs > impactAtMs + graceMs) break;
+    firstSample ??= sample;
+    hasSamples = true;
+    if (sample.zone !== targetZone) slipped = true;
+    if (sample.ducked) ducked = true;
+    if (sample.guarded) guarded = true;
+    if (!sample.zoneKnown || !sample.duckKnown) allDefensesKnown = false;
+  }
+  return {
+    dodged: slipped || ducked,
+    slipped,
+    ducked,
+    guarded,
+    inRange: firstSample?.inRange,
+    hasSamples,
+    allDefensesKnown,
+  };
 }

@@ -95,7 +95,17 @@ export class SwingDetector {
       time,
     };
     const before = this.samples.at(-1);
-    this.samples = [...this.samples.filter((kept) => time - kept.time <= STROKE_WINDOW_MS), sample];
+    // Keep the window in place: this runs on every pose frame, and two array allocations per
+    // frame (filter + spread) are noise the GC carries through a whole match.
+    let retained = 0;
+    for (const kept of this.samples) {
+      if (time - kept.time <= STROKE_WINDOW_MS) {
+        this.samples[retained] = kept;
+        retained += 1;
+      }
+    }
+    this.samples.length = retained;
+    this.samples.push(sample);
     if (!before) return undefined;
     const seconds = Math.max(time - before.time, 8) / 1000;
     const vx = (sample.x - before.x) / seconds;
@@ -103,8 +113,11 @@ export class SwingDetector {
     const speed = Math.abs(vx);
     const force = Math.hypot(vx, Math.max(0, vy));
     // Same landmarks the pipeline's gate reads, so a swing never claims more than the gate saw.
-    const world = [11, 12, this.hand === 'right' ? 16 : 15].map((index) => snapshot.worldLandmarks[index]);
-    const confidence = landmarkConfidence(...world.flatMap((point) => (point ? [point] : [])));
+    const shoulderLeft = snapshot.worldLandmarks[11];
+    const shoulderRight = snapshot.worldLandmarks[12];
+    const confidence = shoulderLeft && shoulderRight && worldWrist
+      ? landmarkConfidence(shoulderLeft, shoulderRight, worldWrist)
+      : 0;
 
     let travel = 0;
     let reach = 0;

@@ -64,7 +64,16 @@ export class HitImpulse {
   struck: 'opponent' | 'player' = 'opponent';
 
   /** `reducedMotion` drops what moves the whole view and keeps what happens inside it. */
-  constructor(private readonly reducedMotion = false) {}
+  constructor(reducedMotion = false) {
+    this.reducedMotion = reducedMotion;
+  }
+
+  private reducedMotion: boolean;
+
+  /** The preference can change mid-match; the platform owner calls this when it does. */
+  setReducedMotion(reducedMotion: boolean): void {
+    this.reducedMotion = reducedMotion;
+  }
 
   trigger(kind: HitKind, struck: 'opponent' | 'player', direction: -1 | 0 | 1 = 0, shape: PunchShape = 'straight'): void {
     this.shape = shape;

@@ -33,7 +33,16 @@ export class ArmMotionDetector {
       y: ((wrist.y - (left.y + right.y) / 2) * aspect) / this.width,
       time: snapshot.timestampMs,
     };
-    this.samples = [...this.samples.filter((kept) => sample.time - kept.time <= WINDOW_MS), sample];
+    // In place: this is a per-frame hot path (two arms, every pose).
+    let retained = 0;
+    for (const kept of this.samples) {
+      if (sample.time - kept.time <= WINDOW_MS) {
+        this.samples[retained] = kept;
+        retained += 1;
+      }
+    }
+    this.samples.length = retained;
+    this.samples.push(sample);
     let farthest = 0;
     let sideways = 0;
     for (const kept of this.samples) {

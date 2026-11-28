@@ -95,6 +95,7 @@ export interface MiiBoxer {
    * not when the punch is thrown, so the flash lands on the same frame as the sparks.
    */
   flashHit(strength01?: number, color?: number): void;
+  setReducedMotion(reduced: boolean): void;
 }
 
 const IDLE_POSE: BoxerPose = {
@@ -705,6 +706,8 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
   const poseVelocity = zeroPose();
 
   let impact: { atS: number; strength01: number } | undefined;
+  // Live copy: the facade exposes a setter so a preference change applies to the next frame.
+  let motionReduced = reducedMotion;
 
   /** Flash and squash are pure functions of the clock since the last `flashHit`, so they stay deterministic. */
   const applyImpactFx = (timeSeconds: number): void => {
@@ -712,8 +715,8 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
     const strength01 = impact?.strength01 ?? 0;
     const flashLeft = ageS < FLASH_S ? 1 - ageS / FLASH_S : 0;
     const flashPeak = FLASH_MIN_INTENSITY + FLASH_RANGE_INTENSITY * strength01;
-    material.emissiveIntensity = (reducedMotion ? Math.min(0.35, flashPeak * 0.45) : flashPeak) * flashLeft * flashLeft;
-    const squash = !reducedMotion && ageS < SQUASH_S ? (SQUASH_MIN + SQUASH_RANGE * strength01) * (1 - ageS / SQUASH_S) ** 2 : 0;
+    material.emissiveIntensity = (motionReduced ? Math.min(0.35, flashPeak * 0.45) : flashPeak) * flashLeft * flashLeft;
+    const squash = !motionReduced && ageS < SQUASH_S ? (SQUASH_MIN + SQUASH_RANGE * strength01) * (1 - ageS / SQUASH_S) ** 2 : 0;
     body.scale.set(BODY_SCALE * (1 + squash), BODY_SCALE * (1 - squash), BODY_SCALE * (1 + squash));
   };
 
@@ -753,6 +756,10 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       applyPose(withFootwork(currentPose, stride));
       applyImpactFx(timeSeconds);
     },
+    setReducedMotion(reduced: boolean) {
+      motionReduced = reduced;
+    },
+
     flashHit(strength01 = 0.5, color = 0xffffff) {
       material.emissive.setHex(color);
       impact = { atS: currentTime, strength01: clamp01(strength01) };

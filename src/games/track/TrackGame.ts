@@ -8,9 +8,10 @@ import { loadPlayerMii } from '../../mii/miiSpec';
 import { createMiiRunner } from '../athletics/miiRunner';
 import { addRoomEnvironment } from '../core/environment';
 import { GameLoop } from '../core/GameLoop';
+import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createSkyDome } from '../core/scenery';
 import { type BiomeSpec, biomeAt } from './biomes';
-import { createHudPublisher, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type HudFeedback } from '../core/hud';
 import { awardText, SHAKE_DURATION_S, shakeOffset } from './feedback';
 import { applySprint, applyStep, easeSpeed, type Gait, gaitFor, inputFreshness, nextPace, type Pace, stumble } from './gait';
 import { HurdleFlow, type ItemKind, RUNNER_Z } from './hurdleFlow';
@@ -29,6 +30,8 @@ export interface GameHudState { score: number; label: string; speed01: number; s
 type Item = { group: THREE.Group; kind: ItemKind; lane: number; z: number; passed: boolean };
 type BiomeColor = Exclude<keyof BiomeSpec, 'id' | 'endDistance' | 'props'>;
 const RANKING_KEY = 'nevergear-track-ranking';
+/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
+const HUD_MIN_INTERVAL_MS = 80;
 const GAIT_STATUS: Record<Gait, { pt: string; en: string }> = {
   idle: { pt: 'Parado', en: 'Standing' },
   walk: { pt: 'Andando', en: 'Walking' },
@@ -84,7 +87,6 @@ export class TrackGame {
   private readonly items: Item[] = [];
   private readonly itemAssets = new ItemAssets();
   private readonly loop: GameLoop;
-  private readonly hudTimer: number;
   private lane: Lane = 0;
   private cameraLaneZone: -1 | 0 | 1 | undefined;
   /** Speed asked for by the player and who set it; `shownSpeed` eases toward it. */
@@ -101,10 +103,12 @@ export class TrackGame {
   private movingTime = 0;
   private lastSprintInputAtMs?: number;
   private readonly laneHistory: Lane[] = [];
-  private readonly hudPublisher = createHudPublisher<GameHudState>((state) => this.onHud(state));
+  private readonly hudPublisher = createThrottledHudPublisher<GameHudState>((state) => this.onHud(state), HUD_MIN_INTERVAL_MS);
   private feedback?: HudFeedback;
   private shakeTime = 0;
   private readonly gate = new RunGate();
+  /** Capture time of the newest pose label applied; older ones are dropped. */
+  private readonly trackingClock = new PoseTrackingClock();
   private result?: RunResult;
   private language: Lang;
   private status: string;
@@ -132,7 +136,6 @@ export class TrackGame {
       this.trackMaterial.map.repeat.set(1, 90 / SURFACE_TILE);
       this.loop.onQualityChange = (tier) => { this.sun.castShadow = tier === 0; };
     }
-    this.hudTimer = window.setInterval(() => this.publishHud(), 80);
   }
 
   setLanguage(language: Lang): void {
@@ -225,6 +228,11 @@ export class TrackGame {
     this.publishHud();
   }
 
+  /** Pose callbacks carry capture time: a late one can never undo a newer state. */
+  setPoseTracking(tracking: string, atMs: number): void {
+    if (this.trackingClock.accept(atMs)) this.setTracking(tracking);
+  }
+
   /**
    * Camera lane authority: the zone is the position the player's body actually occupies, so it
    * applies absolutely — never as a step — whenever it changes, in any game phase. Keyboard
@@ -271,14 +279,17 @@ export class TrackGame {
 
   private showFeedback(kind: HudFeedback['kind'], text: string): void {
     this.feedback = { id: (this.feedback?.id ?? 0) + 1, kind, text };
-    this.publishHud();
+    this.publishHud(true);
   }
 
   private update(dt: number, wallTimeMs: number): void {
     // Everything below is frozen until the gate opens: no travel, score, jump or judging.
     if (this.result) return;
     this.gate.advance(dt);
-    if (this.gate.phase !== 'running') return;
+    if (this.gate.phase !== 'running') {
+      this.publishHud();
+      return;
+    }
     this.shakeTime = Math.max(0, this.shakeTime - dt);
     const shake = shakeOffset(this.shakeTime);
     this.shownSpeed = easeSpeed(this.shownSpeed, this.pace.speed01, dt);
@@ -369,16 +380,18 @@ export class TrackGame {
       const kind = nextKind(Math.random);
       this.addItem(kind, nextLane(this.laneHistory, Math.random), -48);
     }
+    this.publishHud();
   }
 
   /** The ranking lives in this browser only; blocked storage just means it is not remembered. */
   private endRun(): void {
     this.result = rankRun(parseRanking(readStored(RANKING_KEY)), this.score.peak);
     writeStored(RANKING_KEY, JSON.stringify(this.result.ranking));
-    this.publishHud();
+    this.publishHud(true);
   }
 
-  private publishHud(): void {
+  /** `immediate` skips the rate limit for a moment the player must see at once. */
+  private publishHud(immediate = false): void {
     const score = this.score.display;
     const speed = Math.round(this.shownSpeed * 100) / 100;
     const { combo } = this.score;
@@ -390,11 +403,13 @@ export class TrackGame {
         ? { title: gameText(this.language, 'PAUSADO', 'PAUSED'), detail: gameText(this.language, 'Tracking perdido · volte ao quadro ou aperte uma tecla para seguir no teclado', 'Tracking lost · step back into frame or press a key to continue with the keyboard') }
         : undefined;
     const label = String(score).padStart(5, '0');
-    this.hudPublisher.publish({ score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result });
+    this.hudPublisher.publish(
+      { score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result },
+      immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs,
+    );
   }
 
   dispose(): void {
-    window.clearInterval(this.hudTimer);
     this.faceVisibility.dispose();
     this.faceCache.disposeAll();
     // Pooled objects leave the scene first so their resources are freed once, by their owner.

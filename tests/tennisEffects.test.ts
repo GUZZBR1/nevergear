@@ -38,7 +38,7 @@ const at = { x: 0, y: 1, z: 7 };
 
 describe('createTennisEffects', () => {
   it('holds the picture and punches the view in only on a heavy contact', () => {
-    const effects = createTennisEffects(new THREE.Scene(), false);
+    const effects = createTennisEffects(new THREE.Scene());
     const camera = new THREE.PerspectiveCamera();
     effects.impact(at, 0.8);
     expect(effects.hitstopS).toBe(0);
@@ -55,7 +55,8 @@ describe('createTennisEffects', () => {
   });
 
   it('leaves the view still with reduced motion', () => {
-    const effects = createTennisEffects(new THREE.Scene(), true);
+    const effects = createTennisEffects(new THREE.Scene());
+    effects.setReducedMotion(true);
     const camera = new THREE.PerspectiveCamera();
     effects.impact(at, 1);
     expect(effects.zoomDeg).toBe(0);

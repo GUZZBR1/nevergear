@@ -3,6 +3,7 @@ import type { Sport } from './GameCanvas';
 import { CarouselController, type CarouselStepResult } from './carouselController';
 import type { HandInputStore } from './handInputStore';
 import { useLang, type Bilingual } from '../i18n';
+import { useReducedMotion } from '../lib/motionPreference';
 
 const SPORTS: { id: Sport; name: Bilingual; hint: Bilingual }[] = [
   { id: 'athletics', name: { pt: 'Atletismo', en: 'Athletics' }, hint: { pt: 'Corra no lugar e dispute a prova no estádio', en: 'Run in place and race at the stadium' } },
@@ -39,20 +40,7 @@ function shortestTurnDelta(fromTurn: number, toIndex: number, slotCount: number)
   return ((((toIndex - fromTurn) % slotCount) + slotCount + slotCount / 2) % slotCount) - slotCount / 2;
 }
 
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
-function usePrefersReducedMotion(): boolean {
-  const query = REDUCED_MOTION_QUERY;
-  const [reduced, setReduced] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = () => setReduced(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  return reduced;
-}
 
 
 /** An opening row, followed by an elliptical wheel with the selected channel enlarged at the front. */
@@ -87,7 +75,7 @@ function Clock({ locale }: { locale: string }) {
 
 export function HomeMenu({ onPick, onIronMan, onMii, exit, handStore, rotationGateRef, carouselDebugRef }: HomeMenuProps) {
   const { lang, locale, tr } = useLang();
-  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotion = useReducedMotion();
   const [ring, setRing] = useState(() => introduced || reducedMotion);
   const [ringReady, setRingReady] = useState(() => introduced || reducedMotion);
   const [turn, setTurn] = useState(0); // Keep the accumulated turn so the wheel always takes the shortest path.

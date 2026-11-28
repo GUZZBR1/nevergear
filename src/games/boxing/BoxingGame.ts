@@ -3,10 +3,12 @@ import type { Hand, SportActionEvent } from '../../cv/protocol';
 import { FaceCache } from '../../mii/faceCache';
 import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
+import { PoseTrackingClock } from '../core/poseTrackingClock';
+import { prefersReducedMotion } from '../../lib/motionPreference';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
 import { applyLatePunch, applyOpponentPunch, applyPlayerPunch, createBoxing, MAX_HP, ROUND_COUNT, tickRound, type BoxingState } from './boxingRules';
@@ -23,6 +25,7 @@ import {
   type OpponentAiState,
   type OpponentAttack,
   openingAt,
+  readDefense,
   stepOpponent,
   type Zone,
 } from './opponentAi';
@@ -96,6 +99,8 @@ const CAMERA_BACK_M = 1.85;
 const CAMERA_DODGE_FOLLOW = 0.35;
 /** Hips out of view this long asks the player to step back. */
 const HIPS_HINT_AFTER_MS = 1500;
+/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
+const HUD_MIN_INTERVAL_MS = 80;
 const PLAYER_OPACITY = 0.6;
 /** The player's punch must be extended when its impact shows, `PUNCH_OUT_S` in; the camera already lags. */
 export const PLAYER_PUNCH_SPEED = 2.2;
@@ -313,7 +318,6 @@ export class BoxingGame {
   private readonly sparks: ImpactSparkPool = createImpactSparkPool();
   private readonly ring: BoxingRing | undefined;
   private readonly loop: GameLoop;
-  private readonly hudTimer: number;
   private readonly gate = new RunGate();
   private readonly mode: BoxingMode;
   private readonly holdResult: boolean;
@@ -384,7 +388,7 @@ export class BoxingGame {
   private cameraZoneValid = false;
   private cameraTracking = false;
   private cameraMissing = false;
-  private trackingAtMs = Number.NEGATIVE_INFINITY;
+  private readonly trackingClock = new PoseTrackingClock();
   private cameraSeen = false;
   /** Reject pose frames captured before the most recent loss or reset. */
   private cameraInvalidatedAtMs = Number.NEGATIVE_INFINITY;
@@ -407,11 +411,13 @@ export class BoxingGame {
   /** Lit on the glove that is about to strike. */
   private readonly gloveGlows: Partial<Record<Hand, THREE.Mesh>> = {};
   private hitShakeS = 0;
-  private readonly impulse = new HitImpulse(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+  private readonly impulse = new HitImpulse(prefersReducedMotion());
   private readonly impactRing = createImpactRing();
   private readonly punchTrail = createPunchTrail();
   private readonly trailFrom = new THREE.Vector3();
   private readonly trailTo = new THREE.Vector3();
+  /** Resolved once: the player's own rig never changes its named joints. */
+  private readonly trailJoints = { left: new Map<string, THREE.Object3D>(), right: new Map<string, THREE.Object3D>() };
   /** The arm whose glove leaves a trail on its way out. */
   private trail: { hand: Hand; tone: PunchTrailTone } | undefined;
   private keyPunchAtMs: Record<Hand, number> = { left: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
@@ -419,7 +425,7 @@ export class BoxingGame {
   private hipsHiddenSinceMs: number | undefined;
   private hipsHiddenForMs = 0;
   private feedback: HudFeedback | undefined;
-  private readonly hudPublisher = createHudPublisher<BoxingHudState>((state) => this.onHud(state));
+  private readonly hudPublisher = createThrottledHudPublisher<BoxingHudState>((state) => this.onHud(state), HUD_MIN_INTERVAL_MS);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -486,14 +492,13 @@ export class BoxingGame {
       this.scene.add(new THREE.HemisphereLight(0xf0f4ff, 0x2a2018, 2));
     }
     this.poseBoxers();
-    this.hudTimer = window.setInterval(() => this.publishHud(), 100);
   }
 
   // ---------------------------------------------------------------- input
 
   setTracking(tracking: string): void {
     this.applyTracking(tracking);
-    this.publishHud();
+    this.publishHud(true);
   }
 
   setLanguage(language: Lang): void {
@@ -503,14 +508,19 @@ export class BoxingGame {
       const { title, detail } = this.tutorial.text;
       this.status = this.tutorial.done ? 'Tutorial completo!' : `${title} — ${detail}`;
     }
-    this.publishHud();
+    this.publishHud(true);
+  }
+
+  /** The player changed the OS-level motion preference while the match was running. */
+  setReducedMotion(reduced: boolean): void {
+    this.impulse.setReducedMotion(reduced);
+    this.playerBoxer.setReducedMotion(reduced);
+    this.opponentBoxer?.setReducedMotion(reduced);
   }
 
   /** Pose callbacks carry capture time, avoiding React-effect reordering. */
   setPoseTracking(tracking: string, atMs: number): void {
-    if (!Number.isFinite(atMs) || atMs <= this.trackingAtMs) return;
-    this.trackingAtMs = atMs;
-    this.applyTracking(tracking, atMs);
+    if (this.trackingClock.accept(atMs)) this.applyTracking(tracking, atMs);
   }
 
   private applyTracking(tracking: string, atMs?: number): void {
@@ -823,9 +833,17 @@ export class BoxingGame {
       this.punchTrail.clear();
       return;
     }
-    const shoulder = this.playerBoxer.root.getObjectByName(`mii-boxer-${trail.hand}-shoulder`);
-    const elbow = this.playerBoxer.root.getObjectByName(`mii-boxer-${trail.hand}-elbow`);
-    if (!shoulder || !elbow) return;
+    // Two graph walks per punch frame are avoidable: the joints are stable for the rig's lifetime.
+    const joints = this.trailJoints[trail.hand];
+    let shoulder = joints.get('shoulder');
+    let elbow = joints.get('elbow');
+    if (!shoulder || !elbow) {
+      shoulder = this.playerBoxer.root.getObjectByName(`mii-boxer-${trail.hand}-shoulder`);
+      elbow = this.playerBoxer.root.getObjectByName(`mii-boxer-${trail.hand}-elbow`);
+      if (!shoulder || !elbow) return;
+      joints.set('shoulder', shoulder);
+      joints.set('elbow', elbow);
+    }
     const glove = elbow.localToWorld(this.trailTo.set(0, -0.34, -0.02));
     this.punchTrail.show(shoulder.getWorldPosition(this.trailFrom), glove, trail.tone);
   }
@@ -853,7 +871,8 @@ export class BoxingGame {
       strength01: this.impulse.flash01,
     };
     effect?.();
-    this.publishHud();
+    // A hit is the moment the HUD exists for; it must not wait for the next slot.
+    this.publishHud(true);
   }
 
   /** The part of `dt` that animations advance by: nothing during a hitstop, less in slow motion. */
@@ -907,6 +926,8 @@ export class BoxingGame {
     }
     this.poseScene(dt, animDt);
     this.poseTrail();
+    // Change-driven: the publisher drops an unchanged state, so an idle exchange stays silent.
+    this.publishHud();
   }
 
   private step(dtMs: number): void {
@@ -1196,30 +1217,19 @@ export class BoxingGame {
   }
 
   private resolveAttack(attack: OpponentAttack): void {
-    const impactEndsAtMs = attack.impactAtMs + IMPACT_GRACE_MS;
-    let firstSample: ZoneSample | undefined;
-    let hasSamples = false;
-    let allDefensesKnown = true;
-    let slipped = false;
-    let ducked = false;
-    let guarded = false;
-    for (const sample of this.zoneHistory) {
-      if (sample.atMs < attack.impactAtMs) continue;
-      if (sample.atMs > impactEndsAtMs) break;
-      firstSample ??= sample;
-      hasSamples = true;
-      if (sample.zone !== attack.targetZone) slipped = true;
-      if (sample.ducked) ducked = true;
-      if (sample.guarded) guarded = true;
-      if (!sample.zoneKnown || !sample.duckKnown) allDefensesKnown = false;
-    }
+    // One pass over the history, through the same pure rule the tests cover.
+    const { dodged, slipped, ducked, guarded, inRange, hasSamples, allDefensesKnown } = readDefense(
+      this.zoneHistory,
+      attack.impactAtMs,
+      IMPACT_GRACE_MS,
+      attack.targetZone,
+    );
     // Range is judged as the fist arrives; the bell path may resolve before any sample.
-    if (!(firstSample?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
+    if (!(inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
       this.setFeedback('LONGE DEMAIS', 'neutral');
       this.audio?.whoosh(0.6);
       return;
     }
-    const dodged = slipped || ducked;
     // Samples without a valid camera opinion cannot be treated as a failed defense.
     if (hasSamples && allDefensesKnown) {
       this.defenseHistory.push({ slipped, ducked });
@@ -1591,7 +1601,8 @@ export class BoxingGame {
     return undefined;
   }
 
-  private publishHud(): void {
+  /** `immediate` skips the rate limit for a moment the player must see at once. */
+  private publishHud(immediate = false): void {
     const display = (text: string) => boxingText(text, this.language);
     const training = this.trainingScoreboard();
     const finished = this.mode === 'fight' ? this.match.winner !== undefined : this.trainingFinished();
@@ -1630,11 +1641,10 @@ export class BoxingGame {
         ...(training ? { training } : {}),
       },
       ...(this.impactFlash ? { impact: this.impactFlash } : {}),
-    });
+    }, immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs);
   }
 
   dispose(): void {
-    window.clearInterval(this.hudTimer);
     this.faceVisibility.dispose();
     this.faceCache.disposeAll();
     this.ring?.dispose();

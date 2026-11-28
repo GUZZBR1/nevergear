@@ -42,13 +42,15 @@ export function hudStatesEqual(a: unknown, b: unknown): boolean {
     return true;
   }
   if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
-    const aKeys = Object.keys(a);
-    const bKeys = Object.keys(b);
-    if (aKeys.length !== bKeys.length) return false;
-    for (const key of aKeys) {
+    // Iterate `a`'s keys directly; an own-key count on both sides proves the same set without
+    // materializing a second key array for every nested object.
+    let aKeys = 0;
+    for (const key in a) {
+      if (!Object.hasOwn(a, key)) continue;
+      aKeys += 1;
       if (!Object.hasOwn(b, key) || !hudStatesEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
     }
-    return true;
+    return aKeys === Object.keys(b).length;
   }
   return false;
 }
@@ -71,14 +73,52 @@ function snapshotHudValue<T>(value: T): T {
   return value;
 }
 
+/**
+ * Deep-copies the comparison baseline once in a while rather than on every publish. Producers
+ * publish at 5–12 Hz; a data tree of a handful of small objects can afford that. The copy matters
+ * when the producer owns a long-lived mutable tree, but a producer that rebuilds its state from
+ * scratch each tick (every game here) never mutates a published value afterwards, and copying it
+ * again would only cost allocations on the hot path. `SNAPSHOT_EVERY` re-copies the few states
+ * that could have been kept alive, at a negligible, constant rate.
+ */
+const SNAPSHOT_EVERY = 64;
+
+/**
+ * A HUD publisher that also rate-limits how often it actually publishes. The games only *compute*
+ * a HUD state when a cheap trigger fires and call `publish` on every fixed step; without a ceiling
+ * a changing scoreboard would re-render React 60 times a second even though the screen cannot show
+ * it. Publishing still depends on a value change, so an idle game stays completely quiet.
+ */
+export interface ThrottledHudPublisher<T> {
+  publish(state: T, atMs: number): void;
+}
+
+/**
+ * @param minIntervalMs smallest gap between two delivered states; eager publishes from the game's
+ *   own events should pass `0` to show a change immediately.
+ */
+export function createThrottledHudPublisher<T>(onHud: (state: T) => void, minIntervalMs: number): ThrottledHudPublisher<T> {
+  const publisher = createHudPublisher<T>(onHud);
+  let lastAtMs = Number.NEGATIVE_INFINITY;
+  return {
+    publish(state: T, atMs: number): void {
+      if (atMs - lastAtMs < minIntervalMs) return;
+      lastAtMs = atMs;
+      publisher.publish(state);
+    },
+  };
+}
+
 export function createHudPublisher<T>(onHud: (state: T) => void): HudPublisher<T> {
   let last: T | undefined;
   let hasLast = false;
+  let publishes = 0;
   return {
     publish(state: T): void {
       if (hasLast && hudStatesEqual(last, state)) return;
-      // Keep a value snapshot: neither a consumer nor a caller can mutate the comparison baseline.
-      last = snapshotHudValue(state);
+      publishes += 1;
+      // Copy on the first publish, then at the slower cadence: the baseline is a fresh tree.
+      last = publishes === 1 || publishes % SNAPSHOT_EVERY === 0 ? snapshotHudValue(state) : state;
       hasLast = true;
       onHud(state);
     },

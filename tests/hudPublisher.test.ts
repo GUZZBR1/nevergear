@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createHudPublisher, hudStatesEqual } from '../src/games/core/hud';
+import { createHudPublisher, createThrottledHudPublisher, hudStatesEqual } from '../src/games/core/hud';
 
 describe('HUD state equality', () => {
   it('compares nested records and arrays by value', () => {
@@ -55,5 +55,24 @@ describe('HUD state equality', () => {
       status: 'Running',
       feedback: { id: 1, text: 'Go', kind: 'good' },
     });
+  });
+
+  it('bounds the publish rate while staying silent about unchanged values', () => {
+    const onHud = vi.fn();
+    const publisher = createThrottledHudPublisher<{ score: number }>(onHud, 80);
+
+    publisher.publish({ score: 0 }, 1000);
+    expect(onHud).toHaveBeenCalledTimes(1);
+
+    // Unchanged value, long after the window: still nothing to say.
+    publisher.publish({ score: 0 }, 2000);
+    expect(onHud).toHaveBeenCalledTimes(1);
+
+    // A change inside the window is held back, then delivered once the window opens.
+    publisher.publish({ score: 1 }, 2050);
+    expect(onHud).toHaveBeenCalledTimes(1);
+    publisher.publish({ score: 1 }, 2081);
+    expect(onHud).toHaveBeenCalledTimes(2);
+    expect(onHud).toHaveBeenLastCalledWith({ score: 1 });
   });
 });

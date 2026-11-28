@@ -238,9 +238,14 @@ describe('ProceduralAudio boxing cues', () => {
     expect(context.filters[0].type).toBe('bandpass');
     const source = context.bufferSources[0];
     expect(source.buffer).not.toBeNull();
-    expect(source.loop).toBe(true);
+    // A single playback window, never a loop: the cue fades before it could reach the seam.
+    expect(source.loop).toBe(false);
     expect(source.start).toHaveBeenCalledTimes(1);
     expect(source.stop).toHaveBeenCalledTimes(1);
+    // Started once from an offset with the cue length as duration, so it never loops through the
+    // buffer's wrap-around seam before the gain reaches silence.
+    expect(source.start.mock.calls[0][1]).toBeGreaterThanOrEqual(0);
+    expect(source.start.mock.calls[0][2]).toBeGreaterThan(0);
     expect(source.stop.mock.calls[0][0]).toBeGreaterThan(source.start.mock.calls[0][0]);
     expect(context.gains[0].gain.exponentialRampToValueAtTime).toHaveBeenCalled();
     expect(context.filters[0].frequency.exponentialRampToValueAtTime).toHaveBeenCalled();
@@ -259,7 +264,7 @@ describe('ProceduralAudio boxing cues', () => {
 
     audio.cheer(0.25); // ten overlapping claps
     expect(context.bufferSources).toHaveLength(10);
-    expect(context.bufferSources.every((source) => source.loop)).toBe(true);
+    expect(context.bufferSources.every((source) => source.start.mock.calls.length === 1)).toBe(true);
     expect(context.buffers).toHaveLength(1);
 
     audio.racket(0.7);

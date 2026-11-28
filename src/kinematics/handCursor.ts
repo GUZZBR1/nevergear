@@ -319,7 +319,8 @@ export class HandCursorDetector {
   private tapArmDot = 0;
   private tapStraightSinceMs?: number;
   private tapPointingSinceMs?: number;
-  private lastWrist?: { point: Point3; timestampMs: number };
+  private lastWrist?: Point3;
+  private lastWristAtMs = 0;
   private readonly rotationDetector: RotationalFlickDetector;
   private readonly swipeDetector = new HandSwipeDetector();
   private pinchActive = false;
@@ -647,12 +648,15 @@ export class HandCursorDetector {
   }
 
   private wristSpeed(points: readonly Point3[], timestampMs: number, aspectY: number): number {
+    const wrist = points[WRIST]!;
     const previous = this.lastWrist;
-    this.lastWrist = { point: points[WRIST]!, timestampMs };
-    const elapsed = previous ? timestampMs - previous.timestampMs : 0;
+    // Reused sample: the landmarks are immutable values, and this runs on every pose frame.
+    this.lastWrist = wrist;
+    const elapsed = previous ? timestampMs - this.lastWristAtMs : 0;
+    this.lastWristAtMs = timestampMs;
     if (!previous || elapsed <= 0) return 0;
-    const palm = imageDistance(points[WRIST]!, points[MIDDLE_MCP]!, aspectY);
-    return imageDistance(previous.point, points[WRIST]!, aspectY) / palm / (elapsed / 1000);
+    const palm = imageDistance(wrist, points[MIDDLE_MCP]!, aspectY);
+    return imageDistance(previous, wrist, aspectY) / palm / (elapsed / 1000);
   }
 
   /** Click by bending the index finger or lowering it straight at the base. `active` lasts from firing until the finger returns. */

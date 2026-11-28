@@ -4,7 +4,7 @@ import {
   DEFAULT_SKILL,
   IMPACT_GRACE_MS,
   isDodged,
-  isDodgedTyped,
+  readDefense,
   MAX_PUNCH_LOOKBACK_MS,
   type OpponentAiState,
   openingAt,
@@ -156,11 +156,43 @@ describe('boxing opponent AI', () => {
   });
 });
 
-describe('isDodgedTyped', () => {
+describe('readDefense', () => {
+  const sample = (atMs: number, overrides: Partial<{ zone: -1 | 0 | 1; guarded: boolean; ducked: boolean; inRange: boolean; zoneKnown: boolean; duckKnown: boolean }> = {}) => ({
+    atMs,
+    zone: 0 as -1 | 0 | 1,
+    guarded: false,
+    ducked: false,
+    inRange: true,
+    zoneKnown: true,
+    duckKnown: true,
+    ...overrides,
+  });
+
   it('lets a slip or a duck beat any punch, and nothing else', () => {
-    expect(isDodgedTyped({ targetZone: 0 }, [0, 1], [false])).toBe(true);
-    expect(isDodgedTyped({ targetZone: 0 }, [0], [false, true])).toBe(true);
-    expect(isDodgedTyped({ targetZone: 0 }, [0, 0], [false, false])).toBe(false);
+    expect(readDefense([sample(1000, { zone: 1 })], 1000, 150, 0).dodged).toBe(true);
+    expect(readDefense([sample(1000, { ducked: true })], 1000, 150, 0).dodged).toBe(true);
+    expect(readDefense([sample(1000), sample(1050)], 1000, 150, 0).dodged).toBe(false);
+  });
+
+  it('only folds samples inside the impact grace window', () => {
+    const history = [sample(900, { zone: 1 }), sample(1000, { zone: 0 }), sample(1300, { ducked: true })];
+    const read = readDefense(history, 1000, 150, 0);
+    expect(read).toMatchObject({ dodged: false, slipped: false, ducked: false, hasSamples: true, inRange: true });
+    expect(readDefense(history, 1000, 400, 0).dodged).toBe(true);
+  });
+
+  it('reports no range opinion and no samples for an empty window', () => {
+    expect(readDefense([], 1000, 150, 0)).toEqual({
+      dodged: false, slipped: false, ducked: false, guarded: false, inRange: undefined, hasSamples: false, allDefensesKnown: true,
+    });
+  });
+
+  it('flags a window with any unknown camera opinion so the history stays clean', () => {
+    expect(readDefense([sample(1000, { duckKnown: false })], 1000, 150, 0).allDefensesKnown).toBe(false);
+    expect(readDefense([sample(1000), sample(1100, { zoneKnown: false, zone: 1 })], 1000, 150, 0)).toMatchObject({
+      dodged: true,
+      allDefensesKnown: false,
+    });
   });
 });
 

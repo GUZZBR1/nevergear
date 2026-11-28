@@ -6,7 +6,8 @@ import type { ArmMotion } from '../../kinematics/armMotion';
 import type { SwingTracking } from '../../kinematics/actionPipeline';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { PoseTrackingClock } from '../core/poseTrackingClock';
 import {
   elapsedSimulationSeconds,
   isBeforeOrAtPauseBoundary,
@@ -36,6 +37,8 @@ import { awardPoint, createScore, pointLabels, type PlayerSide, type TennisScore
  */
 
 const OPPONENT_CONTACT_PLANE_Z = -7.2;
+/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
+const HUD_MIN_INTERVAL_MS = 80;
 const PLAYER_HOME_Z = 8.3;
 const OPPONENT_HOME_Z = -8.3;
 const PLAYER_MOVE_SPEED = 5.5;
@@ -206,6 +209,8 @@ export class TennisGame {
   private readonly skipTutorial = new RestartGesture();
   private framingAdvice?: string;
   private seen = false;
+  /** Capture time of the newest pose label applied; older ones are dropped. */
+  private readonly trackingClock = new PoseTrackingClock();
   private tossArmed = false;
   /** Learned from the rallies: whichever arm last returned a ball holds the racket. */
   private racketHand: Hand;
@@ -240,7 +245,6 @@ export class TennisGame {
   private lookX = 0;
   private readonly ballAxis = new THREE.Vector3();
   private renderedAtMs = 0;
-  private readonly hudTimer: number;
 
   private ball: BallState | null = null;
   private tape: TapeEntry[] = [];
@@ -260,7 +264,7 @@ export class TennisGame {
   private status = 'Faça uma raquetada para sacar';
   private feedback: HudFeedback | undefined;
   private feedbackCounter = 0;
-  private readonly hudPublisher = createHudPublisher<GameHudState>((state) => this.onHud(state));
+  private readonly hudPublisher = createThrottledHudPublisher<GameHudState>((state) => this.onHud(state), HUD_MIN_INTERVAL_MS);
   private faults = 0;
   private servingFlight = false;
   private pendingPoint?: { deadAt: number; winner: PlayerSide; label: string };
@@ -300,6 +304,9 @@ export class TennisGame {
     this.loop = new GameLoop(canvas, this.scene, this.camera, (dt, simulationTimeMs, wallTimeMs) => (
       this.update(dt, simulationTimeMs, wallTimeMs)
     ));
+    // The scene is posed from the fixed step but drawn once per rendered frame: a catch-up
+    // frame would otherwise re-render identical sub-steps and re-apply the camera shake.
+    this.loop.onBeforeRender = (wallTimeMs) => this.render(wallTimeMs);
     // Lower render cost with adaptive resolution and a shorter ball trail on slower machines.
     this.loop.onQualityChange = (tier) => this.effects.setQuality(tier);
     if (options.tutorial) {
@@ -308,7 +315,6 @@ export class TennisGame {
       this.status = 'Aquecimento';
       options.onStrokeTravel?.(LEARNING_TRAVEL);
     }
-    this.hudTimer = window.setInterval(() => this.publishHud(), 200);
   }
 
   // ---------------------------------------------------------------- input
@@ -317,6 +323,11 @@ export class TennisGame {
     this.language = language;
     this.tutorial?.setLanguage(language);
     this.publishHud();
+  }
+
+  /** Drop the camera shake, keep the ring, the flash and the trail. */
+  setReducedMotion(reduced: boolean): void {
+    this.effects.setReducedMotion(reduced);
   }
 
   onAction(event: SportActionEvent): void {
@@ -363,6 +374,15 @@ export class TennisGame {
   }
 
   setTracking(tracking: string): void {
+    this.applyTracking(tracking);
+  }
+
+  /** Pose callbacks carry capture time: a late one can never undo a newer state. */
+  setPoseTracking(tracking: string, atMs: number): void {
+    if (this.trackingClock.accept(atMs)) this.applyTracking(tracking);
+  }
+
+  private applyTracking(tracking: string): void {
     this.seen = tracking.startsWith('TRACKING');
     if (tracking === 'SEM POSE') this.setHandsRaised(false, null);
   }
@@ -784,12 +804,9 @@ export class TennisGame {
 
   private update(fixedDt: number, now: number, wallNow: number): void {
     this.notePauseBoundary(wallNow);
-    if (now < this.lastSimulationTimeMs) {
-      // An input can land between fixed steps and advance the ball beyond this queued step.
-      // Skip that stale step so the tape and physics clock stay ordered.
-      this.render();
-      return;
-    }
+    // An input can land between fixed steps and advance the ball beyond this queued step.
+    // Skipping that stale step keeps the tape and physics clock ordered.
+    if (now < this.lastSimulationTimeMs) return;
     this.wallToSimulationOffsetMs = now - wallNow;
     this.lastWallTimeMs = wallNow;
     const dt = elapsedSimulationSeconds(this.lastSimulationTimeMs, now, fixedDt);
@@ -799,7 +816,8 @@ export class TennisGame {
     this.helpWithMotion(now);
     this.stepBall(dt, now);
     this.stepAnimations(dt);
-    this.render();
+    // Change-driven: the publisher drops an unchanged state, so an idle rally stays silent.
+    this.publishHud();
   }
 
   private notePauseBoundary(wallNow: number): void {
@@ -1152,13 +1170,12 @@ export class TennisGame {
     this.opponentSwingT = Math.min(1, this.opponentSwingT + dt / 0.45);
   }
 
-  private render(): void {
-    const at = nowMs();
-    const dt = Math.min(0.05, Math.max(0, (at - this.renderedAtMs) / 1000));
-    this.renderedAtMs = at;
+  private render(wallNowMs = nowMs()): void {
+    const dt = Math.min(0.05, Math.max(0, (wallNowMs - this.renderedAtMs) / 1000));
+    this.renderedAtMs = wallNowMs;
     this.cheerS = Math.max(0, this.cheerS - dt);
     const cheering = this.cheerS > 0 && !this.effects.reducedMotion;
-    for (const part of this.crowd) part.position.y = cheering ? Math.abs(Math.sin(at / 90)) * 0.22 : 0;
+    for (const part of this.crowd) part.position.y = cheering ? Math.abs(Math.sin(wallNowMs / 90)) * 0.22 : 0;
     this.netShakeS = Math.max(0, this.netShakeS - dt);
     const quiver = this.effects.reducedMotion ? 0 : Math.sin(this.netShakeS * 70) * (this.netShakeS / NET_SHAKE_S);
     this.net.position.set(0, quiver * 0.02, quiver * 0.07);
@@ -1287,12 +1304,12 @@ export class TennisGame {
   }
 
   /** Publishes only changes, so an idle tick does not re-render React. */
-  private emitHud(state: GameHudState): void {
-    this.hudPublisher.publish(state);
+  private emitHud(state: GameHudState, immediate = false): void {
+    const clock = this.loop.simulationClockMs;
+    this.hudPublisher.publish(state, immediate ? clock + HUD_MIN_INTERVAL_MS : clock);
   }
 
   dispose(): void {
-    window.clearInterval(this.hudTimer);
     this.loop.dispose();
   }
 }

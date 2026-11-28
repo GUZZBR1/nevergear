@@ -125,13 +125,24 @@ export class CadenceTracker {
     if (suspend) this.bounce.forgetJump(nowMs, this.ranBeforeJump);
     if (sample && !suspend) {
       this.lateralWindow.push({ t: sample.timestampMs, x: sample.shoulders.x, width: sample.shoulders.width });
-      this.lateralWindow = this.lateralWindow.filter((entry) => sample.timestampMs - entry.t <= LATERAL_WINDOW_MS);
+      // Trim in place and accumulate over the window: no filtered copy or mapped x list per frame.
+      let retained = 0;
+      for (const entry of this.lateralWindow) {
+        if (sample.timestampMs - entry.t <= LATERAL_WINDOW_MS) {
+          this.lateralWindow[retained] = entry;
+          retained += 1;
+        }
+      }
+      this.lateralWindow.length = retained;
       const span = sample.timestampMs - this.lateralWindow[0]!.t;
       if (span >= LATERAL_MIN_SPAN_MS && this.lateralWindow.length >= 4) {
         const width = this.lateralWindow[Math.floor(this.lateralWindow.length / 2)]!.width;
-        const xs = this.lateralWindow.map((entry) => entry.x);
-        const meanX = xs.reduce((sum, x) => sum + x, 0) / xs.length;
-        const rms = Math.sqrt(xs.reduce((sum, x) => sum + (x - meanX) ** 2, 0) / xs.length) / width;
+        let sumX = 0;
+        for (const entry of this.lateralWindow) sumX += entry.x;
+        const meanX = sumX / this.lateralWindow.length;
+        let squared = 0;
+        for (const entry of this.lateralWindow) squared += (entry.x - meanX) ** 2;
+        const rms = Math.sqrt(squared / this.lateralWindow.length) / width;
         if (rms >= LATERAL_ACTIVE_SW) this.lateralActive = true;
         else if (rms < 0.036) this.lateralActive = false;
       }
@@ -145,7 +156,10 @@ export class CadenceTracker {
         // unwitnessed rise spans an unknown part of a stride — it starts late, so a slower bob
         // would read deceptively fast.
         if (interval > MAX_STEP_INTERVAL_MS) this.intervals = [];
-        else if (this.lastStepWitnessed) this.intervals = [...this.intervals, interval].slice(-STEPS_AVERAGED);
+        else if (this.lastStepWitnessed) {
+          this.intervals.push(interval);
+          if (this.intervals.length > STEPS_AVERAGED) this.intervals.shift();
+        }
         this.lastStepAt = bounce.riseAt;
         this.lastStepWitnessed = bounce.witnessed;
         if (this.moving) {

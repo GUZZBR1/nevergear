@@ -5,6 +5,9 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/** Overlapping claps that still read as a crowd; past this each cue only costs filter nodes. */
+const CHEER_VOICES = 28;
+
 /** Soft clipping curve of the arcade bus: `tanh` over the -1..1 input range. */
 function saturationCurve(): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(256);
@@ -18,6 +21,8 @@ export class ProceduralAudio {
   private muted = false;
   private language: Lang = 'pt';
   private noiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
+  /** Long enough for the longest cue (a 1.2 s crowd swell) plus the start offset. */
+  private readonly noiseLengthS = 2;
 
   setLanguage(language: Lang): void { this.language = language; }
 
@@ -72,9 +77,12 @@ export class ProceduralAudio {
     this.tone(90, 0.09, 0.12, 'sine', 0, output);
   }
 
-  /** A short burst of applause. */
+  /** A short burst of applause. Extras past `CHEER_VOICES` are skipped: past a few dozen overlapping
+   * claps the ear hears one texture, and every clap is a filter node for 40 ms. */
   cheer(intensity = 1): void {
-    for (let clap = 0; clap < 40 * intensity; clap += 1) {
+    if (!this.context || this.muted) return;
+    const voices = Math.min(Math.round(40 * intensity), CHEER_VOICES);
+    for (let clap = 0; clap < voices; clap += 1) {
       this.noiseBurst({
         frequency: 1500 + Math.random() * 1500,
         peak: 0.03 + Math.random() * 0.05,
@@ -340,7 +348,6 @@ export class ProceduralAudio {
     const startAt = this.context.currentTime + delay;
     const source = this.context.createBufferSource();
     source.buffer = this.noiseBuffer(this.context);
-    source.loop = true;
     const filter = this.context.createBiquadFilter();
     filter.type = type;
     filter.frequency.setValueAtTime(frequency, startAt);
@@ -353,16 +360,18 @@ export class ProceduralAudio {
     source.connect(filter);
     filter.connect(gain);
     gain.connect(output ?? this.context.destination);
-    // Starting at a fresh offset keeps overlapping cheers from replaying the same noise sample.
-    source.start(startAt, Math.random());
+    // Played once from a fresh offset instead of looping: the gain reaches silence before the
+    // buffer ends, so the wrap-around seam never sounds. Starting at a random offset keeps
+    // overlapping cheers from replaying the same noise sample.
+    source.start(startAt, Math.random() * Math.max(0, this.noiseLengthS - duration - 0.02), duration + 0.01);
     source.stop(startAt + duration + 0.01);
   }
 
   private noiseBuffer(context: AudioContext): AudioBuffer {
     const cached = this.noiseBuffers.get(context);
     if (cached) return cached;
-    // one second of deterministic white noise, reused by every noise-based cue on this context
-    const length = Math.floor(context.sampleRate);
+    // One buffer of deterministic white noise, reused by every noise-based cue on this context.
+    const length = Math.floor(context.sampleRate * this.noiseLengthS);
     const buffer = context.createBuffer(1, length, context.sampleRate);
     const data = buffer.getChannelData(0);
     let state = 0x2b5922c9;

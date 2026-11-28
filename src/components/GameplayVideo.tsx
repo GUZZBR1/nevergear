@@ -1,27 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLang, type Bilingual } from '../i18n';
-
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-function readReducedMotion() {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
-}
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(readReducedMotion);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(REDUCED_MOTION_QUERY);
-    const sync = () => setReduced(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
-
-  return reduced;
-}
+import { useReducedMotion } from '../lib/motionPreference';
 
 type GameplayVideoProps = {
   sport: 'athletics' | 'tennis' | 'boxing';

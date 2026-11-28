@@ -27,6 +27,7 @@ type GameHudState = Omit<TrackHudState, 'feedback'> & {
 import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
 import { forwardKeyDown } from './keys';
 import { useLang, type Lang } from '../i18n';
+import { onReducedMotionChange, prefersReducedMotion } from '../lib/motionPreference';
 import { placeLabel } from '../gameText';
 
 const GAME_ERROR_TEXT: Readonly<Record<string, { pt: string; en: string }>> = {
@@ -43,7 +44,7 @@ function gameErrorMessage(error: unknown, language: Lang): string {
 }
 
 export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
-export interface GameEngineHandle { onAction(event: SportActionEvent): void; onKey(key: string): void; setLanguage?(lang: Lang): void; setTracking?(tracking: string): void; setPoseTracking?(tracking: string, atMs: number): void; setLaneZone?(zone: -1 | 0 | 1 | undefined): void; setEffort?(effort: number, sampleAtMs?: number | null): void; setHandsRaised?(raised: boolean, atMs: number | null): void; setTossHand?(hand: Hand | undefined, atMs: number): void; setArmMotions?(motions: readonly ArmMotion[]): void; setSwingTracking?(tracking: SwingTracking): void; setFraming?(advice: string | undefined, handsHidden?: boolean): void; resetLaneZone?(): void; setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void; setGuard?(guard: boolean | undefined, atMs?: number | null): void; setDuck?(ducked: boolean | undefined, atMs?: number | null): void; setHipsHidden?(hidden: boolean, atMs: number): void; setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void; setDepthSpeed?(speed: number | undefined, atMs?: number | null): void; setLateralDash?(dash: -1 | 0 | 1 | undefined): void; onKeyUp?(key: string): void; dispose(): void }
+export interface GameEngineHandle { onAction(event: SportActionEvent): void; onKey(key: string): void; setLanguage?(lang: Lang): void; setTracking?(tracking: string): void; setPoseTracking?(tracking: string, atMs: number): void; setLaneZone?(zone: -1 | 0 | 1 | undefined): void; setEffort?(effort: number, sampleAtMs?: number | null): void; setHandsRaised?(raised: boolean, atMs: number | null): void; setTossHand?(hand: Hand | undefined, atMs: number): void; setArmMotions?(motions: readonly ArmMotion[]): void; setSwingTracking?(tracking: SwingTracking): void; setFraming?(advice: string | undefined, handsHidden?: boolean): void; resetLaneZone?(): void; setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void; setGuard?(guard: boolean | undefined, atMs?: number | null): void; setDuck?(ducked: boolean | undefined, atMs?: number | null): void; setHipsHidden?(hidden: boolean, atMs: number): void; setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void; setDepthSpeed?(speed: number | undefined, atMs?: number | null): void; setLateralDash?(dash: -1 | 0 | 1 | undefined): void; setReducedMotion?(reduced: boolean): void; onKeyUp?(key: string): void; dispose(): void }
 
 export interface IronManResult {
   sport: 'athletics' | 'tennis' | 'boxing';
@@ -118,7 +119,10 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
 
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine?.setPoseTracking) engine?.setTracking?.(tracking);
+    // App writes the stamped label straight from the pose callback, so it stays ordered with the
+    // other per-frame setters; this only covers engines without the stamped setter.
+    if (!engine || engine.setPoseTracking) return;
+    engine.setTracking?.(tracking);
   }, [tracking]);
 
   // The 100 m asks for a new run with the body: both hands held up.
@@ -205,6 +209,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
 
   useEffect(() => { engineRef.current?.setLanguage?.(lang); }, [lang]);
 
+  // The games are mounted outside React's render loop; the preference reaches them as a setter.
+  useEffect(() => onReducedMotionChange((reduced) => engineRef.current?.setReducedMotion?.(reduced)), []);
+
   useEffect(() => {
     if (!canvasRef.current) return;
     let game: GameEngineHandle | undefined;
@@ -254,6 +261,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
         game = engine;
         engineRef.current = engine;
         engine.setTracking?.(trackingRef.current);
+        engine.setReducedMotion?.(prefersReducedMotion());
         onEngine(engine);
       } catch (error) {
         if (!disposed) hudRef.current({ score: 0, label: '—', speed01: 0, status: gameErrorMessage(error, languageRef.current) });
