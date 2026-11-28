@@ -98,6 +98,8 @@ const CAMERA_DODGE_FOLLOW = 0.35;
 const HIPS_HINT_AFTER_MS = 1500;
 /** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
 const HUD_MIN_INTERVAL_MS = 80;
+/** Extra spark power per clean punch already in the run. */
+const COMBO_SPARK_STEP = 0.12;
 /** An older body reading no longer describes the player. */
 const AVATAR_STALE_MS = 500;
 /** Share of a full dodge the boxer shows for a lean or duck the rules have not counted. */
@@ -381,6 +383,7 @@ export class BoxingGame {
   private pendingImpulse: { kind: HitKind; struck: 'opponent' | 'player'; direction: -1 | 0 | 1; effect?: () => void; shape: PunchShape } | undefined;
   /** Which arm last struck each boxer, so the struck one reacts from the same side. */
   private opponentHitHand: Hand = 'right';
+  private opponentHitState: 'hit' | 'bodyHit' = 'hit';
   private playerHitHand: Hand = 'right';
   private impactFlash: BoxingHudState['impact'];
   private keyGuard = false;
@@ -670,6 +673,7 @@ export class BoxingGame {
           this.audio?.punchImpact(0.3 + 0.4 * event.power01, false, handPan(event.hand));
           this.opponentHitS = OPPONENT_HIT_S;
           this.opponentHitHand = event.hand;
+          this.opponentHitState = 'hit';
           this.opponentBoxer?.flashHit(event.power01);
           this.spawnOpponentImpact(event.power01, 'hit');
         });
@@ -794,13 +798,18 @@ export class BoxingGame {
     const shape: PunchShape = kind === 'hook' || kind === 'uppercut' ? kind : 'straight';
     // Sound, sparks, ring, body flash and hit pose wait for the glove to arrive, on the frame the freeze starts.
     const effect = () => {
-      this.spawnOpponentImpact(power01, blocked ? 'block' : 'hit', target);
+      // A run of clean punches throws more sparks each time.
+      const run = blocked ? 0 : Math.max(0, this.streak - 1);
+      this.spawnOpponentImpact(Math.min(1, power01 + run * COMBO_SPARK_STEP), blocked ? 'block' : 'hit', target);
       if (blocked) {
+        this.playerBoxer.rebound(hand);
         this.audio?.punchImpact(0.3 + 0.4 * power01, true, handPan(hand));
         return;
       }
       this.opponentHitS = OPPONENT_HIT_S;
       this.opponentHitHand = hand;
+      this.opponentHitState = target === 'body' ? 'bodyHit' : 'hit';
+      if (run > 0) this.audio?.comboTick(this.streak);
       this.opponentBoxer?.flashHit(power01);
       this.audio?.punchImpact(0.4 + 0.6 * power01, false, handPan(hand));
       this.audio?.punchCrack(power01, handPan(hand));
@@ -1517,7 +1526,7 @@ export class BoxingGame {
   }
 
   private opponentAnimationState(): MiiBoxerState {
-    if (this.tutorial && !this.tutorial.done) return this.opponentHitS > 0 ? 'hit' : this.demonstration().state;
+    if (this.tutorial && !this.tutorial.done) return this.opponentHitS > 0 ? this.opponentHitState : this.demonstration().state;
     if (this.mode === 'dodge') {
       const snapshot = this.dodgeChallenge?.snapshot;
       if (!snapshot) return 'guard';
@@ -1528,7 +1537,7 @@ export class BoxingGame {
       return 'guard';
     }
     if (this.match.winner === 'player') return 'knockdown';
-    if (this.opponentHitS > 0) return 'hit';
+    if (this.opponentHitS > 0) return this.opponentHitState;
     const { phase } = this.ai;
     if (phase.kind === 'windup') {
       return phase.impactAtMs - this.fightMs <= 220 ? 'punch' : 'windup';
@@ -1555,7 +1564,7 @@ export class BoxingGame {
       const state = this.opponentAnimationState();
       const { phase } = this.ai;
       const attacking = (state === 'windup' || state === 'punch') && phase.kind === 'windup';
-      this.opponentBoxer.setState(state, state === 'hit' ? this.opponentHitHand : attacking ? phase.hand : undefined);
+      this.opponentBoxer.setState(state, state === 'hit' || state === 'bodyHit' ? this.opponentHitHand : attacking ? phase.hand : undefined);
       for (const hand of HANDS) {
         const glow = this.gloveGlows[hand];
         if (!glow) continue;

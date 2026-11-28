@@ -121,6 +121,7 @@ describe('createMiiBoxer', () => {
       punch: 0.12,
       recover: 0.5,
       hit: 0.1,
+      bodyHit: 0.1,
       dizzy: 0.5,
       knockdown: 0.8,
       getup: 0.4,
@@ -600,5 +601,36 @@ describe('Mii boxer following the player arms', () => {
     boxer.setArms(undefined);
     run();
     expect(gloveY(boxer, 'right')).toBeCloseTo(right, 1);
+  });
+});
+
+describe('Mii boxer impact reactions', () => {
+  const run = (boxer: ReturnType<typeof createMiiBoxer>, from: number, steps: number) => {
+    for (let i = 1; i <= steps; i += 1) boxer.animate(from + i / 60);
+  };
+  const body = (boxer: ReturnType<typeof createMiiBoxer>) => boxer.root.getObjectByName('mii-boxer-body')!.rotation.x;
+
+  it('folds forward on a body shot and snaps back on a head shot', () => {
+    const head = createMiiBoxer();
+    const low = createMiiBoxer();
+    head.setState('hit');
+    low.setState('bodyHit');
+    run(head, 0, 6);
+    run(low, 0, 6);
+    expect(body(low)).toBeLessThan(-0.2);
+    expect(body(head)).toBeGreaterThan(0);
+  });
+
+  it('throws a blocked glove back, unless motion is reduced', () => {
+    const elbow = (reducedMotion: boolean) => {
+      const boxer = createMiiBoxer({ reducedMotion });
+      boxer.setState('guard');
+      run(boxer, 0, 90);
+      const before = boxer.root.getObjectByName('mii-boxer-right-elbow')!.rotation.x;
+      boxer.rebound('right');
+      run(boxer, 1.5, 3);
+      return boxer.root.getObjectByName('mii-boxer-right-elbow')!.rotation.x - before;
+    };
+    expect(elbow(false)).toBeGreaterThan(elbow(true) + 0.1);
   });
 });

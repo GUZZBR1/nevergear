@@ -39,7 +39,7 @@ const POSE_KEYS = [
 type PoseKey = (typeof POSE_KEYS)[number];
 type BoxerPose = Record<PoseKey, number>;
 
-export type MiiBoxerState = 'idle' | 'ready' | 'guard' | 'windup' | 'punch' | 'recover' | 'hit' | 'dizzy' | 'knockdown' | 'getup';
+export type MiiBoxerState = 'idle' | 'ready' | 'guard' | 'windup' | 'punch' | 'recover' | 'hit' | 'bodyHit' | 'dizzy' | 'knockdown' | 'getup';
 type MiiBoxerHand = 'left' | 'right';
 
 export interface MiiBoxerOptions {
@@ -86,6 +86,8 @@ export interface MiiBoxer {
    * during a punch. An omitted arm keeps the state's pose.
    */
   setArms(arms: { left?: ArmPose; right?: ArmPose } | undefined): void;
+  /** Bounces one glove back off something solid. */
+  rebound(hand: 'left' | 'right'): void;
   /** While held, a `punch` stops at full extension; released, it returns from there. */
   setPunchHeld(held: boolean): void;
   /**
@@ -226,6 +228,20 @@ const HIT_IMPACT_POSE: BoxerPose = {
   rightElbowZ: -0.1,
 };
 
+/** Folded over a body shot: the trunk caves in and the elbows drop to cover it. */
+const BODY_HIT_POSE: BoxerPose = {
+  ...GUARD_POSE,
+  bodyY: -0.12,
+  bodyRotX: -0.46,
+  bodyRotY: -0.05,
+  leftKneeX: -0.55,
+  rightKneeX: -0.5,
+  leftShoulderX: 0.2,
+  leftElbowX: 1.5,
+  rightShoulderX: 0.18,
+  rightElbowX: 1.48,
+};
+
 const HIT_RECOVERED_POSE: BoxerPose = {
   ...IDLE_POSE,
   bodyRotX: 0.08,
@@ -332,6 +348,7 @@ const STATE_OMEGA: Record<MiiBoxerState, number> = {
   punch: 48,
   recover: 20,
   hit: 38,
+  bodyHit: 34,
   dizzy: 16,
   knockdown: 30,
   getup: 22,
@@ -470,6 +487,9 @@ function punchExtensionAmount(ageS: number): number {
   return 1 - smooth01((ageS - PUNCH_ATTACK_S) / (PUNCH_END_S - PUNCH_ATTACK_S));
 }
 
+/** Joint speed, rad/s, a blocked glove is thrown back with. */
+const REBOUND_SPEED = 14;
+
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
 
 /** Overrides one arm's joints in `pose` with where the player's own arm is. */
@@ -540,6 +560,11 @@ function poseForState(
     pose.bodyRotZ += Math.sin(stateTime * 22) * 0.04 * (1 - recovery);
     // A left hook throws the head and trunk to the right; the stance stays put.
     return hand === 'left' ? mirrorUpperBody(pose) : pose;
+  }
+  if (state === 'bodyHit') {
+    const pose = mixPose(BODY_HIT_POSE, GUARD_POSE, smooth01(stateTime / 0.5));
+    pose.bodyRotZ += (hand === 'left' ? -1 : 1) * 0.14 * (1 - smooth01(stateTime / 0.4));
+    return pose;
   }
   if (state === 'dizzy') {
     const sway = Math.sin(stateTime * 3.2);
@@ -769,6 +794,11 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
     },
     setArms(arms) {
       liveArms = arms;
+    },
+    rebound(hand) {
+      if (motionReduced) return;
+      poseVelocity[`${hand}ShoulderX`] -= REBOUND_SPEED;
+      poseVelocity[`${hand}ElbowX`] += REBOUND_SPEED * 1.4;
     },
     setPunchHeld(held) {
       punchHeld = held;
