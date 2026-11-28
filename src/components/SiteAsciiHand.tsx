@@ -15,7 +15,7 @@ import { pickMiiAt } from '../miis/miiPick';
 import { rotationBlocksHandInput } from '../ui/handCursorTypes';
 import { createHandInputStore, type HandInputStore } from '../ui/handInputStore';
 import { useHandHitTest } from '../ui/useHandHitTest';
-import { createAsciiPass } from './handAsciiPass';
+import { ASCII_FRAME_INTERVAL_MS, createAsciiPass, MAX_ASCII_PIXEL_RATIO } from './handAsciiPass';
 import { addHandLights, createHand, paintHands } from './handMesh';
 
 /** Width handed to the ASCII pass to pick small cells: the hand is far smaller than the viewport. */
@@ -41,11 +41,20 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
   storeRef.current ??= createHandInputStore();
   const store = storeRef.current;
   const noCursorRef = useRef<HTMLElement | null>(null);
+  const wakeRef = useRef<() => void>(() => undefined);
+  const wakeStateRef = useRef({ live, onProduct });
   useHandHitTest(store, live && settled, onBack, noCursorRef, pickMiiAt);
   // Declared after the hook, so its subscription already exists when a sample is published.
   useEffect(() => {
     store.publish({ ...input, backProgress });
+    wakeRef.current();
   }, [store, input, backProgress]);
+  // Camera and route changes can alter the scene without producing a new cursor sample.
+  useEffect(() => {
+    const previous = wakeStateRef.current;
+    wakeStateRef.current = { live, onProduct };
+    if (previous.live !== live || previous.onProduct !== onProduct) wakeRef.current();
+  }, [live, onProduct]);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const smootherRef = useRef<HandRigSmoother | null>(null);
@@ -88,7 +97,7 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
       return; // Without WebGL the pointer still works, it is just not drawn.
     }
     host.prepend(canvas);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_ASCII_PIXEL_RATIO));
 
     const scene = new THREE.Scene();
     const view = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.1, 100);
@@ -102,32 +111,59 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
       spark.add(ray);
     }
     scene.add(hand.group, spark);
-    const ascii = createAsciiPass(renderer, () => undefined);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let width = 1;
     let height = 1;
     let frame = 0;
+    let lastRenderAt = Number.NEGATIVE_INFINITY;
     let contextLost = false;
     let blank = false;
+    let sparkAnimating = false;
 
-    const render = (now: number) => {
-      frame = requestAnimationFrame(render);
-      if (contextLost) return;
+    const wake = () => {
+      if (!frame && !contextLost && !document.hidden) frame = requestAnimationFrame(render);
+    };
+    const ascii = createAsciiPass(renderer, wake);
+
+    function render(now: number) {
+      frame = 0;
+      if (contextLost || document.hidden) return;
       const { live, onProduct } = stateRef.current;
-      const idle = sampleIdleHand(reducedMotion.matches ? 0 : now / 1000);
-      const clock = performance.now();
-      const pose = smoother.sample(clock, idle);
       const pointer = pointerRef.current;
+      const clock = performance.now();
       const presence = pointer ? smoother.presence(clock) : 0;
+      const stageCanvas = onProduct ? document.querySelector('.hand-stage-canvas') : null;
+      const stage = stageCanvas ? stageProjection(stageCanvas.getBoundingClientRect()) : undefined;
+      const handVisible = live && (stage !== undefined || presence > 0);
+      const animating = live && !reducedMotion.matches && (
+        (onProduct && stage !== undefined && presence < 1) ||
+        (presence > 0 && presence < 1) ||
+        sparkAnimating
+      );
+      if (animating && now - lastRenderAt < ASCII_FRAME_INTERVAL_MS) {
+        wake();
+        return;
+      }
+
       const nextSettled = presence >= 0.98;
       if (settledRef.current !== nextSettled) {
         settledRef.current = nextSettled;
         setSettled(nextSettled);
       }
-      const raised = presence * presence * (3 - 2 * presence);
-      const stageCanvas = onProduct ? document.querySelector('.hand-stage-canvas') : null;
-      const stage = stageCanvas ? stageProjection(stageCanvas.getBoundingClientRect()) : undefined;
 
+      if (!handVisible) {
+        hand.group.visible = false;
+        spark.visible = false;
+        if (!blank) ascii.render(scene, view);
+        blank = true;
+        lastRenderAt = now;
+        if (animating) wake();
+        return;
+      }
+
+      const idle = sampleIdleHand(reducedMotion.matches ? 0 : now / 1000);
+      const pose = smoother.sample(clock, idle);
+      const raised = presence * presence * (3 - 2 * presence);
       const pointerScale = Math.max(45, Math.min(90, Math.min(width, height) * 0.1));
       const tip = pose.joints[8]!;
       // At rest the hand sits where Adam is in the fresco, or below the screen on other pages.
@@ -145,7 +181,7 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
       const world = screenToPlane(anchor, width, height, view.position.z);
       hand.update(pose);
       hand.group.position.set(world.x - tip.x, world.y - tip.y, -tip.z);
-      hand.group.visible = live && (stage !== undefined || presence > 0);
+      hand.group.visible = true;
 
       // The spark answers the user's own index nearing the Creator's, never the resting pose.
       spark.visible = false;
@@ -167,7 +203,11 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
       const empty = !hand.group.visible && !spark.visible;
       if (!(empty && blank)) ascii.render(scene, view);
       blank = empty;
-    };
+      lastRenderAt = now;
+      sparkAnimating = spark.visible && !reducedMotion.matches;
+      if (animating || sparkAnimating) wake();
+    }
+    wakeRef.current = wake;
 
     const resize = () => {
       width = host.clientWidth || window.innerWidth;
@@ -177,31 +217,53 @@ export default function SiteAsciiHand({ onProduct, onBack }: Props) {
       view.aspect = width / height;
       view.updateProjectionMatrix();
       blank = false;
+      wake();
     };
-    const applyTheme = () => ascii.setLight(paintHands(canvas, [hand], rim));
+    const applyTheme = () => {
+      ascii.setLight(paintHands(canvas, [hand], rim));
+      wake();
+    };
     // Preventing the default is what lets the browser hand the context back.
     const onContextLost = (event: Event) => {
       event.preventDefault();
       contextLost = true;
+      cancelAnimationFrame(frame);
+      frame = 0;
     };
     const onContextRestored = () => {
       contextLost = false;
       blank = false;
+      wake();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        blank = false;
+        wake();
+      }
     };
 
     canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.addEventListener('webglcontextrestored', onContextRestored);
     window.addEventListener('resize', resize);
+    window.addEventListener('scroll', wake, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    reducedMotion.addEventListener('change', wake);
     const themeObserver = new MutationObserver(applyTheme);
     themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     applyTheme();
     resize();
-    frame = requestAnimationFrame(render);
 
     return () => {
       cancelAnimationFrame(frame);
+      wakeRef.current = () => undefined;
       themeObserver.disconnect();
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', wake);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      reducedMotion.removeEventListener('change', wake);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       disposeObjectTree(scene);

@@ -246,7 +246,7 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
         <h1>{tr('Editor de Mii', 'Mii editor')}</h1>
         <button type="button" className="logo-btn" onClick={onClose} aria-label={tr('Voltar ao menu de jogos', 'Return to the game menu')}>
           <span className="logo">
-            <img className="brand-logo" src="/images/nevergear-logo.png" alt="Nevergear" width={1200} height={234} /> <i>Sports</i>
+            <img className="brand-logo" src="/images/nevergear-logo.webp" alt="Nevergear" width={1200} height={234} /> <i>Sports</i>
           </span>
         </button>
       </header>

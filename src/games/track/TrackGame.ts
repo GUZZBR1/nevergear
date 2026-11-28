@@ -10,7 +10,7 @@ import { addRoomEnvironment } from '../core/environment';
 import { GameLoop } from '../core/GameLoop';
 import { createSkyDome } from '../core/scenery';
 import { type BiomeSpec, biomeAt } from './biomes';
-import type { HudFeedback } from '../core/hud';
+import { createHudPublisher, type HudFeedback } from '../core/hud';
 import { awardText, SHAKE_DURATION_S, shakeOffset } from './feedback';
 import { applySprint, applyStep, easeSpeed, type Gait, gaitFor, inputFreshness, nextPace, type Pace, stumble } from './gait';
 import { HurdleFlow, type ItemKind, RUNNER_Z } from './hurdleFlow';
@@ -101,7 +101,7 @@ export class TrackGame {
   private movingTime = 0;
   private lastSprintInputAtMs?: number;
   private readonly laneHistory: Lane[] = [];
-  private lastHud = '';
+  private readonly hudPublisher = createHudPublisher<GameHudState>((state) => this.onHud(state));
   private feedback?: HudFeedback;
   private shakeTime = 0;
   private readonly gate = new RunGate();
@@ -390,10 +390,7 @@ export class TrackGame {
         ? { title: gameText(this.language, 'PAUSADO', 'PAUSED'), detail: gameText(this.language, 'Tracking perdido · volte ao quadro ou aperte uma tecla para seguir no teclado', 'Tracking lost · step back into frame or press a key to continue with the keyboard') }
         : undefined;
     const label = String(score).padStart(5, '0');
-    const key = `${label}-${speed}-${this.status}-${this.feedback?.id}-${combo}-${banner?.title}-${this.result?.points}`;
-    if (key === this.lastHud) return;
-    this.lastHud = key;
-    this.onHud({ score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result });
+    this.hudPublisher.publish({ score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result });
   }
 
   dispose(): void {

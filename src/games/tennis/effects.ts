@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { QualityTier } from '../core/qualityGovernor';
 
 const SHAKE_S = 0.18;
 const FLASH_S = 0.22;
@@ -30,6 +31,7 @@ export function createTennisEffects(
   scene.add(ring, target, flash);
 
   const history: THREE.Vector3[] = [];
+  let trailCount = TRAIL;
   let flashAge = FLASH_S;
   let shake = 0;
   let strength = 0;
@@ -42,6 +44,11 @@ export function createTennisEffects(
     get hitstopS(): number { return hitstopS; },
     /** Field of view to take away from the camera right now. */
     get zoomDeg(): number { return reducedMotion ? 0 : ZOOM_DEG * Math.max(0, 1 - zoomAge / ZOOM_S); },
+    setQuality(tier: QualityTier): void {
+      trailCount = tier === 0 ? TRAIL : tier === 1 ? Math.ceil(TRAIL / 2) : 0;
+      history.length = Math.min(history.length, trailCount * 2);
+      for (let i = trailCount; i < trail.length; i += 1) trail[i]!.visible = false;
+    },
     impact(position: { x: number; y: number; z: number }, power01: number): void {
       flash.position.set(position.x, Math.max(0.3, position.y), position.z);
       flashAge = 0;
@@ -64,14 +71,15 @@ export function createTennisEffects(
     },
     /** Call once per rendered frame, after the camera is placed. */
     step(dt: number, ball: THREE.Vector3 | undefined, camera: THREE.Camera): void {
-      if (ball) history.unshift(ball.clone());
+      if (ball && trailCount > 0) history.unshift(ball.clone());
       else history.length = 0;
-      history.length = Math.min(history.length, TRAIL * 2);
-      trail.forEach((dot, i) => {
+      history.length = Math.min(history.length, trailCount * 2);
+      for (let i = 0; i < trailCount; i += 1) {
+        const dot = trail[i]!;
         const point = history[(i + 1) * 2 - 1];
         dot.visible = point !== undefined;
         if (point) dot.position.copy(point);
-      });
+      }
       flashAge += dt;
       flash.visible = flashAge < FLASH_S;
       flash.scale.setScalar(1 + flashAge * 9);

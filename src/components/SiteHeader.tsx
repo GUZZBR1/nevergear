@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   animate,
-  motion,
+  m,
   useMotionTemplate,
   useMotionValue,
   useMotionValueEvent,
@@ -263,7 +263,7 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
 
   return (
     <>
-      <motion.header
+      <m.header
         className={`site-header fixed left-1/2 top-2 z-50 ${!isHome || isScrolled ? 'is-scrolled' : ''}`}
         onFocusCapture={() => {
           if (!isHome || headerPeek.get() >= 1) return;
@@ -278,7 +278,7 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
         }}
         style={{ width: headerWidth, maxWidth: headerMaxWidth, x: '-50%', y: headerY, opacity: headerOpacity, pointerEvents: headerPointer }}
       >
-        <motion.nav
+        <m.nav
           className="nav-shell flex w-full items-center justify-between gap-4 border text-ink shadow-[0_7px_25px_rgba(26,110,168,0.04)]"
           style={{
             height: navHeight,
@@ -321,14 +321,14 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
               <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>EN</button>
             </span>
           </div>
-        </motion.nav>
-      </motion.header>
+        </m.nav>
+      </m.header>
 
-      <motion.div
+      <m.div
         className={`brand-lockup${!isHome || isScrolled ? ' is-scrolled' : ''}`}
         style={{ top: '50%', y: brandY, x: '-50%', scale: brandScale }}
       >
-        <motion.div
+        <m.div
           className="wordmark-trigger"
           onHoverStart={() => {
             cancelHoverClose();
@@ -350,11 +350,11 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
             to="/"
             aria-label={tr('Nevergear, início', 'Nevergear, home')}
           >
-            <span className="wordmark-letter" aria-hidden="true"><img className="brand-logo" src="/images/nevergear-logo.png" alt="" width={1200} height={234} /></span>
+            <span className="wordmark-letter" aria-hidden="true"><img className="brand-logo" src="/images/nevergear-logo.webp" alt="" width={1200} height={234} /></span>
           </Link>
           {isHome && (
             <div className="webcam-interaction" ref={webcamAnchorRef}>
-              <motion.div
+              <m.div
                 className="webcam-anchor"
                 aria-hidden={isScrolled}
                 style={{
@@ -370,7 +370,7 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
                 }}
                 onHoverEnd={scheduleHoverClose}
               >
-                <motion.button
+                <m.button
                   className="webcam-trigger"
                   type="button"
                   aria-label={tr('Sobre a webcam do Nevergear', 'About the Nevergear webcam')}
@@ -402,9 +402,9 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
                     <circle className="webcam-rec" cx="51" cy="12" r="1.1" />
                     <path d="M27 30v3c0 1.8 1.4 3 3 3h4c1.7 0 3-1.3 3-3v-3" />
                   </svg>
-                </motion.button>
-              </motion.div>
-              <motion.aside
+                </m.button>
+              </m.div>
+              <m.aside
                 id="webcam-info-card"
                 className="webcam-card-anchor definition-card"
                 aria-label={tr('Sobre a webcam do Nevergear', 'About the Nevergear webcam')}
@@ -432,11 +432,11 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
                   {tr('Acompanha o seu corpo e transforma cada movimento em comando, em tempo real. O vídeo é processado no seu dispositivo.', 'Follows your body and turns every movement into a command, in real time. Video is processed on your device.')}
                 </p>
                 <p className="definition-note">{tr('O controle do Nevergear.', 'The Nevergear controller.')}</p>
-              </motion.aside>
+              </m.aside>
             </div>
           )}
-        </motion.div>
-        <motion.div
+        </m.div>
+        <m.div
           className={`product-label font-mono text-muted${isProduct ? ' is-active' : ''}`}
           style={{
             opacity: productOpacity,
@@ -465,9 +465,9 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
           >
             <span aria-hidden="true">·</span> <span className="product-word">product</span>
           </Link>
-        </motion.div>
-        <motion.div className="definition-card-anchor" style={{ x: '-50%', scale: inverseBrandScale }}>
-          <motion.aside
+        </m.div>
+        <m.div className="definition-card-anchor" style={{ x: '-50%', scale: inverseBrandScale }}>
+          <m.aside
             className="definition-card border border-white/70 bg-paper/65 p-5 text-ink shadow-[0_18px_54px_rgba(36,37,32,.1)] backdrop-blur-2xl"
             aria-label={tr('Definição de Nevergear', 'Definition of Nevergear')}
             aria-hidden={!showDefinition}
@@ -484,15 +484,15 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
             }}
             transition={{ type: 'spring', stiffness: 320, damping: 28 }}
           >
-            <h1><img className="brand-logo" src="/images/nevergear-logo.png" alt="Nevergear" width={1200} height={234} /></h1>
+            <h1><img className="brand-logo" src="/images/nevergear-logo.webp" alt="Nevergear" width={1200} height={234} /></h1>
             <p className="definition-kind"><em>{tr('arcade', 'arcade')}</em> · {tr('jogo no navegador', 'browser game')}</p>
             <p className="definition-phrase">
               {tr('Uma arena no navegador em que o corpo é o controle: atletismo, boxe e tênis jogados por pose, só com a webcam.', 'A browser arena where the body is the controller: athletics, boxing and tennis played by pose, with just a webcam.')}
             </p>
             <p className="definition-note">{tr('Seu corpo é o controle.', 'Your body is the controller.')}</p>
-          </motion.aside>
-        </motion.div>
-      </motion.div>
+          </m.aside>
+        </m.div>
+      </m.div>
     </>
   );
 }

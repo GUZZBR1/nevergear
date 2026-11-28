@@ -6,7 +6,7 @@ This file is the visual source of truth for the Nevergear website. Keep new page
 
 Nevergear, formerly called Wii, is a browser arcade arena where the body is the controller. The site should feel thoughtful, precise, calm, and ambitious: editorial typography over a light interface that borrows Nevergear Sports' white and blue (Frutiger Aero: clean, light, and tactile, on the site and in the arena alike).
 
-The wordmark is the Nevergear sticker logo (`public/images/nevergear-logo.png`): rounded grey “Never”, italic blue “Gear”, white outline. Use the image; do not retype the name in a font as a mark.
+The wordmark is the lossless WebP Nevergear sticker logo (`public/images/nevergear-logo.webp`): rounded grey “Never”, italic blue “Gear”, white outline. Use the image; do not retype the name in a font as a mark.
 
 ## Color and surfaces
 

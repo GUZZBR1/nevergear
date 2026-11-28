@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { motion, useMotionValueEvent, useScroll, useTransform } from 'motion/react';
+import { m, useMotionValueEvent, useScroll, useTransform } from 'motion/react';
 import { useLang } from '../i18n';
 
 export default function ScrollbarControl() {
@@ -64,7 +64,7 @@ export default function ScrollbarControl() {
       }}
     >
       <span className="scrollbar-track absolute inset-y-4 left-1/2 w-[2px] -translate-x-1/2 rounded-full bg-ink/10" />
-      <motion.span
+      <m.span
         className="scrollbar-thumb absolute left-1/2 top-4 h-12 w-[6px] -translate-x-1/2 rounded-full bg-ink/45 transition-[background-color,width] duration-200 hover:bg-accent focus:bg-accent"
         style={{ y: thumbPosition, x: '-50%' }}
       />

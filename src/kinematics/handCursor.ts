@@ -163,12 +163,21 @@ function imageDistance(a: Point3, b: Point3, aspectY: number): number {
 
 function usableHand(points: readonly Point3[], aspectY: number): boolean {
   if (points.length < 21) return false;
-  for (let index = 0; index < 21; index++) if (!finite(points[index])) return false;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < 21; index += 1) {
+    const point = points[index];
+    if (!finite(point)) return false;
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
   if (imageDistance(points[WRIST]!, points[MIDDLE_MCP]!, aspectY) < 0.03) return false;
-  const xs = points.slice(0, 21).map((point) => point.x);
-  const ys = points.slice(0, 21).map((point) => point.y);
-  const width = Math.max(...xs) - Math.min(...xs);
-  const height = (Math.max(...ys) - Math.min(...ys)) * aspectY;
+  const width = maxX - minX;
+  const height = (maxY - minY) * aspectY;
   const boxRatio = width / Math.max(height, 1e-6);
   return boxRatio >= 0.25 && boxRatio <= 3.5;
 }
@@ -211,15 +220,21 @@ function imageShape(points: readonly Point3[], aspectY: number): FingerShape {
 
 function bestShape(snapshot: MenuHandSnapshot, aspectY: number): FingerShape {
   const world = snapshot.worldLandmarks;
-  if (world?.length !== 21 || !world.every((point) => finite(point) && Number.isFinite(point.z)))
-    return imageShape(snapshot.landmarks, aspectY);
+  if (world?.length !== 21) return imageShape(snapshot.landmarks, aspectY);
+  for (const point of world) {
+    if (!finite(point) || !Number.isFinite(point.z)) return imageShape(snapshot.landmarks, aspectY);
+  }
   return { points: world, aspectY: 1, distance: worldDistance };
 }
 
 function maxFingerStraightness({ points, aspectY, distance }: FingerShape): number | undefined {
-  const values = FINGERS.map((chain) => fingerStraightness(points, chain, aspectY, distance));
-  if (values.some((value) => value === undefined)) return undefined;
-  return Math.max(...(values as number[]));
+  let maximum = Number.NEGATIVE_INFINITY;
+  for (const chain of FINGERS) {
+    const value = fingerStraightness(points, chain, aspectY, distance);
+    if (value === undefined) return undefined;
+    maximum = Math.max(maximum, value);
+  }
+  return maximum;
 }
 
 function closedFist(
@@ -239,21 +254,26 @@ function closedFist(
  * (cosine between MCP-to-tip and wrist-to-middle-MCP): lowering a straight finger at its base changes only the latter.
  */
 function tapFingers({ points, aspectY, distance }: FingerShape) {
-  const [index, middle, ring] = FINGERS.slice(0, 3).map((chain) => fingerStraightness(points, chain, aspectY, distance));
+  const index = fingerStraightness(points, FINGERS[0], aspectY, distance);
+  const middle = fingerStraightness(points, FINGERS[1], aspectY, distance);
+  const ring = fingerStraightness(points, FINGERS[2], aspectY, distance);
   // Only world landmarks have comparable depth; ignore image-space z.
   const depth = distance === worldDistance ? 1 : 0;
-  const direction = (from: number, to: number) => {
-    const a = points[from]!;
-    const b = points[to]!;
-    const x = b.x - a.x;
-    const y = (b.y - a.y) * aspectY;
-    const z = (b.z - a.z) * depth;
-    const length = Math.hypot(x, y, z) || 1;
-    return { x: x / length, y: y / length, z: z / length };
-  };
-  const finger = direction(INDEX_MCP, INDEX_TIP);
-  const palm = direction(WRIST, MIDDLE_MCP);
-  const dot = finger.x * palm.x + finger.y * palm.y + finger.z * palm.z;
+  const fingerStart = points[INDEX_MCP]!;
+  const fingerEnd = points[INDEX_TIP]!;
+  const palmStart = points[WRIST]!;
+  const palmEnd = points[MIDDLE_MCP]!;
+  const fingerX = fingerEnd.x - fingerStart.x;
+  const fingerY = (fingerEnd.y - fingerStart.y) * aspectY;
+  const fingerZ = (fingerEnd.z - fingerStart.z) * depth;
+  const palmX = palmEnd.x - palmStart.x;
+  const palmY = (palmEnd.y - palmStart.y) * aspectY;
+  const palmZ = (palmEnd.z - palmStart.z) * depth;
+  const fingerLength = Math.hypot(fingerX, fingerY, fingerZ) || 1;
+  const palmLength = Math.hypot(palmX, palmY, palmZ) || 1;
+  const dot = (fingerX / fingerLength) * (palmX / palmLength)
+    + (fingerY / fingerLength) * (palmY / palmLength)
+    + (fingerZ / fingerLength) * (palmZ / palmLength);
   return { index, others: Math.max(middle ?? 0, ring ?? 0), dot };
 }
 
@@ -417,10 +437,7 @@ export class HandCursorDetector {
     // Only a gesture that already owns the hand disables rotation. A pinch candidate is just
     // finger proximity noise until the press timer confirms it.
     const gestureEngaged = this.pinchActive || this.fistActive;
-    const rotation = this.updateRotation(
-      gestureEngaged ? { ...snapshot, rotationEnabled: false } : snapshot,
-      true,
-    );
+    const rotation = this.updateRotation(snapshot, true, !gestureEngaged && snapshot.rotationEnabled === true);
     const rotationBlocking = rotationBlocksHandInput(rotation.phase);
 
     // The arena follows the image; with tap enabled, measure the wrist in 3D.
@@ -744,8 +761,12 @@ export class HandCursorDetector {
     };
   }
 
-  private updateRotation(snapshot: MenuHandSnapshot, useWorldLandmarks: boolean): RotationalFlickState {
-    if (snapshot.rotationEnabled !== true) {
+  private updateRotation(
+    snapshot: MenuHandSnapshot,
+    useWorldLandmarks: boolean,
+    enabled: boolean | undefined = snapshot.rotationEnabled,
+  ): RotationalFlickState {
+    if (enabled !== true) {
       return this.rotationDetector.update({ timestampMs: snapshot.timestampMs, enabled: false });
     }
     return this.rotationDetector.update({

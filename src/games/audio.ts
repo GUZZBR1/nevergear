@@ -61,7 +61,7 @@ export class ProceduralAudio {
     if (!this.context || this.muted) return;
     const output = this.sfxOutput(this.context, pan);
     this.hit(power, output);
-    this.noise(0.05, 0.25 + 0.2 * power, 2600, 0, output);
+    this.noiseBurst({ frequency: 2600, peak: 0.25 + 0.2 * power, attack: 0.002, duration: 0.05, output });
   }
 
   /** The ball into the net: a muffled slap of cord over a short low pulse. */
@@ -74,7 +74,15 @@ export class ProceduralAudio {
 
   /** A short burst of applause. */
   cheer(intensity = 1): void {
-    for (let clap = 0; clap < 40 * intensity; clap += 1) this.noise(0.04, 0.03 + Math.random() * 0.05, 1500 + Math.random() * 1500, Math.random() * 1.4);
+    for (let clap = 0; clap < 40 * intensity; clap += 1) {
+      this.noiseBurst({
+        frequency: 1500 + Math.random() * 1500,
+        peak: 0.03 + Math.random() * 0.05,
+        attack: 0.002,
+        duration: 0.04,
+        delay: Math.random() * 1.4,
+      });
+    }
   }
 
   /** The umpire's call, in the browser's own voice; silent where there is none. */
@@ -85,23 +93,6 @@ export class ProceduralAudio {
     call.lang = this.language === 'pt' ? 'pt-BR' : 'en-US';
     call.rate = 1.1;
     speechSynthesis.speak(call);
-  }
-
-  private noise(duration: number, volume: number, frequency: number, delay = 0, output?: AudioNode): void {
-    if (!this.context || this.muted) return;
-    const startAt = this.context.currentTime + delay;
-    const buffer = this.context.createBuffer(1, Math.ceil(this.context.sampleRate * duration), this.context.sampleRate);
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i += 1) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
-    const source = this.context.createBufferSource();
-    source.buffer = buffer;
-    const filter = this.context.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = frequency;
-    const gain = this.context.createGain();
-    gain.gain.value = volume;
-    source.connect(filter).connect(gain).connect(output ?? this.context.destination);
-    source.start(startAt);
   }
 
   jump(): void { this.hit(0.25); }
@@ -163,8 +154,9 @@ export class ProceduralAudio {
     });
   }
 
-  punchImpact(power = 0.5, blocked = false): void {
+  punchImpact(power = 0.5, blocked = false, pan = 0): void {
     if (!this.context || this.muted) return;
+    const output = this.sfxOutput(this.context, pan);
     const amount = clamp01(power);
     const now = this.context.currentTime;
     const bodyDuration = blocked ? 0.09 : 0.18;
@@ -176,22 +168,67 @@ export class ProceduralAudio {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime((blocked ? 0.14 : 0.28) + amount * 0.15, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + bodyDuration);
-    osc.connect(gain).connect(this.context.destination);
+    osc.connect(gain).connect(output);
     osc.start(now);
     osc.stop(now + bodyDuration + 0.01);
     // transient: a bright snap when the punch lands, a muffled short slap when blocked
     this.noiseBurst({
       type: 'lowpass',
-      frequency: blocked ? 700 : 2600 + amount * 800,
-      peak: blocked ? 0.1 + amount * 0.08 : 0.16 + amount * 0.14,
+      frequency: blocked ? 700 : 2800 + amount * 900,
+      peak: blocked ? 0.1 + amount * 0.08 : 0.18 + amount * 0.16,
+      attack: 0.002,
+      duration: blocked ? 0.05 : 0.095 + amount * 0.04,
+      output,
+    });
+  }
+
+  /** Crisp mid-high leather/bone crack layered over clean boxing hits. */
+  punchCrack(power = 0.5, pan = 0): void {
+    if (!this.context || this.muted) return;
+    const amount = clamp01(power);
+    this.noiseBurst({
+      type: 'bandpass',
+      frequency: 1600 + amount * 900,
+      q: 1.8,
+      peak: 0.12 + amount * 0.16,
+      attack: 0.001,
+      duration: 0.032 + amount * 0.02,
+      output: this.sfxOutput(this.context, pan),
+    });
+  }
+
+  /** Heavy, chest-rattling thump + muffled crunch when the player takes a clean punch. */
+  takenImpact(power = 0.7, pan = 0): void {
+    if (!this.context || this.muted) return;
+    const output = this.sfxOutput(this.context, pan);
+    const amount = clamp01(power);
+    const now = this.context.currentTime;
+    const bodyDuration = 0.24;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(108 + amount * 30, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + bodyDuration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.32 + amount * 0.14, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + bodyDuration);
+    osc.connect(gain).connect(output);
+    osc.start(now);
+    osc.stop(now + bodyDuration + 0.01);
+    this.noiseBurst({
+      type: 'lowpass',
+      frequency: 1100 + amount * 500,
+      peak: 0.22 + amount * 0.14,
       attack: 0.003,
-      duration: blocked ? 0.05 : 0.09 + amount * 0.04,
+      duration: 0.12,
+      output,
     });
   }
 
   /** The low weight under a heavy punch. */
-  thud(): void {
-    this.tone(52, 0.24, 0.32, 'sine');
+  thud(pan = 0): void {
+    if (!this.context || this.muted) return;
+    this.tone(52, 0.24, 0.32, 'sine', 0, this.sfxOutput(this.context, pan));
   }
 
   /** Where an impact sound goes: the shared arcade bus, panned when the browser can. */
@@ -316,7 +353,8 @@ export class ProceduralAudio {
     source.connect(filter);
     filter.connect(gain);
     gain.connect(output ?? this.context.destination);
-    source.start(startAt);
+    // Starting at a fresh offset keeps overlapping cheers from replaying the same noise sample.
+    source.start(startAt, Math.random());
     source.stop(startAt + duration + 0.01);
   }
 

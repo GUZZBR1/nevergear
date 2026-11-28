@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { papers } from '../src/data/papers';
 import { LangProvider } from '../src/i18n';
 import ArticlePage from '../src/pages/ArticlePage';
@@ -18,6 +18,19 @@ it("labels our drafts with their own names, never with another author's work", (
   const nav = container.querySelector('.article-nav')!.textContent;
   expect(nav).toContain('02 tempo de resposta');
   expect(nav).not.toContain(papers[1]!.short);
+  act(() => root.unmount());
+});
+
+it('loads and renders the selected article module asynchronously', async () => {
+  localStorage.setItem('nevergear-lang', 'pt');
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  const page = createElement(Routes, null, createElement(Route, { path: '/papers/:n', element: createElement(ArticlePage) }));
+  act(() => root.render(createElement(LangProvider, null, createElement(MemoryRouter, { initialEntries: ['/papers/01'] }, page))));
+
+  expect(container.querySelector('[role="status"]')?.textContent).toContain('Carregando artigo');
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(container.querySelector('article')?.textContent).toContain('Simulação como complemento');
   act(() => root.unmount());
 });
 
