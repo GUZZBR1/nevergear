@@ -387,7 +387,8 @@ export function buildBoxingRing(
   root.add(floor, architecture, lenses, beams, crowd, target, hemisphere, ...spotlights);
   scene.add(root);
 
-  const keyLights = [spotlights[0]!, spotlights[1]!];
+  // One shadow only: every casting light redraws the ring and both fighters in a pass of its own.
+  const keyLight = spotlights[0]!;
   let disposed = false;
 
   function applyQuality(tier: QualityTier): void {
@@ -398,20 +399,17 @@ export function buildBoxingRing(
     beamMaterial.opacity = tier === 0 ? 0.025 : 0.018;
     lensMaterial.emissiveIntensity = tier === 2 ? 0.7 : 1.35;
 
-    for (const [index, light] of keyLights.entries()) {
-      const enabled = tier === 0 || (tier === 1 && index === 0);
-      light.castShadow = enabled;
-      if (enabled) {
-        const size = SHADOW_MAP_SIZE[tier];
-        if (light.shadow.mapSize.x !== size) {
-          releaseShadowMap(light);
-          light.shadow.mapSize.set(size, size);
-        }
-        light.shadow.needsUpdate = true;
-      } else {
-        releaseShadowMap(light);
-      }
+    keyLight.castShadow = tier !== 2;
+    if (!keyLight.castShadow) {
+      releaseShadowMap(keyLight);
+      return;
     }
+    const size = SHADOW_MAP_SIZE[tier];
+    if (keyLight.shadow.mapSize.x !== size) {
+      releaseShadowMap(keyLight);
+      keyLight.shadow.mapSize.set(size, size);
+    }
+    keyLight.shadow.needsUpdate = true;
   }
 
   applyQuality(0);
