@@ -796,7 +796,7 @@ export class BoxingGame {
     }
     const decided = this.match.winner;
     const counter = this.counter !== undefined && atMs >= this.counter.fromMs && atMs <= this.counter.untilMs;
-    const result = apply(this.match, power01, openingAt(this.ai, atMs), counter, kind, target);
+    const result = apply(this.match, power01, openingAt(this.ai, atMs), counter);
     this.match = result.state;
     const blocked = result.damage === 0;
     const contact = playerHitKind(result.damage, power01, counter, result.ko);
