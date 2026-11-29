@@ -229,7 +229,7 @@ describe('BoxingGame', () => {
     it('warns to dodge throughout the preparation', () => {
       const { run, read } = start();
       run(1);
-      expect(read().banner).toMatchObject({ title: 'ESQUIVE!' });
+      expect(read().banner).toMatchObject({ title: 'SAIA DE LADO!' });
     });
 
     it('saves the player when the bell precedes the impact', () => {
@@ -476,16 +476,16 @@ describe('BoxingGame body controls and animation', () => {
     const { game, run } = start(); // rng 0 picks the left hand
     const setState = vi.spyOn(internals(game).opponentBoxer, 'setState');
     run(1);
-    expect(setState).toHaveBeenLastCalledWith('windup', 'left');
+    expect(setState).toHaveBeenLastCalledWith('windup', 'left', 'straight');
     run(0.4);
-    expect(setState).toHaveBeenLastCalledWith('punch', 'left');
+    expect(setState).toHaveBeenLastCalledWith('punch', 'left', 'straight');
   });
 
   it('shows the recover pose while the AI recovers', () => {
     const { game, run } = start();
     const setState = vi.spyOn(internals(game).opponentBoxer, 'setState');
     run(1.8);
-    expect(setState).toHaveBeenLastCalledWith('recover', undefined);
+    expect(setState).toHaveBeenLastCalledWith('recover', undefined, undefined);
   });
 
   it('starts the next round with a fresh opponent motion', () => {
@@ -982,6 +982,29 @@ describe('BoxingGame two-phase punch', () => {
     run(1);
     expect(whoosh.mock.calls.filter(([power]) => power === 0.2)).toHaveLength(1);
     expect(glove(game).age('right')).toBeCloseTo(0.26);
+    game.dispose();
+  });
+});
+
+describe('BoxingGame defense by attack', () => {
+  // With rng 0 the default opponent throws a straight.
+  it('names the dodge the punch asks for and rejects the other', () => {
+    const { game, run, read } = start();
+    run(1);
+    expect(read().banner?.title).toBe('SAIA DE LADO!');
+    game.setDuck(true);
+    run(0.95);
+    expect(read().feedback?.text).toBe('ERA PARA O LADO');
+    expect(read().label).toBe('90 × 100');
+    game.dispose();
+  });
+
+  it('accepts any dodge from the rookie', () => {
+    const { game, run, read } = start({ opponent: 'rookie' });
+    run(1.2);
+    game.setDuck(true);
+    run(1.2);
+    expect(read().label).toBe('100 × 100');
     game.dispose();
   });
 });

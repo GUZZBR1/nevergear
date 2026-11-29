@@ -85,7 +85,7 @@ export class BoxingTutorial {
     const step = STEPS[this.index];
     if (!step) return this.language === 'en'
       ? { title: 'Ready!', detail: 'Now the real fight begins' }
-      : { title: 'Pronto!', detail: 'Agora é pra valer' };
+      : { title: 'Pronto!', detail: 'Gancho: abaixe. Direto e uppercut: saia de lado' };
     const title = step.title[this.language];
     const hint = step.hint[this.language];
     let detail = this.language === 'en' ? 'Raise both hands to skip' : 'Levante as duas mãos para pular';

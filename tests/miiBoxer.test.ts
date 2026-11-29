@@ -634,3 +634,21 @@ describe('Mii boxer impact reactions', () => {
     expect(elbow(false)).toBeGreaterThan(elbow(true) + 0.1);
   });
 });
+
+describe('Mii boxer telegraphs', () => {
+  const glove = (state: 'windup' | 'punch', shape: 'straight' | 'hook' | 'uppercut') => {
+    const boxer = createMiiBoxer();
+    boxer.setState(state, 'right', shape);
+    for (let i = 1; i <= (state === 'punch' ? 10 : 60); i += 1) boxer.animate(i / 60);
+    boxer.root.updateMatrixWorld(true);
+    return boxer.root.getObjectByName('mii-boxer-right-elbow')!.localToWorld(new THREE.Vector3(0, -0.34, 0));
+  };
+
+  it('loads each punch with its own silhouette', () => {
+    const straight = glove('windup', 'straight');
+    const hook = glove('windup', 'hook');
+    const uppercut = glove('windup', 'uppercut');
+    expect(hook.x).toBeGreaterThan(straight.x + 0.15);
+    expect(hook.y).toBeGreaterThan(uppercut.y + 0.2);
+  });
+});

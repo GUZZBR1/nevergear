@@ -19,7 +19,9 @@ import { HEAVY_POWER01, HIT_FEEL, HitImpulse, type HitKind, type ImpactFlashTone
 import { createImpactRing, createImpactSparkPool, createPunchTrail, type ImpactEffectKind, type ImpactSparkPool, type PunchTrailTone } from './impactEffects';
 import { createMiiBoxer, type MiiBoxer, type MiiBoxerFootwork, type MiiBoxerState } from './miiBoxer';
 import {
+  avoids,
   createOpponentAi,
+  defenseFor,
   IMPACT_GRACE_MS,
   MAX_PUNCH_LOOKBACK_MS,
   type OpponentAiState,
@@ -180,6 +182,10 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   'Volte para a câmera ou aperte W A S D': 'Return to the camera or press W A S D',
   Intervalo: 'Break',
   'ESQUIVE!': 'DODGE!',
+  'ABAIXE!': 'DUCK!',
+  'SAIA DE LADO!': 'SLIP ASIDE!',
+  'ERA PARA ABAIXAR': 'SHOULD HAVE DUCKED',
+  'ERA PARA O LADO': 'SHOULD HAVE SLIPPED',
   'Afaste-se um pouco': 'Move a little farther away',
   'Mostre os quadris para esquivar de lado': 'Show your hips to dodge sideways',
 };
@@ -1258,9 +1264,19 @@ export class BoxingGame {
     return 0;
   }
 
+  /** The rookie accepts either dodge, as does a view without hips, where no lean can be read. */
+  private anyDodgeCounts(): boolean {
+    return this.profile.id === 'rookie' || this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS;
+  }
+
+  private dodgeCall(attackKind: OpponentAttack['attackKind']): string {
+    if (this.anyDodgeCounts()) return 'ESQUIVE!';
+    return defenseFor(attackKind) === 'duck' ? 'ABAIXE!' : 'SAIA DE LADO!';
+  }
+
   private resolveAttack(attack: OpponentAttack): void {
     // One pass over the history, through the same pure rule the tests cover.
-    const { dodged, slipped, ducked, guarded, inRange, hasSamples, allDefensesKnown } = readDefense(
+    const { dodged: moved, slipped, ducked, guarded, inRange, hasSamples, allDefensesKnown } = readDefense(
       this.zoneHistory,
       attack.impactAtMs,
       IMPACT_GRACE_MS,
@@ -1277,6 +1293,7 @@ export class BoxingGame {
       this.defenseHistory.push({ slipped, ducked });
       if (this.defenseHistory.length > 8) this.defenseHistory.shift();
     }
+    const dodged = avoids(attack.attackKind, { slipped, ducked }, this.anyDodgeCounts());
     // Same grace as the dodge: fists that come up within the pose-latency window count.
     const result = applyOpponentPunch(this.match, { dodged, guarded });
     this.match = result.state;
@@ -1298,7 +1315,9 @@ export class BoxingGame {
       this.hitShakeS = 0.3;
       this.streak = 0;
       this.feelImpact(result.ko ? 'ko' : 'taken', 'player', undefined, hitDir);
-      this.setFeedback(result.ko ? 'NOCAUTE…' : 'LEVOU UM SOCO', 'bad');
+      // A dodge that was the wrong one says so, instead of reading as not seen.
+      const wrongDodge = moved ? (defenseFor(attack.attackKind) === 'duck' ? 'ERA PARA ABAIXAR' : 'ERA PARA O LADO') : 'LEVOU UM SOCO';
+      this.setFeedback(result.ko ? 'NOCAUTE…' : wrongDodge, 'bad');
       this.audio?.takenImpact(result.ko ? 1 : 0.8, hitDir * PAN);
     }
     if (result.ko) this.endMatch();
@@ -1564,7 +1583,11 @@ export class BoxingGame {
       const state = this.opponentAnimationState();
       const { phase } = this.ai;
       const attacking = (state === 'windup' || state === 'punch') && phase.kind === 'windup';
-      this.opponentBoxer.setState(state, state === 'hit' || state === 'bodyHit' ? this.opponentHitHand : attacking ? phase.hand : undefined);
+      this.opponentBoxer.setState(
+        state,
+        state === 'hit' || state === 'bodyHit' ? this.opponentHitHand : attacking ? phase.hand : undefined,
+        attacking && phase.kind === 'windup' ? phase.attackKind : undefined,
+      );
       for (const hand of HANDS) {
         const glow = this.gloveGlows[hand];
         if (!glow) continue;
@@ -1663,7 +1686,7 @@ export class BoxingGame {
         ? { title: display('Afaste-se um pouco'), detail: display('Mostre os quadris para esquivar de lado') }
       : this.mode === 'fight' && this.breakMsLeft > 0 ? { title: `ROUND ${this.match.round}`, detail: display('Intervalo') }
       : this.mode === 'fight' && !this.pendingBell && this.ai.phase.kind === 'windup'
-        ? { title: display('ESQUIVE!') }
+        ? { title: display(this.dodgeCall(this.ai.phase.attackKind)) }
         : undefined;
     const selectionOpen = this.gate.phase === 'countdown' || finished;
     this.hudPublisher.publish({

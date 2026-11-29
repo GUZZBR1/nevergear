@@ -156,9 +156,18 @@ export function isDodged(targetZone: Zone, zonesDuringImpact: readonly Zone[]): 
   return zonesDuringImpact.some((zone) => zone !== targetZone);
 }
 
+/** The dodge that answers each attack: a hook sweeps the sides, the others come up the middle. */
+export const defenseFor = (attackKind: OpponentAttack['attackKind']): 'duck' | 'slip' => (attackKind === 'hook' ? 'duck' : 'slip');
+
+/** Whether the defense seen avoids this attack. `lenient` accepts either dodge for any of them. */
+export function avoids(attackKind: OpponentAttack['attackKind'], read: Pick<DefenseRead, 'slipped' | 'ducked'>, lenient: boolean): boolean {
+  if (lenient) return read.slipped || read.ducked;
+  return defenseFor(attackKind) === 'duck' ? read.ducked : read.slipped;
+}
+
 /** What the defense during one punch's impact window looked like, folded in a single pass. */
 export interface DefenseRead {
-  /** Leaning out of the target lane or ducking; any dodge beats any punch. */
+  /** Leaning out of the target lane or ducking, whatever the punch. */
   readonly dodged: boolean;
   readonly slipped: boolean;
   readonly ducked: boolean;
