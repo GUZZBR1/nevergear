@@ -82,6 +82,8 @@ export class ActionPipeline {
   private sprinting = false;
   /** Last moving sprint measurement and when it was taken — the input coasting decays from. */
   private coast?: { speed01: number; cadenceSpm: number; measuredAt: number };
+  /** True once torsoGate has confirmed tracking, until tracking is lost or reset. */
+  private torsoConfirmed = false;
   /** A confident landmark can still yield an unusable shoulder geometry. */
   private torsoSampleMissingSince?: number;
 
@@ -114,6 +116,8 @@ export class ActionPipeline {
 
     let rawEffort: number;
     const torsoTracking = this.torsoGate.evaluate(snapshot);
+    if (torsoTracking.state === 'tracked') this.torsoConfirmed = true;
+    else if (torsoTracking.state === 'lost') this.torsoConfirmed = false;
     controls = { ...controls, trackingState: torsoTracking.state };
     const shouldersConfident = Boolean(
       snapshot.landmarks[11]
@@ -129,7 +133,13 @@ export class ActionPipeline {
       && Math.max(snapshot.landmarks[23]!.visibility ?? 0, snapshot.landmarks[24]!.visibility ?? 0) >= 0.5
       && Math.min(snapshot.landmarks[23]!.visibility ?? 0, snapshot.landmarks[24]!.visibility ?? 0) < 0.5,
     );
-    const torsoEligible = torsoTracking.state === 'tracked' || (shouldersConfident && oneHipVisible);
+    // Once tracking has been confirmed, resume feeding the torso channel on the very first clean
+    // frame after a brief blur dip instead of throwing away two recovery frames while torsoGate
+    // counts back to 'tracked'. Cold start still waits for three consecutive good frames unless
+    // both shoulders are already high-confidence with one hip cropped.
+    const torsoEligible = torsoTracking.state === 'tracked'
+      || (shouldersConfident && oneHipVisible)
+      || (this.torsoConfirmed && torsoTracking.state === 'degraded' && torsoTracking.confidence >= 0.5);
     const sample = torsoEligible ? this.torsoChannel.update(current) : undefined;
     if (sample) {
       this.torsoSampleMissingSince = undefined;
@@ -137,7 +147,7 @@ export class ActionPipeline {
       const body = sample.shoulders;
       const cadence = this.cadence.update(sample, snapshot.timestampMs, this.jump.suppressesCadence);
       rawEffort = this.intensity.update(snapshot.timestampMs, { ...body, shoulders: (body.left + body.right) / 2 }, cadence.running);
-      controls = { sprintSpeed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm, trackingState: 'tracked' };
+      controls = { sprintSpeed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm, trackingState: torsoTracking.state };
       const base = this.eventBase(snapshot, Math.max(torsoTracking.confidence, 0.55), torsoTracking.state);
       events.push({ ...base, id: this.nextId++, type: 'sprint', speed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm });
       this.sprinting = cadence.speed01 > 0;
@@ -163,6 +173,7 @@ export class ActionPipeline {
         events.push(...this.stopSprint(snapshot.timestampMs, unavailable.confidence, unavailable.state));
       }
       if (unavailable.state === 'lost') {
+        this.torsoConfirmed = false;
         this.cadence.reset();
         this.jump.reset();
         this.torsoChannel.reset();
@@ -337,6 +348,7 @@ export class ActionPipeline {
     this.bodyGate.reset(); this.torsoGate.reset(); this.swings.forEach(({ gate }) => { gate.reset(); }); this.punches.forEach(({ gate }) => { gate.reset(); });
     this.resetDetectors();
     this.coast = undefined;
+    this.torsoConfirmed = false;
     this.torsoSampleMissingSince = undefined;
     return stopped;
   }

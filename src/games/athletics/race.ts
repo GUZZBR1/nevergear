@@ -31,7 +31,8 @@ const REST_EFFORT = 0.05;
 const MIN_TRIED_EFFORT = 0.12;
 /** Require at least half of the three-second sampling window at a usable signal. */
 const MIN_ACTIVE_WARMUP_S = 1.5;
-const MAX_WARMUP_SAMPLE_GAP_MS = 250;
+/** Tolerates 10–12 fps CPU streams with a single dropped frame while still rejecting frozen/held readings (> 400 ms). */
+const MAX_WARMUP_SAMPLE_GAP_MS = 350;
 const DEFAULT_REFERENCE = 0.6;
 /** Room above the warm-up: matching it is fast, and pushing harder still makes a difference. */
 export const HEADROOM = 1.15;
@@ -226,7 +227,7 @@ export class Race {
     if (this.phase !== 'warmup' || (this.retries === 0 && this.warmupLeft > WARMUP_S - 2) || this.reading >= MIN_TRIED_EFFORT) return undefined;
     return this.handsHidden
       ? gameText(this.language, 'Mostre as mãos na câmera', 'Keep your hands in view')
-      : gameText(this.language, 'Mexa mais os braços, como quem corre', 'Swing your arms as if you were running');
+      : gameText(this.language, 'Corra no lugar — levante os pés e mexa os braços', 'Run in place — lift your feet and pump your arms');
   }
 
   get effort01(): number {
