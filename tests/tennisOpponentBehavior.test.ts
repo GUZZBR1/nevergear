@@ -97,7 +97,7 @@ it('reconstructs opponent motion with the ball when a stroke is confirmed late',
     const hit = createBall({ x: 1, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: -2, z: -8 }, 1.3),
-      direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -125,6 +125,28 @@ it('reconstructs opponent motion with the ball when a stroke is confirmed late',
   expect(delayed.ball.lastHitter).toBe(immediate.ball.lastHitter);
 });
 
+it('uses rally trajectory, not serve placement, when replaying a rally contact', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {});
+  const state = game as unknown as Internals;
+  const incoming = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
+  const rallyVelocity = { x: -2.5, y: 6, z: -15 };
+  const outcome = {
+    kind: 'contact', outgoing: rallyVelocity,
+    direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
+  };
+  try {
+    state.phase = { kind: 'rally' };
+    state.ball = incoming;
+    state.tape = [{ tMs: 1000, ball: incoming }];
+    state.applyPlayerOutcome(outcome, incoming, 1000, 1000, false, 1000);
+
+    expect(state.ball.velocity).toEqual(rallyVelocity);
+    expect(state.servingFlight).toBe(false);
+  } finally {
+    game.dispose();
+  }
+});
+
 it('learns a bounded placement tendency only from observed non-central shots', async () => {
   const { createOpponentAi, observePlayerPlacement, opponentRecoveryX, adaptOpponentSkill } = await import('../src/games/tennis/opponentAi');
   let ai = createOpponentAi();
@@ -148,7 +170,7 @@ it('replays a stroke through the opponent contact with identical seeded result a
     const hit = createBall({ x: 0.4, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 0, z: -8 }, 0.7),
-      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -184,7 +206,7 @@ it('commits a replayed out point once with the same score and audio', () => {
     const hit = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 5, z: -7 }, 0.9),
-      direction: 'cross', aimX: 5, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'cross', aimX: 5, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -220,7 +242,7 @@ it('restores policy, score, serve state and random stream at the accepted swing 
     const hit = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 0, z: -8 }, 1.4),
-      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;

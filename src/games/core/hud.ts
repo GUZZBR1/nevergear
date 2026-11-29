@@ -46,6 +46,8 @@ export interface GameHudState {
   /** Large instruction over the court. */
   banner?: HudBanner;
   learn?: HudLearn;
+  /** Secondary, persistent context that must not replace the current instruction. */
+  notice?: string;
   tennis?: {
     points: Readonly<Record<"player" | "opponent", string>>;
     games: Readonly<Record<"player" | "opponent", number>>;

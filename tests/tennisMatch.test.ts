@@ -2,6 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { advanceBall, createBall, type BallState } from '../src/games/tennis/ballistics';
 import { TennisGame } from '../src/games/tennis/TennisGame';
+import { NET_HEIGHT } from '../src/games/tennis/court';
+import type { ContactOutcome } from '../src/games/tennis/contactAdjudicator';
 import type { TennisScoreState } from '../src/games/tennis/tennisScore';
 import type { GameHudState } from '../src/games/core/hud';
 
@@ -14,15 +16,45 @@ function match() {
     score: TennisScoreState;
     faults: number;
     servingFlight: boolean;
-    phase: { kind: string };
+    phase: { kind: string; idealHitMs?: number };
     tape: { tMs: number; ball: BallState }[];
     pendingPoint?: { deadAt: number };
+    ballAtTapedTime(tMs: number): BallState | null;
     startPoint(now: number): void;
     stepBall(dt: number, now: number): void;
-    resolveSwing(swing: { hand?: 'left' | 'right'; side: 'forehand'; power01: number; verticalSpeed: number; contactY: number; peakTimestampMs: number }): void;
+    resolveSwing(
+      swing: { hand?: 'left' | 'right'; side: 'forehand'; power01: number; verticalSpeed: number; contactY: number; peakTimestampMs: number },
+      eventId?: number,
+      source?: 'pose-event' | 'arm-motion-assist' | 'tutorial',
+    ): void;
+    applyPlayerOutcome(outcome: ContactOutcome, ballAtPeak: BallState, peakMs: number, now: number, isServe?: boolean, wallNow?: number, struckAtMs?: number): void;
   };
   return { game, state };
 }
+
+it('keeps a confirmed rally swing on the rally outcome path', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.phase = { kind: 'rally' };
+    state.ball = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: -1, z: 14 }, 'opponent');
+    state.tape = [{ tMs: 1000, ball: state.ball }];
+    const apply = vi.spyOn(state, 'applyPlayerOutcome');
+
+    state.resolveSwing({ side: 'forehand', power01: 0.7, verticalSpeed: 0, contactY: 0, peakTimestampMs: 1000 }, 21);
+
+    expect(apply).toHaveBeenCalled();
+    expect(apply.mock.calls[0]![4]).toBe(false);
+    expect(state.servingFlight).toBe(false);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
 
 it('keeps the serve side on first fault and scores the second fault exactly once', () => {
   const { game, state } = match();
@@ -43,6 +75,209 @@ it('keeps the serve side on first fault and scores the second fault exactly once
     state.stepBall(1 / 60, 1500);
     expect(state.score.points.opponent).toBe(1);
     expect(state.faults).toBe(0);
+  } finally {
+    game.dispose();
+  }
+});
+
+it('uses serve swing intensity for pace while timing quality trims it', () => {
+  const speed = (powerBand: 'light' | 'medium' | 'strong', quality01: number) => {
+    const { game, state } = match();
+    try {
+      state.startPoint(1000);
+      const outcome: ContactOutcome = {
+        kind: 'contact',
+        outgoing: { x: 0, y: 0, z: -12 },
+        direction: 'center',
+        aimX: 0,
+        timingErrorMs: 0,
+        quality01,
+        powerBand,
+        spin: 0,
+        smash: false,
+        height: 'normal',
+      };
+      const contact = createBall({ x: 0.35, y: 2.4, z: 9.75 }, { x: 0, y: -1, z: 0 }, 'player');
+      state.applyPlayerOutcome(outcome, contact, 1000, 1000, true, 1000, 1000);
+      return Math.abs(state.ball.velocity.z);
+    } finally {
+      game.dispose();
+    }
+  };
+
+  expect(speed('strong', 1)).toBeGreaterThan(speed('medium', 1));
+  expect(speed('medium', 1)).toBeGreaterThan(speed('light', 1));
+  expect(speed('strong', 1)).toBeGreaterThan(speed('strong', 0));
+});
+
+it.each([
+  ['low on the rise', 0.6, 2],
+  ['after the toss falls', 0.6, -2],
+  ['at 1.55 units while rising', 1.55, 5.8],
+] as const)('keeps stronger serves faster and both bands legal when contact is %s', (_when, height, verticalSpeed) => {
+  const serve = (power01: number) => {
+    const { game, state } = match();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const timing = state as typeof state & {
+      lastSimulationTimeMs: number;
+      lastWallTimeMs: number;
+      wallToSimulationOffsetMs: number;
+      tossAtMs: number;
+      tossedWith?: 'left' | 'right';
+    };
+    try {
+      timing.lastSimulationTimeMs = 1000;
+      timing.lastWallTimeMs = 1000;
+      timing.wallToSimulationOffsetMs = 0;
+      timing.tossAtMs = 900;
+      timing.tossedWith = 'left';
+      state.phase = { kind: 'player-serve', idealHitMs: 1000 };
+      const lowToss = createBall(
+        { x: 0.35, y: height, z: 9.75 },
+        { x: 0, y: verticalSpeed, z: 0 },
+        'player',
+      );
+      state.ball = lowToss;
+      state.tape = [{ tMs: 1000, ball: lowToss }];
+
+      state.resolveSwing({
+        hand: 'right',
+        side: 'forehand',
+        power01,
+        verticalSpeed: 0,
+        contactY: 0,
+        peakTimestampMs: 1000,
+      }, 84);
+
+      expect(state.phase.kind).toBe('rally');
+      expect(state.servingFlight).toBe(true);
+      const outgoing = state.ball!;
+      const atNet = advanceBall(outgoing, -outgoing.position.z / outgoing.velocity.z);
+      expect(atNet.bounces).toBe(0);
+      expect(atNet.position.y).toBeGreaterThanOrEqual(NET_HEIGHT + 0.14);
+
+      for (let now = 1017; now < 3500 && state.ball?.bounces === 0 && state.faults === 0; now += 1000 / 60) {
+        state.stepBall(1 / 60, now);
+      }
+      expect(state.faults).toBe(0);
+      expect(state.score.points.opponent).toBe(0);
+      expect(state.ball?.bounces).toBe(1);
+      return {
+        pace: Math.hypot(outgoing.velocity.x, outgoing.velocity.z),
+        flightSeconds: (-4 - outgoing.position.z) / outgoing.velocity.z,
+      };
+    } finally {
+      clock.mockRestore();
+      game.dispose();
+    }
+  };
+
+  const light = serve(0.1);
+  const medium = serve(0.5);
+  const strong = serve(0.9);
+  expect(strong.pace).toBeGreaterThan(medium.pace);
+  expect(medium.pace).toBeGreaterThan(light.pace);
+  expect(medium.flightSeconds).toBeGreaterThan(strong.flightSeconds);
+  expect(light.flightSeconds).toBeGreaterThan(medium.flightSeconds);
+});
+
+it('reports the actual serve target and keeps arm assists out of received events', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  const swing = { side: 'forehand' as const, power01: 0.7, verticalSpeed: 0, contactY: 0 };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    state.resolveSwing({ ...swing, peakTimestampMs: 1000 }, undefined, 'arm-motion-assist');
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({ received: 0, handledPipelineEvents: 0, armAssists: 1 });
+
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('left', 1000);
+    const idealHitMs = (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+    clock.mockReturnValue(idealHitMs);
+    timing.lastSimulationTimeMs = idealHitMs;
+    timing.lastWallTimeMs = idealHitMs;
+    state.resolveSwing({ ...swing, hand: 'right', peakTimestampMs: idealHitMs }, 42);
+
+    const diagnostics = game.getTennisSwingDiagnostics();
+    const serve = diagnostics.recent.at(-1)!;
+    expect(diagnostics).toMatchObject({
+      received: 1,
+      handledPipelineEvents: 1,
+      contacts: 1,
+      armAssists: 1,
+      armAssistIgnored: 1,
+    });
+    expect(serve).toMatchObject({ eventId: 42, result: 'contact', direction: 'serve', serveTarget: { z: -4 } });
+    expect(serve.aimX).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('keeps arm-assist contacts out of the pose-event contact rate', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.phase = { kind: 'rally' };
+    state.ball = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: -1, z: 14 }, 'opponent');
+    state.tape = [{ tMs: 1000, ball: state.ball }];
+
+    state.resolveSwing({
+      side: 'forehand',
+      power01: 0.7,
+      verticalSpeed: 0,
+      contactY: 0,
+      peakTimestampMs: 1000,
+    }, undefined, 'arm-motion-assist');
+
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({
+      received: 0,
+      handledPipelineEvents: 0,
+      contacts: 0,
+      whiffs: 0,
+      ignored: 0,
+      armAssists: 1,
+      armAssistContacts: 1,
+    });
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('counts tutorial swings as handled without mixing them into pose-event totals', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {}, undefined, { tutorial: true });
+  try {
+    game.onAction({
+      type: 'swing',
+      id: 17,
+      timestampMs: 1000,
+      confidence: 1,
+      trackingState: 'tracked',
+      source: 'cv',
+      hand: 'right',
+      side: 'forehand',
+      power01: 0.7,
+      contactY: 0,
+      verticalSpeed: 0,
+    });
+
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({
+      received: 0,
+      handledPipelineEvents: 1,
+      contacts: 0,
+      tutorials: 1,
+    });
+    expect(game.getTennisSwingDiagnostics().recent.at(-1)).toMatchObject({ eventId: 17, source: 'tutorial', result: 'tutorial' });
   } finally {
     game.dispose();
   }
@@ -155,6 +390,133 @@ it('tosses into the simulation after a long pause in rendering', () => {
     game.setTossHand('left');
     state.stepBall(1 / 60, 1017);
     expect(state.ball.velocity.y).toBeGreaterThan(0);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('moves the ideal serve window to the observed free-hand toss apex', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & {
+    lastSimulationTimeMs: number;
+    lastWallTimeMs: number;
+    wallToSimulationOffsetMs: number;
+  };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('left', 1000);
+    const fallbackIdealMs = (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+
+    [0.25, 0.38, 0.56, 0.76, 0.84, 0.76, 0.62].forEach((heightSw, index) => {
+      const timestampMs = 1000 + index * 40;
+      clock.mockReturnValue(timestampMs);
+      timing.lastSimulationTimeMs = timestampMs;
+      timing.lastWallTimeMs = timestampMs;
+      game.setTossObservation({
+        timestampMs,
+        hands: { left: { heightSw, confidence01: 0.95 }, right: undefined },
+      });
+    });
+
+    const measuredIdealMs = (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+    expect(measuredIdealMs).toBeLessThan(fallbackIdealMs - 200);
+    expect(measuredIdealMs).toBeGreaterThan(1200);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('keeps the visible toss on the same timeline as the serve cue', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  const at = (ms: number) => {
+    clock.mockReturnValue(ms);
+    timing.lastSimulationTimeMs = ms;
+    timing.lastWallTimeMs = ms;
+  };
+  const idealHitMs = () => (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+  /** Tosses at startMs, optionally feeding the hand arc, and reports where the drawn ball was. */
+  const toss = (startMs: number, observe: boolean) => {
+    at(startMs);
+    state.startPoint(startMs);
+    game.setTossHand(undefined, startMs);
+    game.setTossHand('left', startMs);
+    const heights = observe ? [0.25, 0.38, 0.56, 0.76, 0.84, 0.76, 0.62] : [];
+    const path: { ms: number; y: number; vy: number }[] = [];
+    for (let frame = 1; frame <= 60; frame += 1) {
+      const now = startMs + (frame * 1000) / 60;
+      at(now);
+      if (frame % 2 === 0 && heights.length) {
+        game.setTossObservation({ timestampMs: now, hands: { left: { heightSw: heights.shift()!, confidence01: 0.95 }, right: undefined } });
+      }
+      state.stepBall(1 / 60, now);
+      path.push({ ms: now, y: state.ball.position.y, vy: state.ball.velocity.y });
+    }
+    const top = path.reduce((best, point) => (point.y > best.y ? point : best));
+    return { path, top, cueMs: idealHitMs() };
+  };
+  const nominalTop = 1.15 + 6.4 ** 2 / 19.6;
+  try {
+    timing.wallToSimulationOffsetMs = 0;
+    // A first, quick toss: the arc catches up once the hand has peaked.
+    const first = toss(1000, true);
+    expect(first.path.find((point) => point.ms >= first.cueMs)!.y).toBeGreaterThan(nominalTop - 0.15);
+    expect(first.top.y).toBeCloseTo(nominalTop, 1);
+    toss(3000, true);
+    // With the player's rhythm learned, the arc is on time from the release.
+    const learned = toss(5000, false);
+    expect(Math.abs(learned.top.ms - (learned.cueMs - 120))).toBeLessThan(40);
+    expect(learned.top.y).toBeCloseTo(nominalTop, 1);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('strikes the measured toss where it is visible at the personalized serve cue', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  try {
+    timing.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('left', 1000);
+    const heights = [0.25, 0.38, 0.56, 0.76, 0.84, 0.76, 0.62];
+    let now = 1000;
+    for (let frame = 1; frame <= 60; frame += 1) {
+      now = 1000 + (frame * 1000) / 60;
+      clock.mockReturnValue(now);
+      timing.lastSimulationTimeMs = now;
+      timing.lastWallTimeMs = now;
+      if (frame % 2 === 0 && heights.length > 0) {
+        game.setTossObservation({ timestampMs: now, hands: { left: { heightSw: heights.shift()!, confidence01: 0.95 }, right: undefined } });
+      }
+      state.stepBall(1 / 60, now);
+      const cueMs = (state.phase as unknown as { idealHitMs?: number }).idealHitMs;
+      if (heights.length === 0 && cueMs !== undefined && now >= cueMs) break;
+    }
+
+    const cueMs = (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+    const visibleBallAtCue = state.ballAtTapedTime(cueMs);
+    expect(visibleBallAtCue).not.toBeNull();
+    expect(visibleBallAtCue!.position.y).toBeGreaterThan(3);
+
+    state.resolveSwing({
+      hand: 'right', side: 'forehand', power01: 0.8, verticalSpeed: 0, contactY: 0, peakTimestampMs: cueMs,
+    });
+
+    expect(state.phase.kind).toBe('rally');
+    expect(state.tape[0]!.ball.position).toEqual(visibleBallAtCue!.position);
+    expect(game.getTennisSwingDiagnostics().recent.at(-1)!.timingErrorMs).toBeCloseTo(0, 5);
   } finally {
     clock.mockRestore();
     game.dispose();

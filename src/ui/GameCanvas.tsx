@@ -8,15 +8,19 @@ import type { BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
+import type { LocomotionReading } from '../kinematics/locomotion';
 import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
+import type { TossPoseFrame } from '../kinematics/serveToss';
 import { type GestureSample, RestartGesture } from '../games/core/restartGesture';
 import type { GameHudState as CoreHudState, HudBanner, HudLearn } from '../games/core/hud';
 import { TutorialCue, type TutorialCueState } from './TutorialCue';
 import type { GameHudState as TrackHudState } from '../games/track/TrackGame';
+import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudicator';
 
 type GameHudState = Omit<TrackHudState, 'feedback' | 'banner'> & {
   banner?: HudBanner;
+  notice?: CoreHudState['notice'];
   tennis?: CoreHudState['tennis'];
   feedback?: TrackHudState['feedback'] | CoreHudState['feedback'];
   finished?: AthleticsHudState['finished'];
@@ -48,7 +52,36 @@ function gameErrorMessage(error: unknown, language: Lang): string {
 }
 
 export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
-export interface GameEngineHandle { onAction(event: SportActionEvent): void; onKey(key: string): void; setLanguage?(lang: Lang): void; setTracking?(tracking: string): void; setPoseTracking?(tracking: string, atMs: number): void; setLaneZone?(zone: -1 | 0 | 1 | undefined): void; setEffort?(effort: number, sampleAtMs?: number | null): void; setHandsRaised?(raised: boolean, atMs: number | null): void; setTossHand?(hand: Hand | undefined, atMs: number): void; setArmMotions?(motions: readonly ArmMotion[]): void; setSwingTracking?(tracking: SwingTracking): void; setFraming?(advice: string | undefined, handsHidden?: boolean): void; resetLaneZone?(): void; setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void; setGuard?(guard: boolean | undefined, atMs?: number | null): void; setDuck?(ducked: boolean | undefined, atMs?: number | null): void; setHipsHidden?(hidden: boolean, atMs: number): void; setAvatarPose?(pose: AvatarPose | undefined, atMs?: number | null): void; setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void; setDepthSpeed?(speed: number | undefined, atMs?: number | null): void; setLateralDash?(dash: -1 | 0 | 1 | undefined): void; setReducedMotion?(reduced: boolean): void; skipTutorial?(): void; onKeyUp?(key: string): void; dispose(): void }
+export interface GameEngineHandle {
+  onAction(event: SportActionEvent): void;
+  onKey(key: string): void;
+  getTennisSwingDiagnostics?(): SwingAdjudicationDiagnostics;
+  setLanguage?(lang: Lang): void;
+  setTracking?(tracking: string): void;
+  setPoseTracking?(tracking: string, atMs: number): void;
+  setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
+  setEffort?(effort: number, sampleAtMs?: number | null): void;
+  setLocomotion?(reading: LocomotionReading): void;
+  setHandsRaised?(raised: boolean, atMs: number | null): void;
+  setTossHand?(hand: Hand | undefined, atMs: number): void;
+  setTossObservation?(frame: TossPoseFrame): void;
+  setArmMotions?(motions: readonly ArmMotion[]): void;
+  setSwingTracking?(tracking: SwingTracking): void;
+  setFraming?(advice: string | undefined, handsHidden?: boolean): void;
+  resetLaneZone?(): void;
+  setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void;
+  setGuard?(guard: boolean | undefined, atMs?: number | null): void;
+  setDuck?(ducked: boolean | undefined, atMs?: number | null): void;
+  setHipsHidden?(hidden: boolean, atMs: number): void;
+  setAvatarPose?(pose: AvatarPose | undefined, atMs?: number | null): void;
+  setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void;
+  setDepthSpeed?(speed: number | undefined, atMs?: number | null): void;
+  setLateralDash?(dash: -1 | 0 | 1 | undefined): void;
+  setReducedMotion?(reduced: boolean): void;
+  skipTutorial?(): void;
+  onKeyUp?(key: string): void;
+  dispose(): void;
+}
 
 export interface IronManResult {
   sport: 'athletics' | 'tennis' | 'boxing';
@@ -74,6 +107,7 @@ interface Props {
   /** Receives the stroke length the tennis warm-up settles on. */
   onStrokeTravel?: (travel: number) => void;
   onPunchTravel?: (travel: number, hand?: Hand) => void;
+  onRunRestart?: () => void;
   /** Lead hand learned in the boxing warm-up, carried across game-instance remounts. */
   initialLeadHand?: Hand;
   onLeadHand?: (hand: Hand) => void;
@@ -112,7 +146,10 @@ export function GameCanvas(props: Props) {
     onLeadHand={rememberLeadHand}
     initialRacketHand={racketHandRef.current}
     onRacketHand={rememberRacketHand}
-    onRestart={() => setRun((value) => value + 1)}
+    onRestart={() => {
+      if (props.sport === 'tennis') props.onRunRestart?.();
+      setRun((value) => value + 1);
+    }}
   />;
 }
 
@@ -366,12 +403,13 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       </div>}
       <strong>{hud.banner.title}</strong>{hud.banner.detail && <span>{hud.banner.detail}</span>}
     </div>}
+    <div className="game-notice" role="status" aria-live="polite" aria-atomic="true">{hud.notice ?? ''}</div>
     {hud.learn?.skip01 !== undefined && <div className="skip-pill">
       <b aria-hidden="true" style={{ width: `${hud.learn.skip01 * 100}%` }} />
       <span>{tr('Levante as duas mãos ou', 'Raise both hands or')}</span>
       <button type="button" onClick={() => engineRef.current?.skipTutorial?.()}>{tr('Pular tutorial', 'Skip tutorial')}</button>
     </div>}
-    {hud.learn && <div key={`learn-${hud.learn.step}`} className="learn-ring"role="progressbar" aria-label={tr(`Etapa ${hud.learn.step} de ${hud.learn.steps}`, `Step ${hud.learn.step} of ${hud.learn.steps}`)} aria-valuenow={Math.round(hud.learn.progress01 * 100)} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(#7be595 ${hud.learn.progress01 * 360}deg, #ffffff40 0deg)` }}>
+    {hud.learn && <div key={`learn-${hud.learn.step}`} className="learn-ring" role="progressbar" aria-label={tr(`Etapa ${hud.learn.step} de ${hud.learn.steps}`, `Step ${hud.learn.step} of ${hud.learn.steps}`)} aria-valuenow={Math.round(hud.learn.progress01 * 100)} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(#7be595 ${hud.learn.progress01 * 360}deg, #ffffff40 0deg)` }}>
       <span>{hud.learn.steps > 1 ? `${hud.learn.step}/${hud.learn.steps}` : `${Math.round(hud.learn.progress01 * 100)}%`}</span>
     </div>}
     {hud.runners && <div className="race-progress">{hud.runners.map((runner) => (

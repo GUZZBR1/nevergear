@@ -8,6 +8,13 @@ export type SegmentKind = 'warmup' | 'still' | 'arms' | 'run' | 'stop' | 'jump' 
 
 export interface Segment { kind: SegmentKind; seconds: number; prompt: Bilingual }
 
+export const RECORDING_SCRIPT_IDENTITIES = {
+  track: { id: 'track', version: 1 },
+  tennis: { id: 'tennis', version: 1 },
+  boxingTechnique: { id: 'boxing-technique', version: 1 },
+  boxingArms: { id: 'boxing-arms', version: 1 },
+} as const;
+
 export const TRACK_RECORDING_SCRIPT: readonly Segment[] = [
   { kind: 'warmup', seconds: 5, prompt: { pt: 'Vá para a sua posição e fique no centro', en: 'Move into position and stand in the center' } },
   { kind: 'still', seconds: 10, prompt: { pt: 'Fique PARADO, respirando normal', en: 'Stand STILL and breathe normally' } },

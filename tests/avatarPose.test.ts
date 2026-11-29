@@ -35,6 +35,17 @@ describe('readArmPose', () => {
   it('has no opinion about a hidden wrist', () => {
     expect(readArmPose(pose([0.4, 0.55, 0], [0.4, 0.7, 0], 0.2), 'right')).toBeUndefined();
   });
+
+  it('carries the weakest measured arm landmark confidence to the visual pose', () => {
+    const original = pose([0.4, 0.55, 0], [0.4, 0.7, 0]);
+    const snapshot = {
+      ...original,
+      landmarks: original.landmarks.map((point, index) =>
+        index === 14 ? { ...point, visibility: 0.8, presence: 0.42 } : point),
+    };
+
+    expect(readArmPose(snapshot, 'right')?.confidence01).toBe(0.42);
+  });
 });
 
 describe('ArmPoseReader', () => {
@@ -44,5 +55,22 @@ describe('ArmPoseReader', () => {
     const before = reader.read(facing).right!.side;
     const turned = { ...facing, timestampMs: 100, landmarks: facing.landmarks.map((point, index) => (index === 11 ? { ...point, x: 0.42 } : point)) };
     expect(reader.read(turned).right!.side).toBeCloseTo(before, 1);
+  });
+
+  it('does not shrink its shoulder ruler on a low-confidence shoulder sample', () => {
+    const reader = new ArmPoseReader();
+    const facing = pose([0.3, 0.4, 0], [0.2, 0.4, 0]);
+    const before = reader.read(facing).right!.side;
+    const weakShoulders = {
+      ...facing,
+      timestampMs: 100,
+      landmarks: facing.landmarks.map((point, index) => {
+        if (index === 11) return { ...point, x: 0.55, visibility: 0.2, presence: 0.2 };
+        if (index === 12) return { ...point, x: 0.45, visibility: 0.2, presence: 0.2 };
+        if (index === 16) return { ...point, x: 0.25 };
+        return point;
+      }),
+    };
+    expect(reader.read(weakShoulders).right!.side).toBe(before);
   });
 });

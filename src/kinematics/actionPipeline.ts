@@ -1,6 +1,6 @@
 import type { CalibrationProfile, ContinuousControls, Hand, PoseSnapshot, SportActionEvent, TrackingState } from '@nevergear/spatial-core';
 import { LateralDashTracker, PunchInFlight } from './boxingLocomotion';
-import { CadenceTracker } from './cadenceTracker';
+import { LocomotionAnalyzer, type LocomotionReading } from './locomotion';
 import { upsideDown } from './framing';
 import { IntensityMeter } from './intensity';
 import { JumpDetector } from './jumpDetector';
@@ -44,13 +44,55 @@ export interface SwingTracking {
   wrists: readonly { hand: Hand; tracked: boolean; pending: boolean; arbitrating: boolean }[];
 }
 
+export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
+
+export interface SwingDiagnosticRecord {
+  readonly id: number;
+  /** The SportActionEvent id, present only when the confirmed swing reached the game. */
+  readonly eventId?: number;
+  readonly hand: Hand;
+  readonly side: SwingSignal['side'];
+  readonly peakTimestampMs: number;
+  readonly power01: number;
+  readonly measurement: SwingSignal['measurement'];
+  readonly disposition: SwingDisposition;
+}
+
+export interface SwingDiagnostics {
+  readonly confirmed: number;
+  readonly emitted: number;
+  readonly suppressedByRefractory: number;
+  readonly suppressedByArbitration: number;
+  readonly droppedByTrackingLoss: number;
+  readonly droppedByCalibration: number;
+  readonly pendingAbortedByTrackingLoss: number;
+  readonly pendingAbortedByCalibration: number;
+  readonly recent: readonly SwingDiagnosticRecord[];
+}
+
+interface MutableSwingDiagnostics {
+  confirmed: number;
+  emitted: number;
+  suppressedByRefractory: number;
+  suppressedByArbitration: number;
+  droppedByTrackingLoss: number;
+  droppedByCalibration: number;
+  pendingAbortedByTrackingLoss: number;
+  pendingAbortedByCalibration: number;
+}
+
+interface SwingCandidate {
+  swing: SwingSignal;
+  hand: Hand;
+}
+
 export class ActionPipeline {
   /** Shoulder-anchored: hips sit at the bottom edge of a laptop webcam frame or behind the swinging arms. */
   private readonly bodyGate = new TrackingGate(UPPER_BODY_ANCHOR);
   /** One gate and one vertical channel for the torso core: cadence and jump read the same frame's sample. */
   private readonly torsoGate = new TrackingGate(UPPER_BODY_ANCHOR);
   private readonly torsoChannel = new TorsoVerticalChannel();
-  private readonly cadence = new CadenceTracker();
+  private readonly locomotionAnalyzer = new LocomotionAnalyzer();
   private readonly jump = new JumpDetector();
   private readonly intensity = new IntensityMeter();
   private readonly lanePosition = new LanePositionTracker();
@@ -82,7 +124,19 @@ export class ActionPipeline {
   private lastSwingAt = Number.NEGATIVE_INFINITY;
   private readonly arms = [new ArmMotionDetector('right'), new ArmMotionDetector('left')];
   /** Confirmed swing held back while the other wrist still has one in flight, so the stronger wins. */
-  private heldSwing?: { swing: SwingSignal; hand: Hand; heldSince: number };
+  private heldSwing?: SwingCandidate & { heldSince: number };
+  private readonly swingDiagnosticCounts: MutableSwingDiagnostics = {
+    confirmed: 0,
+    emitted: 0,
+    suppressedByRefractory: 0,
+    suppressedByArbitration: 0,
+    droppedByTrackingLoss: 0,
+    droppedByCalibration: 0,
+    pendingAbortedByTrackingLoss: 0,
+    pendingAbortedByCalibration: 0,
+  };
+  private readonly recentSwingDiagnostics: SwingDiagnosticRecord[] = [];
+  private nextSwingDiagnosticId = 1;
   private nextId = 1;
   /** True while the last emitted sprint event left the game moving. */
   private sprinting = false;
@@ -114,7 +168,32 @@ export class ActionPipeline {
     this.heldSwing = undefined;
   }
 
-  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
+  /** Per-session swing outcomes, including candidates the cross-hand arbiter discarded. */
+  get swingDiagnostics(): SwingDiagnostics {
+    return {
+      ...this.swingDiagnosticCounts,
+      recent: this.recentSwingDiagnostics.map((record) => ({
+        ...record,
+        measurement: { ...record.measurement, direction: { ...record.measurement.direction } },
+      })),
+    };
+  }
+
+  /** Starts a clean tennis diagnostics session without changing the detector or its calibration. */
+  resetSwingDiagnostics(): void {
+    this.swingDiagnosticCounts.confirmed = 0;
+    this.swingDiagnosticCounts.emitted = 0;
+    this.swingDiagnosticCounts.suppressedByRefractory = 0;
+    this.swingDiagnosticCounts.suppressedByArbitration = 0;
+    this.swingDiagnosticCounts.droppedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.droppedByCalibration = 0;
+    this.swingDiagnosticCounts.pendingAbortedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.pendingAbortedByCalibration = 0;
+    this.recentSwingDiagnostics.length = 0;
+    this.nextSwingDiagnosticId = 1;
+  }
+
+  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; locomotion: LocomotionReading; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
     // An impossible skeleton is a frame without a player, so every gate treats it as a blackout.
     if (upsideDown(snapshot)) snapshot = { ...snapshot, landmarks: [], worldLandmarks: [] };
     const body = this.bodyGate.evaluate(snapshot);
@@ -123,6 +202,7 @@ export class ActionPipeline {
     let controls: ContinuousControls = { sprintSpeed01: 0, cadenceSpm: 0, trackingState: 'lost' };
 
     let rawEffort: number;
+    let locomotion: LocomotionReading;
     const torsoTracking = this.torsoGate.evaluate(snapshot);
     if (torsoTracking.state === 'tracked') this.torsoConfirmed = true;
     else if (torsoTracking.state === 'lost') this.torsoConfirmed = false;
@@ -153,7 +233,9 @@ export class ActionPipeline {
       this.torsoSampleMissingSince = undefined;
       const jumped = this.jump.update(sample);
       const body = sample.shoulders;
-      const cadence = this.cadence.update(sample, snapshot.timestampMs, this.jump.suppressesCadence);
+      const analyzed = this.locomotionAnalyzer.update(sample, current, snapshot.timestampMs, this.jump.suppressesCadence);
+      const cadence = analyzed.cadence;
+      locomotion = analyzed.reading;
       rawEffort = this.intensity.update(snapshot.timestampMs, { ...body, shoulders: (body.left + body.right) / 2 }, cadence.running);
       controls = { sprintSpeed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm, trackingState: torsoTracking.state };
       const base = this.eventBase(snapshot, Math.max(torsoTracking.confidence, 0.55), torsoTracking.state);
@@ -173,6 +255,7 @@ export class ActionPipeline {
       };
       controls = { ...controls, trackingState: unavailable.state };
       rawEffort = this.intensity.update(snapshot.timestampMs);
+      locomotion = this.locomotionAnalyzer.update(undefined, current, snapshot.timestampMs).reading;
       const coasted = this.coastSprint(snapshot, unavailable);
       if (coasted) {
         events.push(coasted);
@@ -182,7 +265,7 @@ export class ActionPipeline {
       }
       if (unavailable.state === 'lost') {
         this.torsoConfirmed = false;
-        this.cadence.reset();
+        this.locomotionAnalyzer.reset();
         this.jump.reset();
         this.torsoChannel.reset();
         this.coast = undefined;
@@ -197,37 +280,66 @@ export class ActionPipeline {
     }
 
     const swingScaleReady = calibration !== undefined && (calibration.readiness?.scale01 ?? 1) >= 0.5;
-    if (!swingScaleReady) this.heldSwing = undefined;
+    if (!swingScaleReady && this.heldSwing) {
+      this.recordSwing(this.heldSwing, 'calibration-loss');
+      this.heldSwing = undefined;
+    }
     const results = this.swings.map(({ wrist, gate, detector, hand }) => {
       const swingLandmarks = worldHipsVisible(snapshot) ? [11, 12, 23, 24, wrist] : [11, 12, wrist];
       const tracking = gate.evaluate(snapshot, swingLandmarks, 'world');
-      if (tracking.state === 'lost' || !swingScaleReady) detector.reset();
+      const wasPending = detector.hasPending();
+      if (tracking.state === 'lost' || !swingScaleReady) {
+        if (wasPending && tracking.state === 'lost') this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += 1;
+        else if (wasPending) this.swingDiagnosticCounts.pendingAbortedByCalibration += 1;
+        detector.reset();
+      }
       // A degraded gate still feeds the detector, which skips weak frames itself: the gate stays degraded
       // for a good half second after one blurred frame, which is a whole stroke.
+      const pendingBeforeUpdate = detector.hasPending();
       const output = swingScaleReady && tracking.state !== 'lost' ? detector.update(current) : undefined;
+      // The detector also drops a swing in flight on its own, across a hole in the samples.
+      if (pendingBeforeUpdate && !detector.hasPending() && output?.kind !== 'confirmed') {
+        this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += 1;
+      }
       // The onset bypasses arbitration and the refractory on purpose: it is the real-time,
       // unconfirmed channel — the game's cue to start the stroke animation now, not proof of a hit.
       if (output?.kind === 'onset') {
         events.push({ ...this.eventBase(snapshot, tracking.confidence, tracking.state), id: this.nextId++, type: 'swing-start', hand, side: output.side });
       }
       const swing = output?.kind === 'confirmed' ? output : undefined;
+      if (swing) this.swingDiagnosticCounts.confirmed += 1;
       return { hand, tracked: tracking.state === 'tracked', state: tracking.state, pending: detector.hasPending(), swing };
     });
     // A held swing whose own wrist is no longer tracked is stale: discard it rather than
     // release a "tracked" hit into a dead pose. Losing only the rival is different — it
     // resolves the arbitration and the held swing goes out.
     const held = this.heldSwing;
-    if (held && results.some((result) => result.hand === held.hand && !result.tracked)) this.heldSwing = undefined;
+    if (held && results.some((result) => result.hand === held.hand && !result.tracked)) {
+      this.recordSwing(held, 'tracking-loss');
+      this.heldSwing = undefined;
+    }
     // The strongest swing wins, not the first to confirm: confirmations inside the 400 ms
     // refractory are discarded at admission, and while a wrist still has a swing in flight
     // the rival's confirmation waits for it — bounded by the rival's own max duration.
     const eligible = snapshot.timestampMs - this.lastSwingAt >= 400;
+    for (const result of results) {
+      if (result.swing && !eligible) {
+        this.swingDiagnosticCounts.suppressedByRefractory += 1;
+        this.recordSwing({ hand: result.hand, swing: result.swing }, 'refractory');
+      }
+    }
     const pool = [
       ...(this.heldSwing ? [{ swing: this.heldSwing.swing, hand: this.heldSwing.hand }] : []),
       ...results.flatMap((result) => (result.swing && eligible ? [{ swing: result.swing, hand: result.hand }] : [])),
     ];
     const [best] = pool.sort((a, b) => b.swing.power01 - a.swing.power01);
     if (best) {
+      for (const candidate of pool) {
+        if (candidate !== best) {
+          this.swingDiagnosticCounts.suppressedByArbitration += 1;
+          this.recordSwing(candidate, 'arbitration');
+        }
+      }
       const rivalInFlight = this.swings.some(({ detector }) => detector.hasPending());
       const holdExpired = this.heldSwing !== undefined && snapshot.timestampMs - this.heldSwing.heldSince >= SWING_MAX_DURATION_MS;
       if (rivalInFlight && !holdExpired) {
@@ -235,10 +347,13 @@ export class ActionPipeline {
       } else {
         this.heldSwing = undefined;
         this.lastSwingAt = snapshot.timestampMs;
+        this.swingDiagnosticCounts.emitted += 1;
+        const eventId = this.nextId++;
+        this.recordSwing(best, 'emitted', eventId);
         const { confidence, peakTimestampMs, ...action } = best.swing;
         delete (action as { kind?: unknown }).kind; // runtime-only detector discriminant, not protocol
         const bestState = results.find((result) => result.hand === best.hand)?.state ?? 'tracked';
-        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: this.nextId++, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
+        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: eventId, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
       }
     }
 
@@ -338,7 +453,7 @@ export class ActionPipeline {
     const progress = dodging ? this.bodyDodge.progress : { lean: 0, drop01: 0 };
     controls = { ...controls, avatar: { ...progress, ...this.armPoses.read(current) } };
 
-    return { snapshot: current, events, controls, rawEffort, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
+    return { snapshot: current, events, controls, rawEffort, locomotion, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
   }
 
   /**
@@ -350,6 +465,22 @@ export class ActionPipeline {
   /** Aggregated punch confirmation diagnostics, keyed by hand, for evaluation harnesses. */
   get punchDiagnostics(): Readonly<Record<Hand, PunchDiagnostics>> {
     return Object.fromEntries(this.punches.map(({ hand, detector }) => [hand, detector.diagnostics])) as Record<Hand, PunchDiagnostics>;
+  }
+
+  private recordSwing(candidate: SwingCandidate, disposition: SwingDisposition, eventId?: number): void {
+    if (disposition === 'tracking-loss') this.swingDiagnosticCounts.droppedByTrackingLoss += 1;
+    if (disposition === 'calibration-loss') this.swingDiagnosticCounts.droppedByCalibration += 1;
+    this.recentSwingDiagnostics.push({
+      id: this.nextSwingDiagnosticId++,
+      ...(eventId === undefined ? {} : { eventId }),
+      hand: candidate.hand,
+      side: candidate.swing.side,
+      peakTimestampMs: candidate.swing.peakTimestampMs,
+      power01: candidate.swing.power01,
+      measurement: candidate.swing.measurement,
+      disposition,
+    });
+    if (this.recentSwingDiagnostics.length > 100) this.recentSwingDiagnostics.shift();
   }
 
   get laneZone(): -1 | 0 | 1 { return this.lanePosition.currentZone; }
@@ -385,6 +516,10 @@ export class ActionPipeline {
   /** Returns the events the game still needs, such as stopping a sprint in progress. */
   reset(timestampMs: number): SportActionEvent[] {
     const stopped = this.stopSprint(timestampMs, 0, 'lost');
+    if (this.heldSwing) this.recordSwing(this.heldSwing, 'tracking-loss');
+    this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += this.swings
+      .filter(({ detector }) => detector.hasPending())
+      .length;
     this.bodyGate.reset(); this.torsoGate.reset(); this.swings.forEach(({ gate }) => { gate.reset(); }); this.punches.forEach(({ gate }) => { gate.reset(); });
     this.resetDetectors();
     this.coast = undefined;
@@ -403,5 +538,5 @@ export class ActionPipeline {
     return { timestampMs: snapshot.timestampMs, confidence, trackingState, source: 'cv' as const };
   }
 
-  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.cadence.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.lastOnset = undefined; this.armPoses.reset(); this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
+  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.locomotionAnalyzer.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.lastOnset = undefined; this.armPoses.reset(); this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
 }

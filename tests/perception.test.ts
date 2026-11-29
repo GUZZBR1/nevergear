@@ -36,7 +36,8 @@ describe('Perception', () => {
     vi.spyOn(flags, 'diagnosticsEnabled').mockReturnValue(true);
     const setHipsHidden = vi.fn();
     const setPoseTracking = vi.fn();
-    const engine = { setHipsHidden, setPoseTracking } as unknown as GameEngineHandle;
+    const setAvatarPose = vi.fn();
+    const engine = { setHipsHidden, setPoseTracking, setAvatarPose } as unknown as GameEngineHandle;
     const intake: PoseIntake = { ...emptyIntake, engine: () => engine };
     const perception = new Perception();
     for (let time = 0; time < 700; time += 35) perception.update(pose(time), 'boxing', intake);
@@ -44,5 +45,26 @@ describe('Perception', () => {
     expect(setHipsHidden).toHaveBeenCalledWith(true, 700);
     expect(frame.trackingLabel).toMatch(/\d+ q\/s CPU/);
     expect(setPoseTracking).toHaveBeenCalledWith(frame.trackingLabel, 700);
+    expect(frame.avatarPose).toBeDefined();
+    expect(frame.avatarPose).toEqual(setAvatarPose.mock.lastCall?.[0]);
   });
+  it("forwards each frame's locomotion reading to the engine", () => {
+    const setLocomotion = vi.fn();
+    const engine = { setLocomotion } as unknown as GameEngineHandle;
+    const intake: PoseIntake = { ...emptyIntake, engine: () => engine };
+    new Perception().update(pose(700), 'athletics', intake);
+    expect(setLocomotion).toHaveBeenCalledTimes(1);
+    expect(setLocomotion.mock.lastCall?.[0]).toMatchObject({ measuredAtMs: 700, gait: 'still' });
+  });
+
+  it('uses locomotion instead of the legacy scalar effort when the engine supports it', () => {
+    const setLocomotion = vi.fn();
+    const setEffort = vi.fn();
+    const engine = { setLocomotion, setEffort } as unknown as GameEngineHandle;
+    const intake: PoseIntake = { ...emptyIntake, engine: () => engine };
+    new Perception().update(pose(700), 'athletics', intake);
+    expect(setLocomotion).toHaveBeenCalledTimes(1);
+    expect(setEffort).not.toHaveBeenCalled();
+  });
+
 });

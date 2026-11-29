@@ -5,6 +5,7 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { prefersReducedMotion } from '../../lib/motionPreference';
+import { AvatarPoseMotion } from '../../kinematics/avatarPoseMotion';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
@@ -443,13 +444,15 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
+  /** The keyboard animation owns its striking arm; camera punches follow the measured wrist. */
+  private scriptedPunchHand: Hand | undefined;
   private readonly cameraRate = new CameraRate();
   /** The tier the render governor asks for; a slow camera overrides it downward. */
   private renderTier: QualityTier = 0;
   private slowHintUntilMs = Number.NEGATIVE_INFINITY;
   private readonly rejections: Record<Hand, number> = { left: 0, right: 0 };
-  private avatar: AvatarPose | undefined;
-  private avatarAtMs = Number.NEGATIVE_INFINITY;
+  private readonly avatarMotion = new AvatarPoseMotion();
+  private avatarReceivedAtMs = Number.NEGATIVE_INFINITY;
   private opponentHitS = 0;
   private streak = 0;
   /** Lit on the glove that is about to strike. */
@@ -596,7 +599,8 @@ export class BoxingGame {
       this.cameraDepth = 0;
       this.cameraDepthSpeed = undefined;
       this.cameraMissing = true;
-      this.avatar = undefined;
+      this.avatarMotion.reset();
+      this.avatarReceivedAtMs = Number.NEGATIVE_INFINITY;
       this.cameraGuardValid = this.cameraDuckValid = this.cameraZoneValid = false;
       this.cameraGuardAtMs = this.cameraDuckAtMs = this.cameraZoneAtMs = this.cameraDepthAtMs = this.cameraDepthSpeedAtMs = Number.NEGATIVE_INFINITY;
     } else {
@@ -640,15 +644,19 @@ export class BoxingGame {
     this.cameraDuck = ducked === true;
   }
 
-  /** Visual only: the player's boxer follows the body between the discrete dodges the rules read. */
+  /** Visual only: sparse camera poses are sampled between frames; rules never read prediction. */
   setAvatarPose(pose: AvatarPose | undefined, atMs?: number | null): void {
-    if (typeof atMs === 'number' && atMs <= this.cameraInvalidatedAtMs) return;
-    this.avatar = atMs === null ? undefined : pose;
-    this.avatarAtMs = performance.now();
+    const receivedAtMs = performance.now();
+    const sampleAtMs = typeof atMs === 'number' ? atMs : receivedAtMs;
+    if (sampleAtMs <= this.cameraInvalidatedAtMs) return;
+    if (!this.avatarMotion.update(atMs === null ? undefined : pose, sampleAtMs)) return;
+    this.avatarReceivedAtMs = pose && atMs !== null ? receivedAtMs : Number.NEGATIVE_INFINITY;
   }
 
   private liveAvatar(): AvatarPose | undefined {
-    return performance.now() - this.avatarAtMs <= AVATAR_STALE_MS ? this.avatar : undefined;
+    const nowMs = performance.now();
+    if (nowMs - this.avatarReceivedAtMs > AVATAR_STALE_MS) return undefined;
+    return this.avatarMotion.sample(nowMs);
   }
 
   setHipsHidden(hidden: boolean, atMs: number): void {
@@ -705,7 +713,7 @@ export class BoxingGame {
       if (this.punchingActive() || (this.mode === 'dodge' && this.trainingActive()) || (this.mode === 'tutorial' && this.gate.phase === 'running')) {
         this.seenPunchStartIds.add(event.id);
         if (this.seenPunchStartIds.size > 128) this.seenPunchStartIds.delete(this.seenPunchStartIds.values().next().value!);
-        this.startPunchAnimation(event.hand, this.mode !== 'dodge');
+        this.startPunchAnimation(event.hand, this.mode !== 'dodge', 'camera');
         this.audio?.whoosh(0.55);
       }
       return;
@@ -838,7 +846,7 @@ export class BoxingGame {
     } else if (hand && (this.punchingActive() || this.tutorialAcceptsPunch()) && this.fightMs - this.keyPunchAtMs[hand] >= KEY_PUNCH_COOLDOWN_MS) {
       this.keyPunchAtMs[hand] = this.fightMs;
       this.nextKeyHand = hand === 'right' ? 'left' : 'right';
-      this.startPunchAnimation(hand);
+      this.startPunchAnimation(hand, false, 'keyboard');
       this.audio?.whoosh(KEY_PUNCH_POWER01);
       if (this.mode === 'tutorial') this.tutorialPunch(hand, KEY_PUNCH_POWER01);
       else if (this.mode === 'bag') this.landBagPunch(KEY_PUNCH_POWER01, hand);
@@ -960,7 +968,8 @@ export class BoxingGame {
   }
 
   /** A repeated punch of the same hand has to restart, so the boxer leaves the pose first. */
-  private startPunchAnimation(hand: Hand, awaitsConfirmation = false): void {
+  private startPunchAnimation(hand: Hand, awaitsConfirmation = false, source: 'camera' | 'keyboard' = 'camera'): void {
+    this.scriptedPunchHand = source === 'keyboard' ? hand : undefined;
     this.punchVisual.throw(hand, awaitsConfirmation);
     this.playerBoxer.setState('ready');
     // Power is only known on confirmation; an open counter window is known already.
@@ -1702,7 +1711,12 @@ export class BoxingGame {
   private poseBoxers(): void {
     const player = this.playerAnimationState();
     this.playerBoxer.setState(player.state, player.hand);
-    this.playerBoxer.setArms(this.liveAvatar());
+    let liveArms = this.liveAvatar();
+    if (player.state === 'punch' && player.hand !== undefined && player.hand === this.scriptedPunchHand && liveArms) {
+      liveArms = { ...liveArms };
+      delete liveArms[player.hand];
+    }
+    this.playerBoxer.setArms(liveArms);
     this.playerBoxer.setPunchHeld(player.state === 'punch' && player.hand !== undefined && this.punchVisual.held(player.hand));
     this.playerBoxer.animate(this.animTimeS);
     if (this.opponentBoxer) {
@@ -1816,6 +1830,11 @@ export class BoxingGame {
     const display = (text: string) => boxingText(text, this.language);
     const training = this.trainingScoreboard();
     const finished = this.mode === 'fight' ? this.match.winner !== undefined : this.trainingFinished();
+    const tutorial = this.tutorial;
+    const tutorialRunning = tutorial !== undefined && this.gate.phase === 'running';
+    const cameraNotice = tutorialRunning && (this.cameraRate.slow || this.slowHintUntilMs > this.loop.simulationClockMs)
+      ? display(SLOW_CAMERA_HINT)
+      : undefined;
     const countdownDetail = this.mode === 'bag' ? 'Prepare o ritmo' : this.mode === 'dodge' ? 'Leia o golpe' : this.mode === 'tutorial' ? 'Defesa, soco e esquiva' : 'Guarda alta';
     const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
       : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera ou aperte W A S D') }
@@ -1835,6 +1854,7 @@ export class BoxingGame {
       status: display(this.status),
       feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
       banner: this.tutorialBanner(banner, display),
+      notice: cameraNotice,
       learn: this.tutorial && !this.tutorial.done && this.gate.phase === 'running'
         ? {
           progress01: Math.round(this.tutorial.progress01 * 50) / 50,

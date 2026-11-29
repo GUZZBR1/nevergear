@@ -1,4 +1,4 @@
-import { DEFAULT_BALLISTICS, type BallState } from './ballistics';
+import { DEFAULT_BALLISTICS, gravityFor, type BallState } from './ballistics';
 import type { PlayerSide } from './tennisScore';
 
 export const COURT_HALF_WIDTH = 3.5;
@@ -13,8 +13,9 @@ export function serviceSide(points: Readonly<Record<PlayerSide, number>>): 1 | -
 }
 
 export function groundImpact(ball: BallState) {
-  const { gravity, groundY } = DEFAULT_BALLISTICS;
+  const { groundY } = DEFAULT_BALLISTICS;
   const { position, velocity } = ball;
+  const gravity = gravityFor(velocity.z, ball.spin01, DEFAULT_BALLISTICS);
   const seconds = (velocity.y + Math.sqrt(Math.max(0, velocity.y ** 2 + 2 * gravity * (position.y - groundY)))) / gravity;
   return { seconds, x: position.x + velocity.x * seconds, z: position.z + velocity.z * seconds };
 }

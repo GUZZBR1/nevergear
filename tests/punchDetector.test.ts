@@ -22,9 +22,12 @@ function mix(from: Arm, to: Arm, amount: number): Arm {
 }
 
 /** The shared fixture leaves the elbows at the origin, so both arms are rebuilt here. */
-function armPose(time: number, arms: Partial<Record<Hand, Arm>> = {}): PoseSnapshot {
+function armPose(time: number, arms: Partial<Record<Hand, Arm>> = {}, hipConfidence = 1): PoseSnapshot {
   const snapshot = pose(time);
   const world = [...snapshot.worldLandmarks];
+  for (const index of [23, 24]) {
+    world[index] = { ...world[index]!, visibility: hipConfidence, presence: hipConfidence };
+  }
   for (const [hand, shoulder, elbow, wrist, outward] of [['left', 11, 13, 15, 1], ['right', 12, 14, 16, -1]] as const) {
     const arm = arms[hand] ?? GUARD;
     for (const [index, offset] of [[elbow, arm.elbow], [wrist, arm.wrist]] as const) {
@@ -52,12 +55,12 @@ function at(keys: readonly [number, Arm][], time: number): Arm {
 function run(
   detector: PunchDetector,
   keys: readonly [number, Arm][],
-  { fps = 30, from = 0, to = keys.at(-1)![0], hand = 'right' as Hand, phaseMs = 0 } = {},
+  { fps = 30, from = 0, to = keys.at(-1)![0], hand = 'right' as Hand, phaseMs = 0, hipConfidence = 1 } = {},
 ): PunchOutput[] {
   const outputs: PunchOutput[] = [];
   for (let frame = 0; from + phaseMs + (frame * 1000) / fps <= to; frame += 1) {
     const time = from + phaseMs + (frame * 1000) / fps;
-    const output = detector.update(armPose(time, { [hand]: at(keys, time) }), calibration());
+    const output = detector.update(armPose(time, { [hand]: at(keys, time) }, hipConfidence), calibration());
     if (output) outputs.push(output);
   }
   return outputs;
@@ -321,6 +324,15 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).toEqual(['onset', 'confirmed', 'onset', 'confirmed']);
   });
 
+  it('re-arms for a fast follow-up while the hips are cropped', () => {
+    const chamber: Arm = { elbow: { x: 0.05, y: 0.18, z: -0.05 }, wrist: { x: 0.22, y: 0.09, z: -0.08 } };
+    const outputs = run(new PunchDetector('right'), [
+      [0, GUARD], [300, GUARD], [450, STRAIGHT], [600, STRAIGHT], [700, chamber], [830, chamber],
+      [950, STRAIGHT], [1450, STRAIGHT], [1850, GUARD], [2250, GUARD],
+    ], { fps: 9, hipConfidence: 0.2 });
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed', 'onset', 'confirmed']);
+  });
+
   it('measures travel across a brief hesitation before the final extension', () => {
     const outputs = run(new PunchDetector('right'), [
       [0, GUARD], [300, GUARD], [900, mix(GUARD, STRAIGHT, 0.35)], [1250, mix(GUARD, STRAIGHT, 0.82)],
@@ -381,6 +393,20 @@ describe('PunchDetector', () => {
     const detector = new PunchDetector('right');
     const outputs = run(detector, keys, { fps: 15, to: 1400 });
     expect(kinds(outputs)).toContain('confirmed');
+  });
+
+  it('keeps a pre-bell outward peak when a faster straight return confirms after the bell', () => {
+    const detector = new PunchDetector('right');
+    const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [500, STRAIGHT], [600, GUARD], [1000, GUARD]];
+    const confirmations: { atMs: number; output: Extract<PunchOutput, { kind: 'confirmed' }> }[] = [];
+    for (let time = 0; time <= 700; time += 100) {
+      const output = detector.update(armPose(time, { right: at(keys, time) }), calibration());
+      if (output?.kind === 'confirmed') confirmations.push({ atMs: time, output });
+    }
+
+    expect(confirmations).toHaveLength(1);
+    expect(confirmations[0]!.atMs).toBeGreaterThan(550);
+    expect(confirmations[0]!.output.peakTimestampMs).toBeLessThan(550);
   });
 
 });

@@ -10,12 +10,13 @@ import {
 } from '../../mii/miiHead';
 import { DEFAULT_MII_FACE_SPEC, SKIN_PALETTE, type MiiFaceSpec } from '../../mii/miiSpec';
 import { merge, paint } from '../core/vertexPaint';
+import type { RunnerForm } from '../../kinematics/locomotion';
 
 export interface MiiRunner {
   /** Faces local -Z. The owner sets position and heading; the runner handles limbs, bob and lean. */
   root: THREE.Group;
   facePatch: MiiFaceMount;
-  animate(stridePhase: number, speed01: number, lean: number, celebration01?: number): void;
+  animate(stridePhase: number, speed01: number, lean: number, celebration01?: number, measuredForm?: RunnerForm): void;
 }
 
 export interface RunnerStyle { accent: number; shoes: number; stride: number; }
@@ -26,6 +27,7 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
   const body = new THREE.Group();
+  body.name = 'runnerBody';
   body.scale.setScalar(0.75);
   root.add(body);
 
@@ -72,15 +74,20 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
     new THREE.CapsuleGeometry(0.1, 0.2, 4, 12).rotateX(Math.PI / 2).scale(width, height, length);
 
   const limbs = [-1, 1].map((side) => {
+    const label = side < 0 ? 'left' : 'right';
     const hip = joint(side * 0.17, 0.9, body);
+    hip.name = `${label}Hip`;
     part(new THREE.CapsuleGeometry(0.13, 0.22, 4, 10), 0x35516e, -0.2, hip);
     const knee = joint(0, -0.42, hip);
+    knee.name = `${label}Knee`;
     part(new THREE.CapsuleGeometry(0.1, 0.24, 4, 10), skin, -0.2, knee);
     part(shoe(1.15, 0.75, 1), style.shoes, -0.42, knee, -0.07);
     part(shoe(1.2, 0.3, 1.04), 0xffffff, -0.48, knee, -0.07);
     const shoulder = joint(side * 0.4, 1.5, body);
+    shoulder.name = `${label}Shoulder`;
     part(new THREE.CapsuleGeometry(0.095, 0.18, 4, 10), shirtColor, -0.16, shoulder);
     const elbow = joint(0, -0.34, shoulder);
+    elbow.name = `${label}Elbow`;
     part(new THREE.CapsuleGeometry(0.075, 0.18, 4, 10), skin, -0.14, elbow);
     part(new THREE.SphereGeometry(0.11, 12, 10), skin, -0.32, elbow);
     return { side, hip, knee, shoulder, elbow };
@@ -97,26 +104,36 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
   return {
     root,
     facePatch,
-    animate(stridePhase, speed01, lean, celebration01 = 0) {
+    animate(stridePhase, speed01, lean, celebration01 = 0, measuredForm?: RunnerForm) {
       const effort = Math.min(1, speed01 * 1.4);
+      const channelVisible = (channel: 'torso01' | 'arms01' | 'legs01') => (measuredForm?.visibility?.[channel] ?? 1) >= 0.5;
+      const legsMeasured = measuredForm && channelVisible('legs01');
+      const armsMeasured = measuredForm && channelVisible('arms01');
+      const torsoMeasured = measuredForm && channelVisible('torso01');
+      const kneeScale = legsMeasured ? 0.45 + measuredForm.kneeLift01 * 1.1 : 1;
+      const armScale = armsMeasured ? 0.45 + measuredForm.armSwing01 * 1.1 : 1;
+      const bounceScale = torsoMeasured ? 0.35 + measuredForm.verticalBounce01 * 1.3 : 1;
+      const swayScale = torsoMeasured ? 0.35 + measuredForm.lateralSway01 * 1.3 : 1;
+      const elbowBoost = armsMeasured ? measuredForm.elbowBend01 * 0.65 : 0;
+      const torsoTwist = torsoMeasured ? measuredForm.torsoTwist * 0.28 : 0;
       for (const { side, hip, knee, shoulder, elbow } of limbs) {
         const phase = stridePhase + (side > 0 ? Math.PI : 0);
-        hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride;
+        hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride * kneeScale;
         // Knees only fold backwards, most while the leg swings forward.
-        knee.rotation.x = -Math.max(0, Math.cos(phase)) * 1.5 * effort;
-        shoulder.rotation.x = -Math.sin(phase) * 0.9 * effort;
+        knee.rotation.x = -Math.max(0, Math.cos(phase)) * 1.5 * effort * kneeScale;
+        shoulder.rotation.x = -Math.sin(phase) * 0.9 * effort * armScale;
         shoulder.rotation.z = side * 0.12;
-        elbow.rotation.x = 0.25 + effort * 1.1;
+        elbow.rotation.x = 0.25 + effort * (1.1 + elbowBoost);
         // A finish pose blends in as the runner slows, rather than snapping out of the stride.
         shoulder.rotation.z += side * 2.2 * celebration01;
         shoulder.rotation.x *= 1 - celebration01;
         elbow.rotation.x *= 1 - celebration01 * 0.7;
       }
       // Counter-rotation and a small side-to-side weight shift make each stride feel grounded.
-      body.rotation.y = Math.sin(stridePhase) * 0.09 * effort;
-      body.rotation.z = Math.sin(stridePhase) * 0.035 * effort;
-      body.position.x = Math.sin(stridePhase) * 0.025 * effort;
-      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.07 * effort;
+      body.rotation.y = Math.sin(stridePhase) * 0.09 * effort + torsoTwist;
+      body.rotation.z = Math.sin(stridePhase) * 0.035 * effort * swayScale;
+      body.position.x = Math.sin(stridePhase) * 0.025 * effort * swayScale;
+      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.07 * effort * bounceScale;
       root.rotation.x = -0.18 * speed01;
       root.rotation.z = lean;
     },
