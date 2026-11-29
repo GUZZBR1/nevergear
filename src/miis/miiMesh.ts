@@ -15,6 +15,8 @@ export interface MiiModel {
   readonly root: THREE.Group;
   /** `phase` advances during the walk; `amount` 0 keeps the Mii still. */
   pose(phase: number, amount: number): void;
+  /** One greeting: `progress` 0..1 raises an arm, waves it three times, and lowers it. */
+  wave(progress: number): void;
 }
 
 function material(color: string) {
@@ -103,6 +105,13 @@ export function createMiiModel(mii: SiteMii, textureSize = 128): MiiModel {
       arms[0].rotation.x = -swing;
       arms[1].rotation.x = swing;
       body.position.y = Math.abs(Math.cos(phase)) * 0.05 * amount;
+    },
+    wave(progress) {
+      const t = Math.min(1, Math.max(0, progress));
+      const lift = THREE.MathUtils.smoothstep(t, 0, 0.25) * (1 - THREE.MathUtils.smoothstep(t, 0.78, 1));
+      const swing = Math.sin(((t - 0.2) / 0.6) * Math.PI * 6) * 0.32;
+      arms[1].rotation.z = 0.28 + lift * (2.15 + swing);
+      head.rotation.z = -lift * 0.08;
     },
   };
 }

@@ -116,7 +116,7 @@ export function addHandLights(scene: THREE.Scene) {
 
 /** Colors hands and rim from the page's theme tokens. Returns whether the theme is light. */
 export function paintHands(element: Element, hands: readonly HandMesh[], rim: THREE.DirectionalLight): boolean {
-  const paper = cssColor(element, '--paper', '#f4f8fa');
+  const paper = cssColor(element, '--paper', '#e7f4fb');
   const ink = new THREE.Color(cssColor(element, '--ink', '#05090c'));
   const accent = new THREE.Color(cssColor(element, '--accent', '#ade4f8'));
   const light = luminance(parseRgb(paper)) > 0.5;
