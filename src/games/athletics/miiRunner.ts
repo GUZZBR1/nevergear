@@ -10,12 +10,13 @@ import {
 } from '../../mii/miiHead';
 import { DEFAULT_MII_FACE_SPEC, SKIN_PALETTE, type MiiFaceSpec } from '../../mii/miiSpec';
 import { merge, paint } from '../core/vertexPaint';
+import type { RunnerForm } from '../../kinematics/locomotion';
 
 export interface MiiRunner {
   /** Faces local -Z. The owner sets position and heading; the runner handles limbs, bob and lean. */
   root: THREE.Group;
   facePatch: MiiFaceMount;
-  animate(stridePhase: number, speed01: number, lean: number, celebration01?: number): void;
+  animate(stridePhase: number, speed01: number, lean: number, celebration01?: number, measuredForm?: RunnerForm): void;
 }
 
 export interface RunnerStyle { accent: number; shoes: number; stride: number; }
@@ -97,26 +98,32 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
   return {
     root,
     facePatch,
-    animate(stridePhase, speed01, lean, celebration01 = 0) {
+    animate(stridePhase, speed01, lean, celebration01 = 0, measuredForm?: RunnerForm) {
       const effort = Math.min(1, speed01 * 1.4);
+      const kneeScale = measuredForm ? 0.45 + measuredForm.kneeLift01 * 1.1 : 1;
+      const armScale = measuredForm ? 0.45 + measuredForm.armSwing01 * 1.1 : 1;
+      const bounceScale = measuredForm ? 0.35 + measuredForm.verticalBounce01 * 1.3 : 1;
+      const swayScale = measuredForm ? 0.35 + measuredForm.lateralSway01 * 1.3 : 1;
+      const elbowBoost = measuredForm ? measuredForm.elbowBend01 * 0.65 : 0;
+      const torsoTwist = measuredForm ? measuredForm.torsoTwist * 0.28 : 0;
       for (const { side, hip, knee, shoulder, elbow } of limbs) {
         const phase = stridePhase + (side > 0 ? Math.PI : 0);
-        hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride;
+        hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride * kneeScale;
         // Knees only fold backwards, most while the leg swings forward.
-        knee.rotation.x = -Math.max(0, Math.cos(phase)) * 1.5 * effort;
-        shoulder.rotation.x = -Math.sin(phase) * 0.9 * effort;
+        knee.rotation.x = -Math.max(0, Math.cos(phase)) * 1.5 * effort * kneeScale;
+        shoulder.rotation.x = -Math.sin(phase) * 0.9 * effort * armScale;
         shoulder.rotation.z = side * 0.12;
-        elbow.rotation.x = 0.25 + effort * 1.1;
+        elbow.rotation.x = 0.25 + effort * (1.1 + elbowBoost);
         // A finish pose blends in as the runner slows, rather than snapping out of the stride.
         shoulder.rotation.z += side * 2.2 * celebration01;
         shoulder.rotation.x *= 1 - celebration01;
         elbow.rotation.x *= 1 - celebration01 * 0.7;
       }
       // Counter-rotation and a small side-to-side weight shift make each stride feel grounded.
-      body.rotation.y = Math.sin(stridePhase) * 0.09 * effort;
-      body.rotation.z = Math.sin(stridePhase) * 0.035 * effort;
-      body.position.x = Math.sin(stridePhase) * 0.025 * effort;
-      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.07 * effort;
+      body.rotation.y = Math.sin(stridePhase) * 0.09 * effort + torsoTwist;
+      body.rotation.z = Math.sin(stridePhase) * 0.035 * effort * swayScale;
+      body.position.x = Math.sin(stridePhase) * 0.025 * effort * swayScale;
+      body.position.y = Math.abs(Math.sin(stridePhase)) * 0.07 * effort * bounceScale;
       root.rotation.x = -0.18 * speed01;
       root.rotation.z = lean;
     },
