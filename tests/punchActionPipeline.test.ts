@@ -146,3 +146,21 @@ describe('punch echo between the arms', () => {
     expect(oneTwo(left, right)).toEqual([hand]);
   });
 });
+
+describe('punch onset between the arms', () => {
+  it.each([['left', 1, 0.75], ['right', 0.75, 1]] as const)('announces only the %s arm when its elbow opens faster', (hand, leftShare, rightShare) => {
+    const pipeline = new ActionPipeline();
+    const starts: string[] = [];
+    for (let time = 0; time <= 900; time += 33) {
+      const extension = Math.min(1, Math.max(0, (time - 300) / 150));
+      const right = rightArm(time, extension * rightShare);
+      const world = [...right.worldLandmarks];
+      const left = rightArm(time, extension * leftShare).worldLandmarks;
+      for (const [from, to] of [[14, 13], [16, 15]] as const) world[to] = { ...left[from]!, x: world[11]!.x };
+      for (const event of pipeline.update({ ...right, worldLandmarks: world }, calibration()).events) {
+        if (event.type === 'punch-start') starts.push(event.hand);
+      }
+    }
+    expect(starts).toEqual([hand]);
+  });
+});

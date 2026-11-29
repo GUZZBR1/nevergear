@@ -28,7 +28,8 @@ export interface PunchDiagnostics {
  * `confirmed` is the measured punch, emitted once extension and forward travel are both proven.
  */
 export type PunchOutput =
-  | { kind: 'onset'; timestampMs: number }
+  /** `elbowOpeningRate` is how hard the arm is extending, to tell it from the other arm's echo. */
+  | { kind: 'onset'; timestampMs: number; elbowOpeningRate: number }
   | ({ kind: 'confirmed' } & PunchSignal);
 
 /**
@@ -277,7 +278,8 @@ export class PunchDetector {
     ) / dt;
 
     if (this.mode === 'ready') {
-      const extending = (current.cosine - previous.cosine) / dt >= PUNCH_THRESHOLDS.onsetElbowCosineRatePerSec;
+      const elbowOpeningRate = (current.cosine - previous.cosine) / dt;
+      const extending = elbowOpeningRate >= PUNCH_THRESHOLDS.onsetElbowCosineRatePerSec;
       const fastEnough = speed >= PUNCH_THRESHOLDS.onsetForwardSpeed
         || (wristSpeed >= PUNCH_THRESHOLDS.onsetForwardSpeed && speed >= PUNCH_THRESHOLDS.onsetForwardComponentSpeed);
       if (suppressOnset || !extending || !fastEnough || time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) return undefined;
@@ -318,7 +320,7 @@ export class PunchDetector {
       };
       this.mode = 'punch';
       this.lastPunchAt = time;
-      return { kind: 'onset', timestampMs: time };
+      return { kind: 'onset', timestampMs: time, elbowOpeningRate };
     }
 
     if (this.mode === 'punch' && this.pending) {

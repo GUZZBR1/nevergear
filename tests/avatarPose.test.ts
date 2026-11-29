@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PoseSnapshot } from '../src/cv/protocol';
-import { readArmPose } from '../src/kinematics/avatarPose';
+import { ArmPoseReader, readArmPose } from '../src/kinematics/avatarPose';
 
 type P = [number, number, number];
 /** Right arm only: shoulder, elbow, wrist; the left shoulder sits to the image's other side. */
@@ -34,5 +34,15 @@ describe('readArmPose', () => {
 
   it('has no opinion about a hidden wrist', () => {
     expect(readArmPose(pose([0.4, 0.55, 0], [0.4, 0.7, 0], 0.2), 'right')).toBeUndefined();
+  });
+});
+
+describe('ArmPoseReader', () => {
+  it('keeps measuring in the same widths while the trunk turns side-on', () => {
+    const reader = new ArmPoseReader();
+    const facing = pose([0.3, 0.4, 0], [0.2, 0.4, 0]);
+    const before = reader.read(facing).right!.side;
+    const turned = { ...facing, timestampMs: 100, landmarks: facing.landmarks.map((point, index) => (index === 11 ? { ...point, x: 0.42 } : point)) };
+    expect(reader.read(turned).right!.side).toBeCloseTo(before, 1);
   });
 });
