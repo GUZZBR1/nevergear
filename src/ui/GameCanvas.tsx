@@ -59,6 +59,7 @@ export interface GameEngineHandle {
   setPoseTracking?(tracking: string, atMs: number): void;
   setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
   setEffort?(effort: number, sampleAtMs?: number | null): void;
+  setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
   setTossObservation?(frame: TossPoseFrame): void;
@@ -77,10 +78,6 @@ export interface GameEngineHandle {
   setReducedMotion?(reduced: boolean): void;
   onKeyUp?(key: string): void;
   dispose(): void;
-}
-
-export interface GameEngineHandle {
-  setLocomotion?(reading: LocomotionReading): void;
 }
 
 export interface IronManResult {
