@@ -18,6 +18,7 @@ const SiteAsciiHand = lazy(() => import('../components/SiteAsciiHand'));
 const SiteMiiPlaza = lazy(() => import('../components/SiteMiiPlaza'));
 
 const FOOTER_ROUTES = /^\/(vision|papers|product)?\/?$/;
+const MINIMAL_FOOTER_ROUTES = /^\/(vision|papers)\/?$/;
 
 export default function App() {
   const location = useLocation();
@@ -93,8 +94,8 @@ export default function App() {
           <Route path="/app" element={<ArenaShell />} />
           <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-            {/* One footer for the site's top-level pages; inside Suspense so it never shows above a loading page. */}
-            {FOOTER_ROUTES.test(location.pathname) && <SiteFooter />}
+            {/* One footer for the site's top-level pages (compact on vision and papers); inside Suspense so it never shows above a loading page. */}
+            {FOOTER_ROUTES.test(location.pathname) && <SiteFooter variant={MINIMAL_FOOTER_ROUTES.test(location.pathname) ? 'minimal' : 'full'} />}
           </Suspense>
         </RouteLoadBoundary>
       </m.div>

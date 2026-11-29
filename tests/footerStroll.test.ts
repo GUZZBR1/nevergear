@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { poke, type Stroller, stepStroller, TRICK_SECONDS } from '../src/components/footerStroll';
+import { edgeLane, poke, type Stroller, stepStroller, TRICK_SECONDS } from '../src/components/footerStroll';
 
 describe('footer stroller', () => {
   const lane = [10, 500] as const;
@@ -27,5 +27,20 @@ describe('footer stroller', () => {
       return s.trick;
     });
     expect(played).toEqual(['wave', 'jump', 'spin']);
+  });
+});
+
+describe('edgeLane', () => {
+  it('keeps every walker near its own edge, without overlap', () => {
+    const [outer, right, inner] = [0, 1, 2].map((index) => edgeLane(index, 1200, 2));
+    expect(outer[1]).toBeLessThan(inner[0]);
+    expect(inner[1]).toBeLessThan(240);
+    expect(right[0]).toBeGreaterThan(960);
+    expect(right[1]).toBeLessThan(1200);
+  });
+
+  it('stays out of the middle of a narrow screen', () => {
+    expect(edgeLane(0, 360, 1)[1]).toBeLessThan(90);
+    expect(edgeLane(1, 360, 1)[0]).toBeGreaterThan(270);
   });
 });

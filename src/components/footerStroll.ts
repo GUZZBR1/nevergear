@@ -42,3 +42,12 @@ export function stepStroller(stroller: Stroller, dt: number, [min, max]: readonl
   if (stroller.x <= min) stroller.direction = 1;
   stroller.x = Math.min(max, Math.max(min, stroller.x));
 }
+
+/** Lane at one edge of a floor `width` px wide: even indexes go left, odd ones right, outermost first. */
+export function edgeLane(index: number, width: number, perSide: number): [number, number] {
+  const zone = Math.min(220, Math.max(56, width * 0.18));
+  const slice = zone / perSide;
+  const from = 16 + slice * (Math.floor(index / 2) % perSide);
+  const to = from + Math.max(0, slice - 12);
+  return index % 2 ? [width - to, width - from] : [from, to];
+}

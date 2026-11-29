@@ -5,15 +5,19 @@ import { CPU_MIIS } from '../miis/miiCatalog';
 import { createMiiLights, createMiiModel } from '../miis/miiMesh';
 import { siteMiiFromProfile } from '../miis/siteMii';
 import { createFooterScenery, groundY } from './footerScenery';
-import { poke, type Stroller, stepStroller, TRICK_SECONDS } from './footerStroll';
+import { edgeLane, poke, type Stroller, stepStroller, TRICK_SECONDS } from './footerStroll';
 
 const SCALE = 36;
 const MARGIN = 28;
 const CAST = 5;
+// Without the meadow the Miis stay at the two edges: two per side, one per side on narrow screens.
+const EDGE_CAST = 4;
+const NARROW = 640;
+const FLOOR = 6;
 const HIT_RADIUS = 34;
 
-/** The footer landscape with catalog Miis walking on it. Draws only while `active`. */
-export default function FooterScene({ active }: { active: boolean }) {
+/** Catalog Miis walking on the footer landscape, or at its edges without one. Draws only while `active`. */
+export default function FooterScene({ active, meadow = true }: { active: boolean; meadow?: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   const wakeRef = useRef<() => void>(() => {});
@@ -35,7 +39,7 @@ export default function FooterScene({ active }: { active: boolean }) {
     camera.position.z = 100;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    const actors = CPU_MIIS.slice(1, 1 + CAST).map((profile, index) => {
+    const actors = CPU_MIIS.slice(1, 1 + (meadow ? CAST : EDGE_CAST)).map((profile, index) => {
       const model = createMiiModel(siteMiiFromProfile(profile));
       model.root.scale.multiplyScalar(SCALE);
       scene.add(model.root);
@@ -45,15 +49,17 @@ export default function FooterScene({ active }: { active: boolean }) {
 
     let width = 1;
     let height = 1;
-    // Each Mii keeps to its own slice of the meadow, so they spread out and never pile up.
+    // Each Mii keeps to its own slice of the floor, so they spread out and never pile up.
     const lane = (index: number): [number, number] => {
+      if (!meadow) return edgeLane(index, width, width < NARROW ? 1 : 2);
       const slice = (width - MARGIN * 2) / CAST;
       return [MARGIN + slice * index + 8, MARGIN + slice * (index + 1) - 8];
     };
     let scenery: ReturnType<typeof createFooterScenery> | null = null;
     let time = 0;
     const pointer = { x: -1e4, y: -1e4 };
-    const feet = (x: number) => height - (groundY(x, width) + SCALE);
+    const ground = (x: number) => (meadow ? groundY(x, width) : FLOOR);
+    const feet = (x: number) => height - (ground(x) + SCALE);
     const draw = (dt: number) => {
       time += dt;
       for (const [i, cloud] of (scenery?.clouds ?? []).entries()) cloud.position.x += Math.sin(time * 0.12 + i * 2) * dt * 3;
@@ -72,7 +78,7 @@ export default function FooterScene({ active }: { active: boolean }) {
         if (busy) yaw = THREE.MathUtils.clamp((pointer.x - stroller.x) / 120, -0.6, 0.6);
         if (busy && stroller.trick === 'spin') yaw = t * Math.PI * 2;
         model.root.rotation.set(0.12, yaw, 0);
-        model.root.position.set(stroller.x, groundY(stroller.x, width) - 4 + hop, 20);
+        model.root.position.set(stroller.x, ground(stroller.x) - 4 + hop, 20);
       }
       renderer.render(scene, camera);
     };
@@ -89,8 +95,11 @@ export default function FooterScene({ active }: { active: boolean }) {
         scene.remove(scenery.root);
         disposeObjectTree(scenery.root);
       }
-      scenery = createFooterScenery(width, height);
-      scene.add(scenery.root);
+      if (meadow) {
+        scenery = createFooterScenery(width, height);
+        scene.add(scenery.root);
+      }
+      for (const actor of actors) actor.model.root.visible = meadow || width >= NARROW || actor.index < 2;
       for (const actor of actors) {
         const [min, max] = lane(actor.index);
         actor.stroller.x = placed
@@ -116,7 +125,7 @@ export default function FooterScene({ active }: { active: boolean }) {
       const box = host.getBoundingClientRect();
       const x = event.clientX - box.left;
       const y = event.clientY - box.top;
-      return actors.find((actor) => Math.hypot(x - actor.stroller.x, y - feet(actor.stroller.x)) < HIT_RADIUS);
+      return actors.find((actor) => actor.model.root.visible && Math.hypot(x - actor.stroller.x, y - feet(actor.stroller.x)) < HIT_RADIUS);
     };
     const hover = (event: PointerEvent) => {
       host.style.cursor = under(event) ? 'pointer' : '';
@@ -155,7 +164,7 @@ export default function FooterScene({ active }: { active: boolean }) {
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, []);
+  }, [meadow]);
 
   useEffect(() => {
     activeRef.current = active;
