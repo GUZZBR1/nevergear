@@ -26,6 +26,7 @@ function LanguageSwitchButton() {
 const captures = vi.hoisted(() => ({
   gameProps: undefined as { onExit?: () => void; onEngine?: (engine: unknown) => void; sport: string; goal?: number; ironMan?: { onComplete: (result: { sport: 'athletics' | 'tennis' | 'boxing'; detail: string }) => void } } | undefined,
   onPose: undefined as ((snapshot: PoseSnapshot) => void) | undefined,
+  gameRenders: 0,
   handBegins: 0,
   handPauses: 0,
   poseBegins: 0,
@@ -35,13 +36,17 @@ const captures = vi.hoisted(() => ({
 vi.mock('../src/ui/NevergearSplash', () => ({ NevergearSplash: () => null }));
 vi.mock('../src/ui/PoseOverlay', () => ({ drawPose: vi.fn() }));
 
-beforeEach(() => localStorage.setItem('nevergear-lang', 'pt'));
+beforeEach(() => {
+  localStorage.setItem('nevergear-lang', 'pt');
+  captures.gameRenders = 0;
+});
 
 vi.mock('../src/ui/GameCanvas', async () => {
   const React = await import('react');
   return {
     GameCanvas: (props: typeof captures.gameProps) => {
       captures.gameProps = props;
+      captures.gameRenders += 1;
       return React.createElement('div');
     },
   };
@@ -247,21 +252,32 @@ it('preserves and saves a guided recording across arena language switches', asyn
 
     await act(async () => {
       captures.onPose?.(pose(1000));
-      captures.onPose?.(pose(2000));
+      captures.onPose?.(pose(1050));
+      captures.onPose?.(pose(1100));
     });
-    expect(container.querySelector('.recording-prompt')?.textContent).toBeTruthy();
+    expect(container.querySelector('.recording-prompt')?.textContent).toContain(
+      'Move into position and stand in the center · 5',
+    );
+
+    const rendersBeforeUnchangedFrame = captures.gameRenders;
+    await act(async () => {
+      captures.onPose?.(pose(1150));
+    });
+    expect(captures.gameRenders).toBe(rendersBeforeUnchangedFrame);
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="toggle-lang"]')!.click();
     });
-    expect(container.querySelector('.recording-prompt')).not.toBeNull();
+    const promptAfterSwitch = container.querySelector('.recording-prompt')?.textContent;
+    expect(promptAfterSwitch).toContain('Vá para a sua posição e fique no centro · 5');
+    expect(promptAfterSwitch).not.toContain('Move into position and stand in the center');
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
     });
 
     expect(downloadSpy).toHaveBeenCalledTimes(1);
-    expect(downloadSpy.mock.calls[0]![0].frameCount).toBe(2);
+    expect(downloadSpy.mock.calls[0]![0].frameCount).toBe(4);
     expect(container.querySelector('.recording-prompt')).toBeNull();
   } finally {
     await act(async () => { root.unmount(); });

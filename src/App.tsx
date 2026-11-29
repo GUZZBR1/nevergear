@@ -40,6 +40,8 @@ type RecordingPromptState =
   | { kind: 'starting' }
   | { kind: 'segment'; prompt: Bilingual; seconds: number };
 
+const STARTING_RECORDING_PROMPT: RecordingPromptState = { kind: 'starting' };
+
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
 const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
   received: 0,
@@ -254,7 +256,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
         script,
         scriptIdentity,
       });
-      setRecordingPrompt({ kind: 'starting' });
+      setRecordingPrompt(STARTING_RECORDING_PROMPT);
     };
     window.addEventListener('keydown', toggle);
     return () => {
@@ -313,8 +315,19 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, recordedFrame);
       if (recorderRef.current) {
         const current = recorderRef.current.push(recordedFrame);
-        if (current) setRecordingPrompt({ kind: 'segment', prompt: current.segment.prompt, seconds: Math.ceil(current.remainingMs / 1000) });
-        else finishRecording();
+        if (current) {
+          const seconds = Math.ceil(current.remainingMs / 1000);
+          setRecordingPrompt((prev) =>
+            prev?.kind === 'segment' &&
+            prev.seconds === seconds &&
+            (prev.prompt === current.segment.prompt ||
+              (prev.prompt.pt === current.segment.prompt.pt && prev.prompt.en === current.segment.prompt.en))
+              ? prev
+              : { kind: 'segment', prompt: current.segment.prompt, seconds },
+          );
+        } else {
+          finishRecording();
+        }
       }
       setHeadCut(frame.headCut);
       setTracking(frame.trackingLabel);

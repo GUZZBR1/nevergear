@@ -255,7 +255,7 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     expect(replies.some((reply) => reply.type === 'HAND' && reply.requestId === 1)).toBe(true);
   });
 
-  it('cancels an in-flight pose worker initialization if DISPOSE reaches the worker before termination', async () => {
+  it('cleans up PoseClient.dispose() mid-init even when immediate worker.terminate() discards queued DISPOSE', async () => {
     type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
     let resolveCreate!: (task: MockTask) => void;
     const lateTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
@@ -267,16 +267,103 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     );
 
     await import('../packages/core/src/providers/pose.worker');
-    const initPromise = worker.onmessage!({
-      data: { type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' },
-    } as MessageEvent<WorkerRequest>);
+    const { PoseClient } = await import('../packages/core/src/providers/poseClient');
+
+    let workerReceivedDispose = false;
+    class TerminatingWorker {
+      onmessage: ((event: MessageEvent<WorkerReply>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      terminated = false;
+
+      constructor() {
+        worker.postMessage = vi.fn((reply: WorkerReply) => {
+          if (!this.terminated) this.onmessage?.({ data: reply } as MessageEvent<WorkerReply>);
+        });
+      }
+
+      postMessage(message: WorkerRequest): void {
+        queueMicrotask(() => {
+          if (this.terminated) return;
+          if (message.type === 'DISPOSE') workerReceivedDispose = true;
+          void worker.onmessage?.({ data: message } as MessageEvent<WorkerRequest>);
+        });
+      }
+
+      terminate(): void {
+        this.terminated = true;
+      }
+    }
+
+    let createdWorker!: TerminatingWorker;
+    vi.stubGlobal(
+      'Worker',
+      class extends TerminatingWorker {
+        constructor() {
+          super();
+          createdWorker = this;
+        }
+      },
+    );
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+
+    const client = new PoseClient({ wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' });
+    const callbacks = { onPose: vi.fn(), onStatus: vi.fn() };
+    const initPromise = client.init(callbacks, 'CPU');
     await vi.waitFor(() => expect(resolveCreate).toBeTypeOf('function'));
 
-    await worker.onmessage!({ data: { type: 'DISPOSE' } } as MessageEvent<WorkerRequest>);
-    resolveCreate(lateTask);
-    await initPromise;
+    client.dispose();
 
+    expect(createdWorker.terminated).toBe(true);
+    expect(createdWorker.onmessage).toBeNull();
+    expect(createdWorker.onerror).toBeNull();
+    await expect(initPromise).rejects.toThrow(/disposed before initialization/i);
+    expect(workerReceivedDispose).toBe(false);
+
+    resolveCreate(lateTask);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(client.isReady).toBe(false);
+    expect(callbacks.onStatus).not.toHaveBeenCalledWith('ready', expect.anything());
+  });
+
+  it('closes a superseded pose landmarker when a newer INIT replaces an in-flight initialization', async () => {
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let resolveFirst!: (task: MockTask) => void;
+    const lateTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
+    const activeTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
+    mediaPipe.createFromOptions
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(activeTask);
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { fillRect: vi.fn() };
+        }
+      },
+    );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const firstInit = worker.onmessage!({
+      data: { type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' },
+    } as MessageEvent<WorkerRequest>);
+    await vi.waitFor(() => expect(resolveFirst).toBeTypeOf('function'));
+
+    await worker.onmessage!({
+      data: { type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' },
+    } as MessageEvent<WorkerRequest>);
+    resolveFirst(lateTask);
+    await firstInit;
+
+    const replies = worker.postMessage.mock.calls.map(([reply]) => reply as WorkerReply);
     expect(lateTask.close).toHaveBeenCalledOnce();
-    expect(worker.postMessage).not.toHaveBeenCalled();
+    expect(activeTask.close).not.toHaveBeenCalled();
+    expect(replies.filter((reply) => reply.type === 'READY')).toHaveLength(1);
   });
 });
