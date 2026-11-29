@@ -1,0 +1,57 @@
+# Core test-only subsystems + duplicated English articles — decision document
+
+> **Status: decision request, awaiting owner approval. Nothing has been deleted.**
+> Written against `main` @ `55e2cad`. Consumer evidence: `grep` for each exported class name across `src/` — a hit in strings/lazy/worker context would count as alive; none was found for the modules below unless noted.
+
+## Part 1 — `@nevergear/spatial-core` modules with no production consumer
+
+| Module (file) | Lines | Production consumer? | Note |
+|---|---|---|---|
+| `intent/handIntentEngine.ts` | 107 | **none** | composes pinch/flick/bimanual into one intent stream |
+| `intent/pinchClutch.ts` | 61 | **none** (class names unused in `src/`) | used internally by handIntentEngine |
+| `intent/bimanualControls.ts` | 126 | **none** (`BimanualSeparationTracker`/`MagneticSnapFilter` unused in `src/`) | exported from core index |
+| `ml/dtwRecognizer.ts` | 255 | **none** | DTW gesture recognition |
+| `ml/gestureRecorder.ts` | 67 | **none** | records gestures for DTW templates |
+| `ml/handGestureFeatures.ts` | 60 | **none** | feature extraction for DTW |
+| `ml/posePrototype.ts` | 129 | **none** | prototype-based pose classification |
+| `runtime/spatialInputBus.ts` | 38 | **none** | event bus for spatial input |
+| `runtime/spatialRuntime.ts` | 267 | **none** — confirmed by `docs/architecture-progress.md` ("exported + tested but no production caller") | the composition root of the above |
+| **Total test-only** | **~1,110** | | all covered by unit tests, none reachable from the app |
+
+**Alive, do not touch:** `RotationalFlickDetector` (`intent/rotationalFlickDetector.ts`) is imported by `src/kinematics/handCursor.ts`; `OneEuroFilter`, `PalmBasis`, the providers and the pose/hand workers are the production backbone.
+
+### Options and costs
+
+**Option A — keep as an intentional library.**
+Cost: ~1,110 lines of maintained surface in a package whose build runs on every `pretest`; cognitive load of a phantom architecture (new contributors assume the runtime is wired in). Benefit: zero churn; the modules are tested, pure, and may be the intended future input architecture (the spatial-runtime design reads like the planned successor of the hand-cursor wiring in `src/kinematics/`).
+
+**Option B — move to `tests/` (or a `packages/core/lab/` non-published tree).**
+Cost: medium — the modules have real unit tests that would move with them; the core package index shrinks to what the app actually uses, making the dependency truth visible. Benefit: keeps the code available for the future without pretending it is production API. Risk: npm package surface changes (irrelevant — the package is private to this repo).
+
+**Option C — delete.**
+Cost: irreversible-ish (recoverable from git history, but effectively dead). Benefit: largest simplification. Loss: the DTW/prototype gesture-recognition stack is the only existing scaffolding for custom gesture training — if the roadmap includes user-defined gestures, this is the seed.
+
+**Recommendation: B if the roadmap does not include spatial-runtime adoption within a release cycle, A if it does.** Ask the owner: is `SpatialRuntime` the planned input architecture? If yes — keep and wire, do not prune. If the answer is "not soon" — move to `lab/` so the production graph is honest. Deleting (C) is not recommended: the code is tested, pure, and small.
+
+## Part 2 — duplicated English articles
+
+Each of the 5 English research articles exists twice:
+
+- `docs/research/0X-*.md` — figure links `figures/en/*.svg`
+- `src/data/articles-en/0X-*.md` — **the copy actually bundled into the site**, figure links `figures/*.svg`
+
+Measured: the pairs differ **only** in figure paths — exactly 3 rewritten `![]()` lines per pair (6 diff lines), zero prose differences today. No sync script exists — the copies are hand-maintained, and `scripts/check-articles.mjs` verifies presence/bundling but **not** that the two copies' prose stays identical, so drift is only a matter of time.
+
+### Decision requested
+
+**Canonical source: `src/data/articles-en/*.md`** (the live copy). Recommended mechanics:
+
+1. `docs/research/` keeps only the Portuguese working notes/figure sources it already holds; the English duplicates are replaced by a generated artifact or a pointer.
+2. Figure path difference is mechanical: a small sync script (or the existing `research-figures` pipeline) copies `src/data/articles-en/` → `docs/research/` rewriting `figures/` → `figures/en/` — or simply drops the docs copies entirely, since the articles' reader is the site.
+3. `check-articles` gains a prose-equality assertion (after path normalization) so the copies can never silently diverge.
+
+The reverse direction (canonical in `docs/`) is equivalent in cost — what matters is picking one and enforcing it. The deciding factor: `src/data/articles-en/` is what ships; `docs/research/` imports into nothing.
+
+## What this slice deliberately does not do
+
+No core module deleted, no article copy removed, no sync script written — all pending the owner's decision above.

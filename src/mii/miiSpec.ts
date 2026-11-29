@@ -287,7 +287,7 @@ export function savePlayerMii(spec: MiiFaceSpec): boolean {
 }
 
 /** 32-bit FNV-1a, stable across platforms because every multiplication is coerced to uint32. */
-export function fnv1a(seed: string): number {
+function fnv1a(seed: string): number {
   let hash = 0x811c9dc5;
   for (let index = 0; index < seed.length; index += 1) {
     hash ^= seed.charCodeAt(index);
@@ -296,7 +296,7 @@ export function fnv1a(seed: string): number {
   return hash >>> 0;
 }
 
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

@@ -14,9 +14,9 @@
  *   width and ball speed, never from the opponent hitting unforced errors.
  */
 
-export type OpponentSide = 'player' | 'opponent';
+type OpponentSide = 'player' | 'opponent';
 
-export interface OpponentAiConfig {
+interface OpponentAiConfig {
   /** Skill clamp range for adaptation; the AI never leaves it. */
   readonly minSkill: number;
   readonly maxSkill: number;
@@ -61,7 +61,7 @@ export interface OpponentAiState {
   readonly placements?: readonly (-1 | 1)[];
 }
 
-export type OpponentDecision =
+type OpponentDecision =
   | {
       readonly kind: 'no-return';
       /** Chance that was rolled against — exposed for tuning and tests. */
@@ -147,7 +147,7 @@ export function opponentCanReach(opponentX: number, ballX: number, reach: number
 }
 
 /** Physical reach in the same court coordinates used to draw the opponent. */
-export interface OpponentContactGeometry {
+interface OpponentContactGeometry {
   readonly x: number;
   readonly z: number;
   readonly lateralReach: number;
@@ -166,7 +166,7 @@ export function canContactBall(
     && position.y >= geometry.minimumHeight && position.y <= geometry.maximumHeight;
 }
 
-export interface OpponentMotionState {
+interface OpponentMotionState {
   readonly x: number;
   readonly velocity: number;
 }

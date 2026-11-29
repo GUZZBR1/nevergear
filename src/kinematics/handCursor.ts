@@ -30,14 +30,14 @@ export interface MenuHandSnapshot {
   workerFps?: number;
 }
 
-export interface HandCursorZone {
+interface HandCursorZone {
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
 }
 
-export interface HandCursorOptions {
+interface HandCursorOptions {
   activeZone?: HandCursorZone;
   syncDurationMs?: number;
   maxFrameGapMs?: number;

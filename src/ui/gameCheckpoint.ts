@@ -14,7 +14,7 @@ import type { GameHudState } from '../games/core/hud';
  * The slice of `GameCanvas`'s union this rule reads. `tennis` comes from the core HUD contract;
  * the rest is composed by the UI exactly as the game unions declare it.
  */
-export interface CheckpointHud {
+interface CheckpointHud {
   tennis?: GameHudState['tennis'];
   /** Athletics/track result, present once the race is over. */
   finished?: unknown;

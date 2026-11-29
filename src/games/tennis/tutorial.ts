@@ -9,7 +9,7 @@ export const LEARNING_TRAVEL = 1.6;
 const DEFAULT_TRAVEL = 1.9;
 
 type Side = 'forehand' | 'backhand';
-export type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
+type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
 const oppositeHand = (hand: Hand): Hand => hand === 'left' ? 'right' : 'left';
 
 const STEPS: readonly { kind: StepKind; needed: number; title: { pt: string; en: string }; hint: { pt: string; en: string } }[] = [

@@ -1,6 +1,6 @@
 import type { Bilingual } from '../i18n';
 
-export interface HistoricDrawing {
+interface HistoricDrawing {
   artist: Bilingual;
   year: string;
   title: Bilingual;

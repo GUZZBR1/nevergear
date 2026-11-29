@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
-export const AUTO_UPGRADE_ROUTE = '/__auto-upgrade';
+const AUTO_UPGRADE_ROUTE = '/__auto-upgrade';
 const MAX_BYTES = 100 * 1024 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 

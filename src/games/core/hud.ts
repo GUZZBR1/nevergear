@@ -5,7 +5,7 @@
 export interface HudFeedback {
   id: number;
   text: string;
-  kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral';
+  kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral' | 'blocked' | 'evaded';
 }
 
 /** Which movement a warm-up banner asks for; the UI draws a pictogram for it. */
@@ -91,7 +91,7 @@ export function hudStatesEqual(a: unknown, b: unknown): boolean {
  * Publishes HUD states only when their value changes, so an idle tick never
  * re-renders React. Each game owns one publisher for its own HUD type.
  */
-export interface HudPublisher<T> {
+interface HudPublisher<T> {
   publish(state: T): void;
 }
 
@@ -115,13 +115,16 @@ function snapshotHudValue<T>(value: T): T {
  */
 const SNAPSHOT_EVERY = 64;
 
+/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
+export const HUD_MIN_INTERVAL_MS = 80;
+
 /**
  * A HUD publisher that also rate-limits how often it actually publishes. The games only *compute*
  * a HUD state when a cheap trigger fires and call `publish` on every fixed step; without a ceiling
  * a changing scoreboard would re-render React 60 times a second even though the screen cannot show
  * it. Publishing still depends on a value change, so an idle game stays completely quiet.
  */
-export interface ThrottledHudPublisher<T> {
+interface ThrottledHudPublisher<T> {
   publish(state: T, atMs: number): void;
 }
 

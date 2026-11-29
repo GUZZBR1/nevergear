@@ -6,3 +6,9 @@ export function diagnosticsEnabled(search: string = globalThis.location?.search 
   const params = new URLSearchParams(search);
   return dev || params.has('debug') || params.has('fotos');
 }
+
+/** The event-only boxing verdict trace is available in development or with explicit URL opt-in. */
+export function boxingTraceEnabled(search: string = globalThis.location?.search ?? '', dev = import.meta.env.DEV): boolean {
+  const params = new URLSearchParams(search);
+  return dev || params.get('boxingTrace') === '1';
+}

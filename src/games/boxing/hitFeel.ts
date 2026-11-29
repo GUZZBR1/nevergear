@@ -5,7 +5,7 @@
  */
 export type HitKind = 'hit' | 'heavy' | 'counter' | 'blocked' | 'taken' | 'ko';
 
-export interface HitFeel {
+interface HitFeel {
   /** Animation freeze at contact. */
   stopS: number;
   /** Peak camera shake, metres. */

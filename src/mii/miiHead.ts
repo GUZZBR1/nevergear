@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HAIR_PALETTE, type MiiFaceSpec } from './miiSpec';
 
-export const MII_HEAD_CENTER_Y = 2.04;
+const MII_HEAD_CENTER_Y = 2.04;
 export const MII_HEAD_RADIUS = 0.4;
 
 const HEAD_SHAPES = [
@@ -144,7 +144,7 @@ let sharedFacePatchGeometry: THREE.BufferGeometry | undefined;
  * Front spherical arc centred on local -Z. The geometry is immutable and shared by every Mii;
  * if a scene disposal releases its GPU copy, Three simply uploads the same immutable data again.
  */
-export function miiFacePatchGeometry(): THREE.BufferGeometry {
+function miiFacePatchGeometry(): THREE.BufferGeometry {
   if (!sharedFacePatchGeometry) {
     const phiLength = 1.5;
     const phiCenter = -Math.PI / 2;
