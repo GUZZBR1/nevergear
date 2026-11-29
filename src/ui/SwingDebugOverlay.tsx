@@ -44,8 +44,10 @@ function vectorText(vector: { x: number; y: number; z: number } | undefined): st
 
 function adjudicationText(record: SwingAdjudicationRecord, lang: 'pt' | 'en'): string {
   if (record.result === 'contact') {
-    const direction = record.direction === 'cross' ? 'cross' : record.direction === 'line' ? 'line' : 'center';
-    const directionText = lang === 'pt' ? { cross: 'cruzada', center: 'centro', line: 'paralela' }[direction] : direction;
+    const direction = record.direction;
+    const directionText = lang === 'pt'
+      ? direction === 'cross' ? 'cruzada' : direction === 'line' ? 'paralela' : direction === 'serve' ? 'saque' : direction === 'center' ? 'centro' : '—'
+      : direction ?? '—';
     const bandText = record.powerBand === 'light' ? (lang === 'pt' ? 'leve' : 'light')
       : record.powerBand === 'medium' ? (lang === 'pt' ? 'média' : 'medium')
         : record.powerBand === 'strong' ? (lang === 'pt' ? 'forte' : 'strong') : '—';
@@ -146,6 +148,7 @@ export function SwingDebugOverlay({ active, readDiagnostics, readAdjudications, 
       <dt>{tr('janelas abortadas', 'aborted windows')}</dt>
       <dd>{diagnostics.pendingAbortedByTrackingLoss} / {diagnostics.pendingAbortedByCalibration}</dd>
       <dt>{tr('recebidos pelo jogo', 'received by game')}</dt><dd>{adjudications.received}</dd>
+      <dt>{tr('assistências de braço', 'arm assists')}</dt><dd>{adjudications.armAssists}</dd>
       <dt>{tr('contato / whiff / ignorado', 'contact / whiff / ignored')}</dt>
       <dd>{adjudications.contacts} / {adjudications.whiffs} / {adjudications.ignored}</dd>
       {adjudications.tutorials > 0 && <>
@@ -179,7 +182,9 @@ export function SwingDebugOverlay({ active, readDiagnostics, readAdjudications, 
           </span>
           <small>
             {record.timingErrorMs === undefined ? '' : `${tr('erro de timing', 'timing error')} ${record.timingErrorMs.toFixed(0)} ms · `}
-            {record.aimX === undefined ? '' : `aimX ${record.aimX.toFixed(2)} · `}
+            {record.serveTarget
+              ? `${tr('alvo do saque x/z', 'serve target x/z')} ${record.serveTarget.x.toFixed(2)} / ${record.serveTarget.z.toFixed(2)} · `
+              : record.aimX === undefined ? '' : `aimX ${record.aimX.toFixed(2)} · `}
             {record.quality01 === undefined ? '' : `${tr('qualidade', 'quality')} ${record.quality01.toFixed(2)}`}
           </small>
         </li>)}

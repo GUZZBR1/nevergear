@@ -4,11 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { LangProvider } from '../src/i18n';
 import type { SwingDiagnostics } from '../src/kinematics/actionPipeline';
+import type { SwingAdjudicationDiagnostics } from '../src/games/tennis/contactAdjudicator';
 import { SwingDebugOverlay } from '../src/ui/SwingDebugOverlay';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const adjudications = { received: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0, recent: [] };
+const adjudications = { received: 0, armAssists: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0, recent: [] };
 
 const diagnostics: SwingDiagnostics = {
   confirmed: 2, emitted: 2, suppressedByRefractory: 0, suppressedByArbitration: 0,
@@ -26,5 +27,40 @@ it.each([['pt', 'mão esquerda', 'mão direita'], ['en', 'left hand', 'right han
   await act(async () => root.render(<LangProvider><SwingDebugOverlay active={false} readDiagnostics={() => diagnostics} readAdjudications={() => adjudications} /></LangProvider>));
   expect(container.textContent).toContain(left);
   expect(container.textContent).toContain(right);
+  await act(async () => root.unmount());
+});
+
+it('shows the actual serve target instead of the unused rally aim', async () => {
+  localStorage.setItem('nevergear-lang', 'pt');
+  const serveReport: SwingAdjudicationDiagnostics = {
+    received: 1,
+    armAssists: 0,
+    contacts: 1,
+    whiffs: 0,
+    ignored: 0,
+    tutorials: 0,
+    recent: [{
+      id: 1,
+      eventId: 7,
+      source: 'pose-event',
+      peakTimestampMs: 100,
+      phase: 'player-serve',
+      side: 'forehand',
+      power01: 0.8,
+      result: 'contact',
+      timingErrorMs: 0,
+      direction: 'serve',
+      serveTarget: { x: -1.6, z: -4 },
+      quality01: 1,
+      powerBand: 'strong',
+      spin: 0,
+    }],
+  };
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => root.render(<LangProvider><SwingDebugOverlay active={false} readDiagnostics={() => diagnostics} readAdjudications={() => serveReport} /></LangProvider>));
+  expect(container.textContent).toContain('contato · saque · forte');
+  expect(container.textContent).toContain('alvo do saque x/z -1.60 / -4.00');
+  expect(container.textContent).not.toContain('aimX');
   await act(async () => root.unmount());
 });

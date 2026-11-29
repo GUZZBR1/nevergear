@@ -246,7 +246,7 @@ export class TennisGame {
   private readonly loop: GameLoop;
   private readonly effects: ReturnType<typeof createTennisEffects>;
   private readonly crowd: THREE.Object3D[];
-  private readonly swingAdjudicationCounts = { received: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0 };
+  private readonly swingAdjudicationCounts = { received: 0, armAssists: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0 };
   private readonly recentSwingAdjudications: SwingAdjudicationRecord[] = [];
   private nextSwingAdjudicationId = 1;
   private cheerS = 0;
@@ -682,8 +682,13 @@ export class TennisGame {
       return;
     }
     const hitMs = Math.min(now, Math.max(this.tossAtMs, swing.peakTimestampMs));
+    const tossBall = this.ballAtTapedTime(hitMs);
     const hitX = this.avatarAt(hitMs)?.playerX ?? this.playerX;
-    const contact = createBall({ x: hitX + SERVE_CONTACT_X_OFFSET, y: SERVE_CONTACT_HEIGHT, z: BASELINE_Z + 0.35 }, { x: 0, y: -1, z: 0 }, 'player');
+    const contact = tossBall ?? createBall(
+      { x: hitX + SERVE_CONTACT_X_OFFSET, y: SERVE_CONTACT_HEIGHT, z: BASELINE_Z + 0.35 },
+      { x: 0, y: -1, z: 0 },
+      'player',
+    );
     const outcome = adjudicateContact({
       ballAtPeak: contact,
       playerX: contact.position.x,
@@ -711,8 +716,8 @@ export class TennisGame {
     struckAtMs = peakMs,
     swingContext?: SwingEventContext,
   ): void {
-    if (swingContext) {
-      const result = outcome.kind === 'contact' ? 'contact' : outcome.kind === 'whiff' ? 'whiff' : 'ignored';
+    if (swingContext && outcome.kind !== 'contact') {
+      const result = outcome.kind === 'whiff' ? 'whiff' : 'ignored';
       const reason = outcome.kind === 'whiff' ? outcome.reason : outcome.kind === 'ignore' ? 'adjudicator-ignore' : undefined;
       this.recordSwingAdjudication(
         swingContext.swing,
@@ -776,12 +781,26 @@ export class TennisGame {
       && this.phase.kind === 'player-serve'
       && Math.abs(struckAtMs - this.phase.idealHitMs) <= FAST_SERVE_MS;
     this.fastServe = alignedServe && outcome.powerBand === 'strong' && outcome.quality01 >= 0.6;
-    const outgoing = isServe
-      ? solveOutgoing(ballAtPeak.position, {
+    const serveTarget = isServe ? {
         x: -serviceSide(this.score.points) * (1.6 + outcome.timingErrorMs / 110),
         z: -4 - outcome.timingErrorMs / 150,
-      }, serveFlightSeconds(outcome.powerBand, outcome.quality01), DEFAULT_BALLISTICS, outcome.spin)
+      } : undefined;
+    const outgoing = serveTarget
+      ? solveOutgoing(ballAtPeak.position, serveTarget, serveFlightSeconds(outcome.powerBand, outcome.quality01), DEFAULT_BALLISTICS, outcome.spin)
       : outcome.outgoing;
+    if (swingContext) {
+      this.recordSwingAdjudication(
+        swingContext.swing,
+        swingContext.eventId,
+        swingContext.sourcePeakTimestampMs,
+        swingContext.phase,
+        'contact',
+        undefined,
+        outcome,
+        swingContext.source,
+        serveTarget,
+      );
+    }
     this.pendingPoint = undefined;
     this.lastPlayerHitMs = peakMs;
     this.servingFlight = isServe;
@@ -823,11 +842,13 @@ export class TennisGame {
     reason?: string,
     outcome?: ContactOutcome,
     source: SwingAdjudicationRecord['source'] = 'pose-event',
+    serveTarget?: { readonly x: number; readonly z: number },
   ): void {
     const contactDetails = outcome?.kind === 'contact' ? {
       timingErrorMs: outcome.timingErrorMs,
-      aimX: outcome.aimX,
-      direction: outcome.direction,
+      ...(serveTarget
+        ? { direction: 'serve' as const, serveTarget }
+        : { aimX: outcome.aimX, direction: outcome.direction }),
       quality01: outcome.quality01,
       powerBand: outcome.powerBand,
       spin: outcome.spin,
@@ -845,7 +866,8 @@ export class TennisGame {
       ...(reason ? { reason } : {}),
       ...contactDetails,
     });
-    this.swingAdjudicationCounts.received += 1;
+    if (source === 'arm-motion-assist') this.swingAdjudicationCounts.armAssists += 1;
+    else if (eventId !== undefined) this.swingAdjudicationCounts.received += 1;
     if (result === 'contact') this.swingAdjudicationCounts.contacts += 1;
     else if (result === 'whiff') this.swingAdjudicationCounts.whiffs += 1;
     else if (result === 'tutorial') this.swingAdjudicationCounts.tutorials += 1;
@@ -879,6 +901,32 @@ export class TennisGame {
       if (entry.tMs <= tMs) return entry;
     }
     return undefined;
+  }
+
+  /** Interpolates the time-warped toss tape; regular rewind uses physical seconds instead. */
+  private ballAtTapedTime(tMs: number): BallState | null {
+    const before = this.tapeAt(tMs);
+    if (!before) return null;
+    const beforeIndex = this.tape.indexOf(before);
+    const after = this.tape[beforeIndex + 1];
+    if (!after || after.tMs <= before.tMs) return before.ball;
+    const fraction = Math.max(0, Math.min(1, (tMs - before.tMs) / (after.tMs - before.tMs)));
+    const mix = (a: number, b: number) => a + (b - a) * fraction;
+    return {
+      position: {
+        x: mix(before.ball.position.x, after.ball.position.x),
+        y: mix(before.ball.position.y, after.ball.position.y),
+        z: mix(before.ball.position.z, after.ball.position.z),
+      },
+      velocity: {
+        x: mix(before.ball.velocity.x, after.ball.velocity.x),
+        y: mix(before.ball.velocity.y, after.ball.velocity.y),
+        z: mix(before.ball.velocity.z, after.ball.velocity.z),
+      },
+      bounces: fraction < 1 ? before.ball.bounces : after.ball.bounces,
+      lastHitter: before.ball.lastHitter,
+      spin01: mix(before.ball.spin01, after.ball.spin01),
+    };
   }
 
   private captureRallySnapshot(): RallySnapshot {

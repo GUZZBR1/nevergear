@@ -77,11 +77,8 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const clampSigned = (value: number) => Math.min(1, Math.max(-1, value));
 /** At full confidence the gesture can shift at most half of the fine timing aim. */
 const MAX_GESTURE_DIRECTION_WEIGHT = 0.5;
-/**
- * Share of the gesture weight given up as timing pushes the opposite way. An ordinary stroke sweeps
- * across the body, so an equal blend would leave the down-the-line target out of reach.
- */
-const GESTURE_DISAGREEMENT_YIELD = 0.4;
+/** Opposing gesture influence fades out by half of the timing aim span. */
+const GESTURE_DISAGREEMENT_FADE = 2;
 const GESTURE_FULL_AIM_TRAVEL_SW = 1.5;
 const SPIN_DIRECTION_THRESHOLD_SW = 0.35;
 
@@ -127,7 +124,9 @@ export interface SwingAdjudicationRecord {
   readonly reason?: string;
   readonly timingErrorMs?: number;
   readonly aimX?: number;
-  readonly direction?: 'cross' | 'center' | 'line';
+  readonly direction?: 'cross' | 'center' | 'line' | 'serve';
+  /** Actual target coordinates for a serve, whose direction is not the rally aim. */
+  readonly serveTarget?: { readonly x: number; readonly z: number };
   readonly quality01?: number;
   readonly powerBand?: SwingPowerBand;
   readonly spin?: number;
@@ -135,6 +134,7 @@ export interface SwingAdjudicationRecord {
 
 export interface SwingAdjudicationDiagnostics {
   readonly received: number;
+  readonly armAssists: number;
   readonly contacts: number;
   readonly whiffs: number;
   readonly ignored: number;
@@ -193,7 +193,8 @@ export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
     ? clampSigned((-sideMirror * measurement.direction.x) / GESTURE_FULL_AIM_TRAVEL_SW)
     : 0;
   const disagreement = gestureAim * normalizedTiming < 0 ? Math.abs(normalizedTiming) : 0;
-  const gestureWeight = MAX_GESTURE_DIRECTION_WEIGHT * directionConfidence * (1 - GESTURE_DISAGREEMENT_YIELD * disagreement);
+  const agreementWeight = clamp01(1 - GESTURE_DISAGREEMENT_FADE * disagreement);
+  const gestureWeight = MAX_GESTURE_DIRECTION_WEIGHT * directionConfidence * agreementWeight;
   const normalizedAim = normalizedTiming * (1 - gestureWeight) + gestureAim * gestureWeight;
   const aimX = normalizedAim * sideMirror * geo.maxLateralTargetX;
   const direction =

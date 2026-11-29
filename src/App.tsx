@@ -39,6 +39,7 @@ type VisionMode = 'hand' | 'pose';
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
 const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
   received: 0,
+  armAssists: 0,
   contacts: 0,
   whiffs: 0,
   ignored: 0,
@@ -528,6 +529,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const onStrokeTravel = useCallback((travel: number) => { perceptionRef.current.setStrokeTravel(travel); }, []);
   const onPunchTravel = useCallback((travel: number) => { perceptionRef.current.setPunchTravel(travel); }, []);
   const beginTennisDiagnosticsSession = useCallback(() => {
+    perceptionRef.current.resetSwings();
     perceptionRef.current.resetSwingDiagnostics();
     setSwingDebugSession({
       startedAtIso: new Date().toISOString(),

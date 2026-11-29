@@ -125,6 +125,28 @@ it('reconstructs opponent motion with the ball when a stroke is confirmed late',
   expect(delayed.ball.lastHitter).toBe(immediate.ball.lastHitter);
 });
 
+it('uses rally trajectory, not serve placement, when replaying a rally contact', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {});
+  const state = game as unknown as Internals;
+  const incoming = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
+  const rallyVelocity = { x: -2.5, y: 6, z: -15 };
+  const outcome = {
+    kind: 'contact', outgoing: rallyVelocity,
+    direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
+  };
+  try {
+    state.phase = { kind: 'rally' };
+    state.ball = incoming;
+    state.tape = [{ tMs: 1000, ball: incoming }];
+    state.applyPlayerOutcome(outcome, incoming, 1000, 1000, false, 1000);
+
+    expect(state.ball.velocity).toEqual(rallyVelocity);
+    expect(state.servingFlight).toBe(false);
+  } finally {
+    game.dispose();
+  }
+});
+
 it('learns a bounded placement tendency only from observed non-central shots', async () => {
   const { createOpponentAi, observePlayerPlacement, opponentRecoveryX, adaptOpponentSkill } = await import('../src/games/tennis/opponentAi');
   let ai = createOpponentAi();

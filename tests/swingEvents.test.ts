@@ -136,6 +136,22 @@ describe('pipeline swing-start and enriched events', () => {
     expect(pipeline.swingDiagnostics.pendingAbortedByTrackingLoss).toBe(1);
   });
 
+  it('does not confirm a pre-rematch swing in the next tennis diagnostics session', () => {
+    const pipeline = new ActionPipeline();
+    const profile = calibration();
+    for (const time of [0, 33, 66]) pipeline.update(pose(time), profile);
+    const onset = pipeline.update(pose(100, { wristLateral: -0.3 }), profile);
+    expect(onset.swingTracking.wrists.some((wrist) => wrist.pending)).toBe(true);
+
+    pipeline.resetSwings();
+    pipeline.resetSwingDiagnostics();
+    const afterRematch = pipeline.update(pose(133, { wristLateral: 0.2 }), profile);
+
+    expect(afterRematch.events.some((event) => event.type === 'swing')).toBe(false);
+    expect(pipeline.swingDiagnostics.confirmed).toBe(0);
+    expect(afterRematch.swingTracking.wrists.every((wrist) => !wrist.pending)).toBe(true);
+  });
+
   it('does not emit swing-start when the wrist gate is lost', () => {
     const pipeline = new ActionPipeline();
     const profile = calibration();
