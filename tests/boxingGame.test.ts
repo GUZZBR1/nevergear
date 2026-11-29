@@ -199,7 +199,11 @@ describe('BoxingGame', () => {
 
   it('keeps the slow camera warning visible during the tutorial warm-up', () => {
     const { game, run, read } = start({ mode: 'tutorial' });
-    const internals = game as unknown as { cameraRate: { slow: boolean }; loop: { simulationClockMs: number } };
+    const internals = game as unknown as {
+      cameraRate: { slow: boolean };
+      loop: { simulationClockMs: number };
+      tutorial: { index: number };
+    };
     internals.loop.simulationClockMs = 0;
     for (let sample = 0; sample < 72; sample += 1) {
       game.setPoseTracking('TRACKING', wallMs);
@@ -207,8 +211,13 @@ describe('BoxingGame', () => {
     }
 
     expect(internals.cameraRate.slow).toBe(true);
+    game.setLanguage('en');
+    internals.tutorial.index = 3;
     internals.loop.simulationClockMs = 20_000;
-    expect(read().banner?.title).toContain('Câmera lenta');
+    expect(read()).toMatchObject({
+      banner: { title: 'Now to the right' },
+      notice: 'Slow camera: close other programs',
+    });
     game.dispose();
   });
 

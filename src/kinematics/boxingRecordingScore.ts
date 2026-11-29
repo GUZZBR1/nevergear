@@ -1,6 +1,6 @@
 import type { Hand } from '@nevergear/spatial-core';
 
-export type PunchSequenceResult = 'expected' | 'wrong-hand' | 'extra';
+export type PunchSequenceResult = 'expected' | 'wrong-hand' | 'extra' | 'false-positive';
 
 export interface PunchConfirmationTime {
   hand: Hand;
@@ -13,9 +13,10 @@ export type ScoredPunch<T extends PunchConfirmationTime> = T & {
   sequenceResult: PunchSequenceResult;
 };
 
-/** Matches a cue against physical punch order, which can differ from callback confirmation order. */
+/** Scores physical peak order against the expected hand sequence or repetition count. */
 export function scorePunchSequence<T extends PunchConfirmationTime>(
   expectedHands: readonly Hand[],
+  expectedReps: number,
   confirmations: readonly T[],
 ): { punches: ScoredPunch<T>[]; nextExpectedHandIndex: number } {
   const ordered = confirmations
@@ -27,8 +28,16 @@ export function scorePunchSequence<T extends PunchConfirmationTime>(
     });
 
   let nextExpectedHandIndex = 0;
+  let expectedUnspecifiedHandReps = 0;
   const punches = ordered.map(({ confirmation }) => {
     if (expectedHands.length === 0) {
+      if (expectedReps === 0) {
+        return { ...confirmation, matchesExpectedHand: false, sequenceResult: 'false-positive' as const };
+      }
+      if (expectedUnspecifiedHandReps >= expectedReps) {
+        return { ...confirmation, matchesExpectedHand: true, sequenceResult: 'extra' as const };
+      }
+      expectedUnspecifiedHandReps += 1;
       return { ...confirmation, matchesExpectedHand: true, sequenceResult: 'expected' as const };
     }
 

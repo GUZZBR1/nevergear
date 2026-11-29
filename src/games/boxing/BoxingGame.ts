@@ -1791,6 +1791,11 @@ export class BoxingGame {
     const display = (text: string) => boxingText(text, this.language);
     const training = this.trainingScoreboard();
     const finished = this.mode === 'fight' ? this.match.winner !== undefined : this.trainingFinished();
+    const tutorial = this.tutorial;
+    const tutorialRunning = tutorial !== undefined && this.gate.phase === 'running';
+    const cameraNotice = tutorialRunning && (this.cameraRate.slow || this.slowHintUntilMs > this.loop.simulationClockMs)
+      ? display(SLOW_CAMERA_HINT)
+      : undefined;
     const countdownDetail = this.mode === 'bag' ? 'Prepare o ritmo' : this.mode === 'dodge' ? 'Leia o golpe' : this.mode === 'tutorial' ? 'Defesa, soco e esquiva' : 'Guarda alta';
     const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
       : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera ou aperte W A S D') }
@@ -1809,11 +1814,10 @@ export class BoxingGame {
       speed01: 0,
       status: display(this.status),
       feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
-      banner: this.tutorial && this.gate.phase === 'running'
-        ? this.cameraRate.slow || this.slowHintUntilMs > this.loop.simulationClockMs
-          ? { title: display(SLOW_CAMERA_HINT), detail: display(this.tutorial.text.detail) }
-          : this.tutorial.text
+      banner: tutorialRunning
+        ? tutorial.text
         : banner,
+      notice: cameraNotice,
       learn: this.tutorial && !this.tutorial.done && this.gate.phase === 'running'
         ? { progress01: Math.round(this.tutorial.progress01 * 50) / 50, step: this.tutorial.stepIndex + 1, steps: this.tutorial.stepCount }
         : undefined,

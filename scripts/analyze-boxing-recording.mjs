@@ -254,7 +254,7 @@ if (!recordingPath) {
     };
     const summaries = [...reports.values()].map((report) => {
       const durationMs = report.timestamps.length > 1 ? report.timestamps.at(-1) - report.timestamps[0] : 0;
-      const sequence = scoringModule.scorePunchSequence(report.expectedHands, report.punches);
+      const sequence = scoringModule.scorePunchSequence(report.expectedHands, report.expectedReps, report.punches);
       report.nextExpectedHandIndex = sequence.nextExpectedHandIndex;
       const punches = sequence.punches.map(({ timestampMs, peakTimestampMs, ...punch }) => punch);
       return {
@@ -266,6 +266,7 @@ if (!recordingPath) {
         correctHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'expected').length,
         wrongHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'wrong-hand').length,
         extraConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'extra').length,
+        falsePositiveConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'false-positive').length,
         expectedSequenceComplete: report.expectedReps > 0 && (report.expectedHands.length > 0
           ? report.nextExpectedHandIndex === report.expectedHands.length
           : punches.length >= report.expectedReps),
@@ -309,6 +310,7 @@ if (!recordingPath) {
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
           extraConfirmations: segment.extraConfirmations,
+          falsePositiveConfirmations: segment.falsePositiveConfirmations,
           onsetCount: segment.onsets.length,
           rejectedAttempts: segment.attempts.map(({ hand, reason }) => `${hand}.${reason}`),
           punches: segment.punches.map(({ hand, matchesExpectedHand, sequenceResult, kind, target, forwardTravel, lateralExcursion, verticalRise, pathLength, maxElbowCosine }) => ({
@@ -332,6 +334,7 @@ if (!recordingPath) {
           correctHandConfirmations: segment.correctHandConfirmations,
           wrongHandConfirmations: segment.wrongHandConfirmations,
           extraConfirmations: segment.extraConfirmations,
+          falsePositiveConfirmations: segment.falsePositiveConfirmations,
           qps: segment.effectiveQps,
           trackedPct: segment.trackedPct,
           gatePeaks: Object.fromEntries(Object.entries(segment.gatePeaks).map(([hand, peaks]) => [hand, Object.fromEntries(Object.entries(peaks).map(([key, value]) => [key, Number(value.toFixed(3))]))])),
