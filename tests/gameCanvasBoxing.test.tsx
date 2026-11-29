@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
+import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { GameHudState } from '../src/games/core/hud';
 import { GameCanvas } from '../src/ui/GameCanvas';
 import { LangProvider } from '../src/i18n';
@@ -11,6 +12,7 @@ import { LangProvider } from '../src/i18n';
 
 const games = vi.hoisted(() => [] as {
   onLeadHand?: (hand: Hand) => void;
+  onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   updateHud?: (state: GameHudState) => void;
   disposed: boolean;
 }[]);
@@ -19,8 +21,8 @@ const released = vi.hoisted(() => [] as string[]);
 vi.mock('../src/games/boxing/BoxingGame', () => ({
   BoxingGame: class {
     private readonly record: (typeof games)[number];
-    constructor(_canvas: unknown, updateHud: (state: GameHudState) => void, _audio: unknown, _rng: unknown, options: { onLeadHand?: (hand: Hand) => void }) {
-      this.record = { onLeadHand: options.onLeadHand, updateHud, disposed: false };
+    constructor(_canvas: unknown, updateHud: (state: GameHudState) => void, _audio: unknown, _rng: unknown, options: { onLeadHand?: (hand: Hand) => void; onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void }) {
+      this.record = { onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, disposed: false };
       games.push(this.record);
     }
     dispose(): void { this.record.disposed = true; }
@@ -42,6 +44,31 @@ it('keeps the same boxing game running when the lead hand is learned', async () 
   });
   expect(games).toHaveLength(1);
   expect(games[0]!.disposed).toBe(false);
+  await act(async () => { root.unmount(); });
+});
+
+it('routes trace events through the current callback without remounting the game', async () => {
+  games.length = 0;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const first = vi.fn();
+  const latest = vi.fn();
+  const onEngine = () => {};
+  const render = (onBoxingDiagnosticEvent: (event: BoxingDiagnosticEvent) => void, tracking: string) => root.render(
+    <LangProvider><GameCanvas sport="boxing" onEngine={onEngine} tracking={tracking} onBoxingDiagnosticEvent={onBoxingDiagnosticEvent} /></LangProvider>,
+  );
+  const event: BoxingDiagnosticEvent = {
+    type: 'ignored', observedAtMs: 10, actionId: 3, hand: 'left', source: 'camera', captureAtMs: 9, reason: 'stale',
+  };
+
+  await act(async () => { render(first, 'TRACKING'); });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  await act(async () => { render(latest, 'TRACKING · LUTA'); });
+
+  expect(games).toHaveLength(1);
+  games[0]!.onDiagnosticEvent?.(event);
+  expect(first).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledWith(event);
   await act(async () => { root.unmount(); });
 });
 

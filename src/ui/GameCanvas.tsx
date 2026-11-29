@@ -4,6 +4,7 @@ import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
 import type { BoxingScoreboard } from '../games/boxing/BoxingGame';
+import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
 import type { BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
@@ -108,6 +109,8 @@ interface Props {
   onStrokeTravel?: (travel: number) => void;
   onPunchTravel?: (travel: number, hand?: Hand) => void;
   onRunRestart?: () => void;
+  /** Receives event-only boxing diagnostics; changing it does not rebuild the game. */
+  onBoxingDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   /** Lead hand learned in the boxing warm-up, carried across game-instance remounts. */
   initialLeadHand?: Hand;
   onLeadHand?: (hand: Hand) => void;
@@ -153,7 +156,7 @@ export function GameCanvas(props: Props) {
   />;
 }
 
-function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
+function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent, onBoxingDiagnosticEvent }: Props & {
   onRestart: () => void;
   tutorial: boolean;
   boxingMode: BoxingMode;
@@ -215,6 +218,10 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   const racketHandCallbackRef = useRef(onRacketHand);
   racketHandCallbackRef.current = onRacketHand;
   const tutorialRef = useRef(tutorial);
+  const boxingDiagnosticRef = useRef(onBoxingDiagnosticEvent);
+  boxingDiagnosticRef.current = onBoxingDiagnosticEvent;
+  const boxingDiagnosticsEnabledRef = useRef(onBoxingDiagnosticEvent !== undefined);
+  boxingDiagnosticsEnabledRef.current = onBoxingDiagnosticEvent !== undefined;
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
   const [leave01, setLeave01] = useState(0);
@@ -335,6 +342,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
                 onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
+                onDiagnosticEvent: boxingDiagnosticsEnabledRef.current
+                  ? (event) => boxingDiagnosticRef.current?.(event)
+                  : undefined,
               });
         engine.setLanguage?.(languageRef.current);
         if (disposed) { engine.dispose(); return; }

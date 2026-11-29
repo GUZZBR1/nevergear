@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { HandClient } from './cv/handClient';
 import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
-import { diagnosticsEnabled } from './cv/diagnostics/flags';
+import { BoxingTraceRecorder } from './cv/diagnostics/boxingTrace';
+import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { PhotoTrail } from './cv/diagnostics/photoTrail';
 import { BOXING_ARMS_SCRIPT, RECORDING_SCRIPT_IDENTITIES, TENNIS_RECORDING_SCRIPT, TRACK_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
 import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
@@ -14,6 +15,7 @@ import { Perception, type PoseIntake } from './perception';
 import { ProceduralAudio } from './games/audio';
 import { CameraPip } from './ui/CameraPip';
 import { GameCanvas, type GameEngineHandle, type IronManResult, type Sport } from './ui/GameCanvas';
+import type { BoxingDiagnosticEvent } from './games/boxing/boxingDiagnostics';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from './games/boxing/boxingSetup';
 import { GameLobby, IronManLobby } from './ui/GameLobby';
 import { useScreenFade } from './ui/useScreenFade';
@@ -112,6 +114,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
   /** Diagnostic recording: owned here, fed by onPose, ended by the script, G or the camera stopping. */
   const recorderRef = useRef<PoseRecorder | undefined>(undefined);
   const [recordingPrompt, setRecordingPrompt] = useState<string>();
+  /** Event-only boxing diagnostics have a separate owner and never enter pose recording or uploads. */
+  const [boxingTrace] = useState(() => new BoxingTraceRecorder());
+  const [boxingTraceActive] = useState(() => boxingTraceEnabled());
+  const boxingTraceActiveRef = useRef(boxingTraceActive);
+  boxingTraceActiveRef.current = boxingTraceActive;
   // Only `npm run auto-upgrade` offers it, and the player still has to turn it on.
   const autoUpgradeOffered = import.meta.env.DEV && import.meta.env.VITE_AUTO_UPGRADE === '1';
   const [autoUpgrade, setAutoUpgrade] = useState(false);
@@ -143,6 +150,21 @@ export default function App({ exit }: { exit?: ReactNode }) {
   }, []);
 
   const onEngine = useCallback((engine: GameEngineHandle | null) => { engineRef.current = engine; }, []);
+  const onBoxingDiagnosticEvent = useCallback((event: BoxingDiagnosticEvent) => {
+    if (!boxingTraceActiveRef.current) return;
+    boxingTrace.recordGameEvent(event);
+  }, [boxingTrace]);
+  const saveBoxingTrace = useCallback(() => {
+    const json = boxingTrace.serialize(performance.now());
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `boxing-trace-${Date.now()}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, [boxingTrace]);
   // The perception owns the frame; it only asks back for the engine it drives and the canvas it draws on.
   const intakeRef = useRef<PoseIntake>({
     engine: () => engineRef.current,
@@ -211,6 +233,10 @@ export default function App({ exit }: { exit?: ReactNode }) {
   useEffect(() => {
     if (screen === 'play') perceptionRef.current.recenterLane();
   }, [screen]);
+
+  useEffect(() => {
+    if (screen === 'play' && sport === 'boxing') boxingTrace.clear();
+  }, [screen, sport, boxingTrace]);
 
   // A segment left unfinished, or recorded before the button was turned off, is never sent.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these changes are what discard the segment.
@@ -305,6 +331,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
       poseDelayRef.current = receivedAtMs - raw.timestampMs;
       if (keepPhotos) photoTrailRef.current.add(receivedAtMs, videoRef.current, raw.timestampMs);
       const frame = perceive(raw);
+      if (sportRef.current === 'boxing' && boxingTraceActiveRef.current) {
+        if (frame.punchDiagnostics) boxingTrace.recordDetectorCounters(frame.punchDiagnostics, receivedAtMs, raw.timestampMs);
+        for (const suppression of frame.punchSuppressions) boxingTrace.recordSuppression(suppression, receivedAtMs);
+        for (const event of frame.events) boxingTrace.recordAction(event, receivedAtMs);
+      }
       const recordedFrame = { snapshot: raw, receivedAtMs, avatarPose: frame.avatarPose ?? null };
       // Keep each saved pose and its derived visual sample together in the rolling diagnostic buffer.
       if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, recordedFrame);
@@ -600,7 +631,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const menu = inHandMenu(screen);
 
   return <div className="stage">
-    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} />}
+    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} onBoxingDiagnosticEvent={boxingTraceActive ? onBoxingDiagnosticEvent : undefined} />}
     {screen === 'home' && (
       <HomeMenu
         exit={exit}
@@ -638,6 +669,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     {screen === 'play' && <div className="hud-dock">
       <button type="button" className="dock-btn" onClick={exitGame}>{ironResults ? tr('‹ Sair do Iron Man', '‹ Leave Iron Man') : tr('‹ Menu', '‹ Menu')}</button>
       <button type="button" className="dock-btn round" onClick={toggleMute} title={muted ? tr('Áudio desligado', 'Audio off') : tr('Áudio ligado', 'Audio on')}>{muted ? '×' : '♫'}</button>
+      {boxingTraceActive && sport === 'boxing' && <button type="button" className="dock-btn" onClick={saveBoxingTrace} title={tr('Baixa localmente os últimos 20 s de eventos do boxe, sem poses ou fotos', 'Downloads the last 20 s of boxing events locally, without poses or photos')}>{tr('Salvar trace', 'Save trace')}</button>}
       {autoUpgradeOffered && <button type="button" className="dock-btn" aria-pressed={autoUpgrade} onClick={() => setAutoUpgrade((on) => !on)} title={tr('Envia os pontos do corpo de cada rodada ou ponto para a IA do terminal', "Sends each round's or point's body points to the terminal AI")}>{autoUpgrade ? tr('● Auto aprimoramento', '● Auto improve') : tr('○ Auto aprimoramento', '○ Auto improve')}</button>}
     </div>}
 
