@@ -48,6 +48,20 @@ describe('1-Euro filter', () => {
     // The first finite sample still seeds the filter and passes through untouched.
     expect(filter.filter(0.5, 33)).toBe(0.5);
   });
+
+  it('ignores out-of-order timestamps without moving previousTimeMs backwards', () => {
+    const ordered = new OneEuroFilter({ minCutoff: 1, beta: 0.5, derivativeCutoff: 1 });
+    const withOutOfOrder = new OneEuroFilter({ minCutoff: 1, beta: 0.5, derivativeCutoff: 1 });
+
+    expect(ordered.filter(0, 0)).toBe(0);
+    expect(withOutOfOrder.filter(0, 0)).toBe(0);
+    const v1 = ordered.filter(0.5, 100);
+    expect(withOutOfOrder.filter(0.5, 100)).toBe(v1);
+
+    // An older timestamp is dropped and leaves both state and previousTimeMs unchanged.
+    expect(withOutOfOrder.filter(99, 20)).toBe(v1);
+    expect(withOutOfOrder.filter(0.6, 130)).toBe(ordered.filter(0.6, 130));
+  });
 });
 
 describe('landmark confidence', () => {

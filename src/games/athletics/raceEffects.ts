@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const CAPACITY = 120;
 const HIDDEN = -1000;
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; r: number; g: number; b: number }
-export interface EffectRunner { x: number; z: number; phase: number; speed: number }
+interface EffectRunner { x: number; z: number; phase: number; speed: number }
 
 export class RaceEffects {
   readonly points: THREE.Points;

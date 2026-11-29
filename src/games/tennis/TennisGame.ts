@@ -6,7 +6,7 @@ import type { ArmMotion } from '../../kinematics/armMotion';
 import type { SwingTracking } from '../../kinematics/actionPipeline';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import {
   elapsedSimulationSeconds,
@@ -39,8 +39,6 @@ import { SERVE_CONTACT_AFTER_TOSS_APEX_MS, ServeTossTracker, type TossPoseFrame 
  */
 
 const OPPONENT_CONTACT_PLANE_Z = -7.2;
-/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
-const HUD_MIN_INTERVAL_MS = 80;
 const PLAYER_HOME_Z = 8.3;
 const OPPONENT_HOME_Z = -8.3;
 const PLAYER_MOVE_SPEED = 5.5;
@@ -1573,7 +1571,7 @@ export class TennisGame {
   /** Publishes only changes, so an idle tick does not re-render React. */
   private emitHud(state: GameHudState, immediate = false): void {
     const clock = this.loop.simulationClockMs;
-    this.hudPublisher.publish(state, immediate ? clock + HUD_MIN_INTERVAL_MS : clock);
+    this.hudPublisher.publish(state, clock, immediate ? { immediate: true } : undefined);
   }
 
   dispose(): void {

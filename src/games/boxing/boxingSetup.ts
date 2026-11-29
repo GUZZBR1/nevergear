@@ -6,4 +6,4 @@ export interface BoxingSetup {
   opponent: OpponentProfileId;
 }
 
-export const DEFAULT_BOXING_SETUP: BoxingSetup = { mode: 'fight', opponent: DEFAULT_OPPONENT_PROFILE_ID };
+export const DEFAULT_BOXING_SETUP: BoxingSetup = { mode: 'tutorial', opponent: DEFAULT_OPPONENT_PROFILE_ID };

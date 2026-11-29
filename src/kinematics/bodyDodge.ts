@@ -36,13 +36,15 @@ function read(snapshot: PoseSnapshot): Reading | undefined {
   const [nose, left, right, leftHip, rightHip] = [0, 11, 12, 23, 24].map((index) => snapshot.landmarks[index]);
   if (!nose || !left || !right) return undefined;
   if ([nose, left, right].some((point) => (point.visibility ?? 1) < 0.5)) return undefined;
-  const width = Math.hypot(left.x - right.x, left.y - right.y);
-  if (!(width > 0.03)) return undefined;
+  const aspect = snapshot.frameWidth > 0 && snapshot.frameHeight > 0 ? snapshot.frameHeight / snapshot.frameWidth : 1;
+  const width = Math.hypot(left.x - right.x, (left.y - right.y) * aspect);
+  const headY = nose.y * aspect;
+  if (!(width > 0.03) || !Number.isFinite(headY)) return undefined;
   const hips = leftHip && rightHip && Math.min(leftHip.visibility ?? 1, rightHip.visibility ?? 1) >= 0.5;
   return {
     // Without hips there is no sideways lean to read: stand-ins fired on punches too often.
     lean: hips ? ((left.x + right.x) / 2 - (leftHip.x + rightHip.x) / 2) / width : undefined,
-    headY: nose.y,
+    headY,
     width,
   };
 }
@@ -52,6 +54,7 @@ export class BodyDodgeDetector {
   private zone: -1 | 0 | 1 = 0;
   private duck = false;
   private leanFrames = 0;
+  private leanCandidateSide: -1 | 0 | 1 = 0;
   private duckFrames = 0;
   private seenAtMs?: number;
   private startedAtMs = 0;
@@ -66,6 +69,7 @@ export class BodyDodgeDetector {
     this.zone = 0;
     this.duck = false;
     this.leanFrames = this.duckFrames = 0;
+    this.leanCandidateSide = 0;
     this.partial = { lean: 0, drop01: 0 };
   }
 
@@ -94,7 +98,13 @@ export class BodyDodgeDetector {
       lean: Math.max(-1, Math.min(1, -lean / BODY_DODGE.enterLean)),
       drop01: Math.max(0, Math.min(1, drop / BODY_DODGE.enterDuck)),
     };
-    this.leanFrames = Math.abs(lean) >= BODY_DODGE.enterLean && !punching ? this.leanFrames + 1 : 0;
+    if (Math.abs(lean) >= BODY_DODGE.enterLean && !punching) {
+      this.leanFrames = this.leanCandidateSide === side ? this.leanFrames + 1 : 1;
+      this.leanCandidateSide = side;
+    } else {
+      this.leanFrames = 0;
+      this.leanCandidateSide = 0;
+    }
     this.duckFrames = drop >= BODY_DODGE.enterDuck && !punching ? this.duckFrames + 1 : 0;
     const held = this.zone === side && Math.abs(lean) >= BODY_DODGE.exitLean;
     this.zone = held || this.leanFrames >= BODY_DODGE.enterFrames ? side : 0;

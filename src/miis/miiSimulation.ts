@@ -18,7 +18,7 @@ export interface Bounds {
   readonly height: number;
 }
 
-export const WALK_SPEED = 34;
+const WALK_SPEED = 34;
 export const SIDE_MARGIN = 28;
 export const TOP_MARGIN = 120;
 export const BOTTOM_MARGIN = 12;
@@ -41,11 +41,11 @@ export function createWalkers(count: number, bounds: Bounds, rng: () => number =
 }
 
 /** Distance beyond the edge where a Mii starts. */
-export const OFFSTAGE = 40;
+const OFFSTAGE = 40;
 /** Seconds the page stays empty before the first Mii arrives. */
 export const FIRST_ARRIVAL = 5;
 /** Average spacing between arrivals, one Mii at a time. */
-export const ARRIVAL_GAP = 1.5;
+const ARRIVAL_GAP = 1.5;
 
 /** Rotating entry points: an edge and a position (0..1) along it. */
 const ENTRIES = [

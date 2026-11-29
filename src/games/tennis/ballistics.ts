@@ -18,7 +18,7 @@ export interface Vec3 {
   readonly z: number;
 }
 
-export type BallHitter = 'player' | 'opponent';
+type BallHitter = 'player' | 'opponent';
 
 export interface BallState {
   readonly position: Vec3;
@@ -189,7 +189,7 @@ export function solveOutgoing(
   };
 }
 
-export interface PlaneCrossing {
+interface PlaneCrossing {
   /** Seconds from now until the ball first crosses the plane. */
   readonly timeSeconds: number;
   /** Ball height at the crossing — callers decide whether it is in the hittable band. */

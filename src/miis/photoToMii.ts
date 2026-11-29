@@ -33,14 +33,14 @@ export type {
 } from './faceSamples';
 export { extractFaceColorSamples } from './faceSamples';
 
-export interface MapFaceToMiiInput {
+interface MapFaceToMiiInput {
   readonly landmarks: readonly FacePoint[];
   readonly colors?: FaceColorSamples;
   readonly aspectRatio?: number;
   readonly baseProfile: MiiProfile;
 }
 
-export interface MapFaceToMiiOutput {
+interface MapFaceToMiiOutput {
   readonly draft: MiiProfile;
   readonly confidence: number;
   readonly warnings: readonly string[];
