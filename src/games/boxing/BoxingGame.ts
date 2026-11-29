@@ -8,6 +8,7 @@ import { prefersReducedMotion } from '../../lib/motionPreference';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
+import type { QualityTier } from '../core/qualityGovernor';
 import { createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
@@ -17,6 +18,7 @@ import { type BoxingStepKind, BoxingTutorial, LEARNING_PUNCH_TRAVEL } from './bo
 import type { Lang } from '../../i18n';
 import { HEAVY_POWER01, HIT_FEEL, HitImpulse, type HitKind, type ImpactFlashTone, playerHitKind, type PunchShape } from './hitFeel';
 import { createImpactRing, createImpactSparkPool, createPunchTrail, type ImpactEffectKind, type ImpactSparkPool, type PunchTrailTone } from './impactEffects';
+import { CameraRate } from './cameraRate';
 import { createMiiBoxer, type MiiBoxer, type MiiBoxerFootwork, type MiiBoxerState } from './miiBoxer';
 import {
   avoids,
@@ -100,6 +102,7 @@ const CAMERA_DODGE_FOLLOW = 0.35;
 const HIPS_HINT_AFTER_MS = 1500;
 /** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
 const HUD_MIN_INTERVAL_MS = 80;
+const SLOW_CAMERA_HINT = 'Câmera lenta: feche outros programas';
 /** Extra spark power per clean punch already in the run. */
 const COMBO_SPARK_STEP = 0.12;
 /** An older body reading no longer describes the player. */
@@ -183,6 +186,7 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   Intervalo: 'Break',
   'ESQUIVE!': 'DODGE!',
   'ABAIXE!': 'DUCK!',
+  'Câmera lenta: feche outros programas': 'Slow camera: close other programs',
   'BRAÇO LIDO COMO SOCO': 'ARM READ AS A PUNCH',
   'ALTERNE OS BRAÇOS': 'ALTERNATE ARMS',
   'LEVE O PUNHO MAIS LONGE': 'REACH FARTHER',
@@ -433,6 +437,9 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
+  private readonly cameraRate = new CameraRate();
+  /** The tier the render governor asks for; a slow camera overrides it downward. */
+  private renderTier: QualityTier = 0;
   private readonly rejections: Record<Hand, number> = { left: 0, right: 0 };
   private avatar: AvatarPose | undefined;
   private avatarAtMs = Number.NEGATIVE_INFINITY;
@@ -518,7 +525,10 @@ export class BoxingGame {
     if (this.loop.renderer) {
       this.ring = buildBoxingRing(this.scene, this.loop.renderer);
       // Without this the governor never engages and the ring stays at full quality on slow frames.
-      this.loop.onQualityChange = (tier) => this.ring?.setQuality(tier);
+      this.loop.onQualityChange = (tier) => {
+        this.renderTier = tier;
+        this.applyRingQuality();
+      };
     } else {
       this.scene.add(new THREE.HemisphereLight(0xf0f4ff, 0x2a2018, 2));
     }
@@ -551,7 +561,16 @@ export class BoxingGame {
 
   /** Pose callbacks carry capture time, avoiding React-effect reordering. */
   setPoseTracking(tracking: string, atMs: number): void {
-    if (this.trackingClock.accept(atMs)) this.applyTracking(tracking, atMs);
+    if (!this.trackingClock.accept(atMs)) return;
+    const wasSlow = this.cameraRate.slow;
+    this.cameraRate.sample(atMs);
+    if (wasSlow !== this.cameraRate.slow) this.applyRingQuality();
+    this.applyTracking(tracking, atMs);
+  }
+
+  /** Pose inference shares the machine with the scene: a starved camera gets the cheapest ring. */
+  private applyRingQuality(): void {
+    this.ring?.setQuality(this.cameraRate.slow ? 2 : this.renderTier);
   }
 
   private applyTracking(tracking: string, atMs?: number): void {
@@ -1740,7 +1759,7 @@ export class BoxingGame {
     const training = this.trainingScoreboard();
     const finished = this.mode === 'fight' ? this.match.winner !== undefined : this.trainingFinished();
     const countdownDetail = this.mode === 'bag' ? 'Prepare o ritmo' : this.mode === 'dodge' ? 'Leia o golpe' : this.mode === 'tutorial' ? 'Defesa, soco e esquiva' : 'Guarda alta';
-    const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(countdownDetail) }
+    const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
       : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera ou aperte W A S D') }
       : finished ? { title: display(this.status) }
       : this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS && !(this.mode === 'fight' && this.ai.phase.kind === 'windup')
