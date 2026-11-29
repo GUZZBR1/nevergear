@@ -323,7 +323,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 .webcam-lens, .webcam-status { fill: var(--accent); }
 .webcam-aperture { fill: var(--ink); stroke: none; }
 .webcam-rec { fill: #e5322d; stroke: none; opacity: 0; }
-.webcam-trigger.is-rec .webcam-rec, .webcam-trigger:hover .webcam-rec, .webcam-trigger:focus-visible .webcam-rec { animation: webcam-rec 1.1s ease-in-out infinite; }
+.webcam-trigger:hover .webcam-rec, .webcam-trigger:focus-visible .webcam-rec { animation: webcam-rec 1.1s ease-in-out infinite; }
 @keyframes webcam-rec { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .webcam-card-anchor {
   position: absolute;
@@ -479,7 +479,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 .status-arrow { @apply ml-0.5 text-[14px] text-muted transition-transform duration-300; }
 .product-status:hover .status-arrow { transform: translate(2px,-2px); }
 .construction-art { @apply relative mb-0 mt-1 w-full max-w-[780px]; }
-.construction-ascii { @apply relative z-0 mx-auto w-full select-none; }
 .construction-ascii-canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; }
 .hand-stage { @apply relative w-full; }
 .hand-stage-view { @apply relative; }
@@ -545,7 +544,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
   .archive-card:hover .archive-art-surface, .archive-card:focus-visible .archive-art-surface { transform: none; }
   .archive-trace { display: none; }
   .wordmark { animation: none; }
-  .webcam-trigger.is-rec .webcam-rec, .webcam-trigger:hover .webcam-rec, .webcam-trigger:focus-visible .webcam-rec { animation: none; opacity: 1; }
+  .webcam-trigger:hover .webcam-rec, .webcam-trigger:focus-visible .webcam-rec { animation: none; opacity: 1; }
 }
 
 /* Entry: radial warp tunnel (lib/warp.ts) on a canvas above the page. */
@@ -727,10 +726,6 @@ body.is-arriving::before { position: fixed; inset: 0; z-index: 90; pointer-event
   .article-figure-wrap--left .article-figure-hover::before { left: auto; right: -7px; border: 0; border-right: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
 }
 .article-figure-wrap { scroll-margin-top: 100px; }
-.article-language { display: flex; gap: 8px; margin-bottom: 12px; }
-.article-language button { padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); border-radius: 999px; background: transparent; color: var(--ink); font: 12px 'DM Mono', monospace; cursor: pointer; }
-.article-language button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-.article-language button:disabled { opacity: .5; cursor: not-allowed; }
 .article-language-note { color: var(--muted); font-size: 13px !important; }
 
 /* Language switch: hidden behind the theme button; revealed on hover or focus. */
@@ -835,7 +830,6 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 .nav-link[data-hand-hover="true"]::after, .product-label:has([data-hand-hover="true"]) .product-word::after { transform: scaleX(1); }
 .wordmark[data-hand-hover="true"]::before { opacity: 1; }
 .nav-link.vision-link[data-hand-hover="true"], .product-label:has([data-hand-hover="true"]) .product-word { background-position: 0 0; }
-.theme-toggle[data-hand-hover="true"] { opacity: .7; }
 .lang-menu button[data-hand-hover="true"] { color: var(--ink, inherit); text-decoration: underline; }
 .product-status[data-hand-hover="true"] { @apply -translate-y-px border-ink/35 bg-paper/75 text-ink; }
 .product-status[data-hand-hover="true"] .status-arrow { transform: translate(2px,-2px); }
@@ -884,7 +878,6 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 .mii-creator .mii-camera { display: block; width: 100%; max-width: 280px; aspect-ratio: 4 / 3; margin: 0 0 10px; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 0 0 1.5px var(--aero-edge), var(--aero-shadow); object-fit: cover; transform: scaleX(-1); }
 .mii-creator .mii-capture-controls .mii-actions { justify-content: flex-start; }
 .mii-creator .mii-center-actions .mii-actions { justify-content: center; }
-.mii-creator .mii-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
 .mii-creator .mii-field { display: flex; flex-direction: column; gap: 3px; font: 500 11px var(--mono); color: #0b6f9e; }
 .mii-creator .mii-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
 .mii-creator .mii-swatches legend { margin-bottom: 6px; font: 500 11px var(--mono); color: #0b6f9e; }
@@ -1059,22 +1052,18 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
   border: 1px solid var(--aero-edge); border-radius: 16px; background: var(--aero-glass); box-shadow: var(--aero-shadow);
 }
 .article-table { padding: 6px 12px; }
-.article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta {
+.article-download, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta {
   min-height: 36px; padding: 8px 18px; border: 1.5px solid #1a8fc4; border-radius: 999px; background: var(--aero-gloss); color: #05090c;
   box-shadow: 0 6px 16px rgba(26, 110, 168, .24), inset 0 1px #fff, inset 0 -2px 6px rgba(26, 110, 168, .16);
   text-decoration: none; text-shadow: none; cursor: pointer; transition: transform 220ms cubic-bezier(.3, 1.5, .5, 1), box-shadow 220ms ease, filter 220ms ease;
 }
-.article-download:hover, .article-language button:enabled:hover, .article-return:hover, .article-retry:hover, .gameplay-video-control:hover, .games-showcase .vision-cta:hover {
+.article-download:hover, .article-return:hover, .article-retry:hover, .gameplay-video-control:hover, .games-showcase .vision-cta:hover {
   border-color: #1a8fc4; background: var(--aero-gloss); color: #05090c; transform: translateY(-2px); filter: brightness(1.04);
 }
-.article-download:active, .article-language button:enabled:active, .article-return:active, .article-retry:active, .gameplay-video-control:active, .games-showcase .vision-cta:active {
+.article-download:active, .article-return:active, .article-retry:active, .gameplay-video-control:active, .games-showcase .vision-cta:active {
   transform: translateY(1px); box-shadow: 0 2px 6px rgba(26, 110, 168, .24), inset 0 2px 6px rgba(26, 110, 168, .24);
 }
-:is(.article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta):focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
-/* Primary action: solid blue. */
-.article-language button[aria-pressed="true"], .article-language button[aria-pressed="true"]:enabled:hover {
-  border-color: #0b6f9e; background: linear-gradient(180deg, #35a9d3 0%, #1384b3 48%, #08719f 52%, #08648f 100%); color: #fff; text-shadow: 0 1px 2px #0b6f9e;
-}
+:is(.article-download, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta):focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
 .games-showcase .vision-cta, .games-showcase .vision-cta:hover, .games-showcase .vision-cta[data-hand-hover="true"] {
   gap: 14px; min-height: 52px; padding: 7px 8px 7px 28px; border: 2px solid #ade4f8; color: #fff;
   background: linear-gradient(180deg, #1b7fae 0 48%, #08648f 52%, #0a76a6 100%);
@@ -1092,7 +1081,7 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 .archive-art-surface { border-color: var(--aero-edge); }
 .archive-caption { border-radius: 0 0 12px 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta, .games-showcase .vision-cta .play-arrow { transition: none; }
+  .article-download, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta, .games-showcase .vision-cta .play-arrow { transition: none; }
 }
 
 /* Nevergear brand: always use the logo (public/images/nevergear-logo.webp), never retype the name in a font. */
