@@ -1,4 +1,5 @@
 import type { Point3, PoseSnapshot } from '@nevergear/spatial-core';
+import { ArmCadenceTracker, type ArmCadenceMeasurement } from './armCadence';
 import { CadenceTracker, speedFromCadence, type CadenceResult } from './cadenceTracker';
 import type { TorsoVerticalSample } from './torsoVertical';
 import { isFinitePoint, landmarkConfidence, visibleImagePoint } from './math';
@@ -78,6 +79,9 @@ const RUN_EXIT_HOLD_MS = 400;
 const STILL_HOLD_MS = 500;
 const PHASE_DECAY_HALF_LIFE_MS = 250;
 const STEP_CORRECTION = 0.35;
+/** One or two bad frames must not falsify a fresh cadence measurement into zero. */
+const CADENCE_MEASUREMENT_COAST_MS = 400;
+const ARM_MEASUREMENT_MIN_CONFIDENCE = 0.45;
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -96,6 +100,8 @@ function correctedTowardStepBoundary(phase: number): number {
  */
 export class LocomotionAnalyzer {
   private readonly cadenceTracker = new CadenceTracker();
+  private readonly armCadenceTracker = new ArmCadenceTracker();
+  private cadenceMeasurement?: { spm: number; confidence01: number; measuredAtMs: number; source: CadenceResult['measurementSource'] };
   private gait: LocomotionGait = 'still';
   private belowRunSince?: number;
   private stillSince?: number;
@@ -107,31 +113,29 @@ export class LocomotionAnalyzer {
 
   update(
     sample: TorsoVerticalSample | undefined,
-    _snapshot: PoseSnapshot,
+    snapshot: PoseSnapshot,
     nowMs: number,
     suspend = false,
-  ): { cadence: CadenceResult; reading: LocomotionReading } {
+  ): { cadence: CadenceResult; measurement: CadenceResult; reading: LocomotionReading } {
     if (sample) this.lastMeasuredAtMs = sample.timestampMs;
-    const cadence = this.cadenceTracker.update(sample, nowMs, suspend);
+    const torsoCadence = this.cadenceTracker.update(sample, nowMs, suspend);
+    const armCadence = this.armCadenceTracker.update(snapshot, nowMs);
+    const cadence = this.fuseCadence(torsoCadence, armCadence, nowMs, sample !== undefined);
     this.updateGait(cadence, nowMs);
     this.updatePhase(cadence, nowMs);
 
-    const measured = this.measureForm(sample, _snapshot, nowMs);
+    const measured = this.measureForm(sample, snapshot, nowMs);
     const form = measured.form;
     const cadence01 = speedFromCadence(cadence.cadenceSpm);
     const formPower01 = 0.45 * form.verticalBounce01 + 0.35 * form.armSwing01 + 0.2 * form.kneeLift01;
     const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01));
-    const recentStep = Number.isFinite(cadence.evidence.lastStepAtMs) && nowMs - cadence.evidence.lastStepAtMs <= 600;
-    const cadenceConfidence01 = cadence.cadenceSpm <= 0 ? 0 : clamp01(
-      0.3
-      + (cadence.running || cadence.evidence.walking ? 0.25 : 0)
-      + (cadence.evidence.periodic ? 0.2 : 0)
-      + (cadence.evidence.knee ? 0.15 : 0)
-      + (recentStep ? 0.1 : 0),
-    );
+    const cadenceConfidence01 = cadence.cadenceSpm <= 0 ? 0 : clamp01(cadence.measurementConfidence01);
 
     return {
-      cadence,
+      // Legacy controls consume the torso cadence exactly as before. The fused measurement below
+      // belongs to locomotion only, so refining Athletics cannot silently change every other sport.
+      cadence: torsoCadence,
+      measurement: cadence,
       reading: {
         measuredAtMs: this.lastMeasuredAtMs ?? nowMs,
         gait: this.gait,
@@ -146,6 +150,97 @@ export class LocomotionAnalyzer {
         visibility: measured.visibility,
         coasting: !sample && cadence.cadenceSpm > 0,
       },
+    };
+  }
+
+  /**
+   * The torso channels decide whether locomotion is present; the arm oscillator can only measure
+   * the pace of evidence that already exists. In particular, arm rhythm neither opens `running`
+   * nor refreshes the cadence tracker's admission trust.
+   */
+  private fuseCadence(torso: CadenceResult, arm: ArmCadenceMeasurement, nowMs: number, torsoSamplePresent: boolean): CadenceResult {
+    // Do not publish the default pace from a sub-threshold transient: before admission only an
+    // independently measured stride/periodic/knee rhythm may appear. Otherwise the first non-zero
+    // value is a one-frame bounce artifact followed by another zero.
+    const corroboratedMeasurement = torso.measurementSource === 'stride'
+      || torso.measurementSource === 'periodic'
+      || torso.measurementSource === 'knee';
+    const sustainedSomatic = torso.evidence.somatic && torso.evidence.somaticForMs >= 300;
+    if (!torso.running && !torso.evidence.walking && !corroboratedMeasurement && !sustainedSomatic) {
+      this.cadenceMeasurement = undefined;
+      return {
+        ...torso,
+        cadenceSpm: 0,
+        // The sprint control may still use the torso tracker's deliberate default pace; it is
+        // just not published as a cadence measurement yet.
+        speed01: torso.speed01,
+        measurementSource: 'none',
+        measurementConfidence01: 0,
+      };
+    }
+    const somaticEvidence = torso.running || torso.evidence.walking || sustainedSomatic;
+    const armUsable = somaticEvidence
+      && arm.cadenceSpm > 0
+      && arm.confidence01 >= ARM_MEASUREMENT_MIN_CONFIDENCE;
+
+    let measuredSpm = torso.cadenceSpm;
+    let measuredConfidence01 = torso.measurementConfidence01;
+    let measurementSource = torso.measurementSource;
+    if (armUsable) {
+      const torsoHasMeasurement = torso.cadenceSpm > 0 && torso.measurementConfidence01 >= 0.55;
+      if (!torsoHasMeasurement) {
+        measuredSpm = arm.cadenceSpm;
+        measuredConfidence01 = arm.confidence01;
+        measurementSource = 'arm';
+      } else {
+        const ratio = Math.max(torso.cadenceSpm, arm.cadenceSpm) / Math.min(torso.cadenceSpm, arm.cadenceSpm);
+        if (ratio <= 1.3) {
+          const weight = torso.measurementConfidence01 + arm.confidence01;
+          measuredSpm = (torso.cadenceSpm * torso.measurementConfidence01 + arm.cadenceSpm * arm.confidence01) / weight;
+          measuredConfidence01 = clamp01(Math.max(torso.measurementConfidence01, arm.confidence01) + 0.1);
+          measurementSource = 'fused';
+        } else if (arm.confidence01 >= torso.measurementConfidence01 + 0.15) {
+          measuredSpm = arm.cadenceSpm;
+          measuredConfidence01 = arm.confidence01;
+          measurementSource = 'arm';
+        }
+      }
+    }
+
+    let cadenceSpm = 0;
+    let confidence01 = 0;
+    let outputSource: CadenceResult['measurementSource'] = 'none';
+    if (measuredSpm > 0) {
+      const previous = this.cadenceMeasurement;
+      const dtMs = previous ? Math.max(0, nowMs - previous.measuredAtMs) : 0;
+      const alpha = previous && dtMs <= CADENCE_MEASUREMENT_COAST_MS ? 1 - Math.exp(-dtMs / 160) : 1;
+      cadenceSpm = previous && alpha < 1 ? previous.spm + (measuredSpm - previous.spm) * alpha : measuredSpm;
+      confidence01 = previous && alpha < 1
+        ? previous.confidence01 + (measuredConfidence01 - previous.confidence01) * alpha
+        : measuredConfidence01;
+      outputSource = measurementSource;
+      this.cadenceMeasurement = { spm: cadenceSpm, confidence01, measuredAtMs: nowMs, source: measurementSource };
+    } else {
+      const held = this.cadenceMeasurement;
+      const ageMs = held ? nowMs - held.measuredAtMs : Number.POSITIVE_INFINITY;
+      const mayMaintain = torso.evidence.somatic || torso.evidence.walking || (torso.running && !torsoSamplePresent);
+      if (held && mayMaintain && ageMs <= CADENCE_MEASUREMENT_COAST_MS) {
+        cadenceSpm = held.spm;
+        confidence01 = held.confidence01 * (1 - 0.35 * (ageMs / CADENCE_MEASUREMENT_COAST_MS));
+        outputSource = held.source;
+      } else {
+        this.cadenceMeasurement = undefined;
+      }
+    }
+
+    return {
+      ...torso,
+      cadenceSpm,
+      // Keep the legacy control speed on torso evidence: arm-z measures cadence and intensity,
+      // but must not extend or strengthen the sprint control channel by itself.
+      speed01: torso.speed01,
+      measurementSource: outputSource,
+      measurementConfidence01: cadenceSpm > 0 ? clamp01(confidence01) : 0,
     };
   }
 
@@ -263,6 +358,8 @@ export class LocomotionAnalyzer {
 
   reset(): void {
     this.cadenceTracker.reset();
+    this.armCadenceTracker.reset();
+    this.cadenceMeasurement = undefined;
     this.gait = 'still';
     this.belowRunSince = this.stillSince = this.phaseAtMs = undefined;
     this.phase = 0;

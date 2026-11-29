@@ -26,11 +26,26 @@ export interface CadenceEvidence {
   periodic: boolean;
   knee: boolean;
   lateral: boolean;
+  /** Whole-body run evidence in the current frame, before the held running admission verdict. */
+  somatic: boolean;
+  /** How long whole-body evidence has persisted, bridging only sub-stride evidence holes. */
+  somaticForMs: number;
   lastStepAtMs: number;
   lastStrideAtMs: number;
 }
 
-export interface CadenceResult { cadenceSpm: number; speed01: number; step?: 'left' | 'right'; running: boolean; evidence: CadenceEvidence }
+export type CadenceMeasurementSource = 'none' | 'assumed' | 'stride' | 'periodic' | 'knee' | 'walk' | 'arm' | 'fused';
+
+export interface CadenceResult {
+  cadenceSpm: number;
+  speed01: number;
+  /** Source and quality of the pace measurement itself; `running` is the separate locomotion admission. */
+  measurementSource: CadenceMeasurementSource;
+  measurementConfidence01: number;
+  step?: 'left' | 'right';
+  running: boolean;
+  evidence: CadenceEvidence;
+}
 
 /** Assumed pace until two steps have been timed: a relaxed run in place. */
 const DEFAULT_SPM = 150;
@@ -117,6 +132,8 @@ const KNEE_MIN_CYCLE_MS = 370;
 const KNEE_MAX_CYCLE_MS = 1000;
 const KNEE_SUSTAIN_MS = 200;
 const SPEED_BY_CADENCE = [[40, 0.1], [100, 0.3], [137.5, 0.55], [200, 1]] as const;
+/** Short holes inside one stride do not reset the continuity clock used for measurement admission. */
+const SOMATIC_CONTINUITY_GAP_MS = 300;
 
 function trimWindow(window: TimedValue[], nowMs: number, maxAgeMs: number): void {
   let retained = 0;
@@ -180,6 +197,8 @@ export class CadenceTracker {
   private kneeWindow: TimedValue[] = [];
   private kneeSince?: number;
   private kneeAt = Number.NEGATIVE_INFINITY;
+  private somaticSince = Number.POSITIVE_INFINITY;
+  private lastSomaticAt = Number.NEGATIVE_INFINITY;
   private suspended = false;
   private ranBeforeJump = false;
   /** Whether the last rise's time is trustworthy enough to measure an interval from. */
@@ -350,6 +369,13 @@ export class CadenceTracker {
       this.walking = false;
     }
     const activeRun = this.moving || kneeRunning || glidingRun;
+    if (activeRun) {
+      if (!Number.isFinite(this.somaticSince) || nowMs - this.lastSomaticAt > SOMATIC_CONTINUITY_GAP_MS) this.somaticSince = nowMs;
+      this.lastSomaticAt = nowMs;
+    } else if (nowMs - this.lastSomaticAt > SOMATIC_CONTINUITY_GAP_MS) {
+      this.somaticSince = Number.POSITIVE_INFINITY;
+    }
+    const somaticForMs = Number.isFinite(this.somaticSince) ? Math.max(0, nowMs - this.somaticSince) : 0;
     // A rise long gone says nothing now; without this the stale history would corroborate any
     // single torso jolt back into running. The pace estimate keeps resetting on the next rise.
     if (nowMs - this.lastStepAt > MAX_STEP_INTERVAL_MS) this.intervals = [];
@@ -390,16 +416,47 @@ export class CadenceTracker {
       periodic: periodicEvidence,
       knee: kneeRunning,
       lateral: this.lateralActive,
+      somatic: activeRun,
+      somaticForMs,
       lastStepAtMs: this.lastStepAt,
       lastStrideAtMs: this.lastStrideAt,
     };
-    if (!activeRun) return this.walking
-      ? { cadenceSpm: this.walkSpm, speed01: speedFromCadence(this.walkSpm), step, running: this.trusted, evidence }
-      : { cadenceSpm: 0, speed01: 0, step, running: this.trusted, evidence };
+    if (!activeRun) {
+      const cadenceSpm = this.walking ? this.walkSpm : 0;
+      return {
+        cadenceSpm,
+        speed01: speedFromCadence(cadenceSpm),
+        measurementSource: this.walking ? 'walk' : 'none',
+        measurementConfidence01: this.walking ? 0.6 : 0,
+        step,
+        running: this.trusted,
+        evidence,
+      };
+    }
     const cadenceSpm = this.moving
       ? (this.intervals.length ? 60_000 / median(this.intervals) : (periodicSpm > 0 ? periodicSpm : DEFAULT_SPM))
       : (kneeRunning ? kneeSpm : periodicSpm);
-    return { cadenceSpm, speed01: speedFromCadence(cadenceSpm), step, running: this.trusted, evidence };
+    const measurementSource: CadenceMeasurementSource = this.moving
+      ? (this.intervals.length ? 'stride' : (periodicSpm > 0 ? 'periodic' : 'assumed'))
+      : (kneeRunning ? 'knee' : 'periodic');
+    const measurementConfidence01 = measurementSource === 'stride'
+      ? Math.min(0.8, 0.4 + this.intervals.length * 0.1)
+      : measurementSource === 'knee'
+        ? 0.8
+        : measurementSource === 'periodic'
+          ? 0.65
+          : measurementSource === 'assumed'
+            ? 0.2
+            : 0;
+    return {
+      cadenceSpm,
+      speed01: speedFromCadence(cadenceSpm),
+      measurementSource,
+      measurementConfidence01,
+      step,
+      running: this.trusted,
+      evidence,
+    };
   }
 
   reset(): void {
@@ -424,6 +481,8 @@ export class CadenceTracker {
     this.kneeWindow = [];
     this.kneeSince = undefined;
     this.kneeAt = Number.NEGATIVE_INFINITY;
+    this.somaticSince = Number.POSITIVE_INFINITY;
+    this.lastSomaticAt = Number.NEGATIVE_INFINITY;
     this.suspended = this.ranBeforeJump = this.lastStepWitnessed = false;
   }
 }
