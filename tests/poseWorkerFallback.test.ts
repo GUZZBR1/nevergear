@@ -173,7 +173,89 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     expect(detectCalls).toEqual([0, 1]);
   });
 
-  it('cancels an in-flight pose worker initialization when DISPOSE arrives mid-await', async () => {
+  it('warms up the CPU pose fallback graph only once when GPU initialization fails', async () => {
+    const detectCalls: number[] = [];
+    let lastTimestamp = Number.NEGATIVE_INFINITY;
+    mediaPipe.createFromOptions
+      .mockRejectedValueOnce(new Error('GPU init failed.'))
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn((_source?: unknown, timestampMs?: number) => {
+          if (typeof timestampMs === 'number') {
+            if (timestampMs <= lastTimestamp) {
+              throw new Error(`Non-monotonic timestamp ${timestampMs} after ${lastTimestamp}`);
+            }
+            lastTimestamp = timestampMs;
+            detectCalls.push(timestampMs);
+          }
+          return { landmarks: [], worldLandmarks: [] };
+        }),
+      });
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { fillRect: vi.fn() };
+        }
+      },
+    );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const dispatch = async (data: WorkerRequest) => {
+      await worker.onmessage!({ data } as MessageEvent<WorkerRequest>);
+    };
+    await dispatch({ type: 'INIT', delegate: 'GPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' });
+    const bitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+    await dispatch({ type: 'FRAME', bitmap, requestId: 1, captureEpoch: 1, timestampMs: 0 });
+
+    const replies = worker.postMessage.mock.calls.map(([reply]) => reply as WorkerReply);
+    expect(detectCalls).toEqual([0, 1]);
+    expect(replies.some((reply) => reply.type === 'READY' && reply.delegate === 'CPU')).toBe(true);
+    expect(replies.some((reply) => reply.type === 'POSE' && reply.requestId === 1)).toBe(true);
+  });
+
+  it('warms up the CPU hand fallback graph only once when GPU initialization fails', async () => {
+    const detectCalls: number[] = [];
+    let lastTimestamp = Number.NEGATIVE_INFINITY;
+    mediaPipe.createFromOptions
+      .mockRejectedValueOnce(new Error('GPU init failed.'))
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn((_source?: unknown, timestampMs?: number) => {
+          if (typeof timestampMs === 'number') {
+            if (timestampMs <= lastTimestamp) {
+              throw new Error(`Non-monotonic timestamp ${timestampMs} after ${lastTimestamp}`);
+            }
+            lastTimestamp = timestampMs;
+            detectCalls.push(timestampMs);
+          }
+          return { landmarks: [], worldLandmarks: [], handedness: [] };
+        }),
+      });
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { fillRect: vi.fn() };
+        }
+      },
+    );
+
+    await import('../packages/core/src/providers/hand.worker');
+    const dispatch = async (data: HandWorkerRequest) => {
+      await worker.onmessage!({ data } as MessageEvent<HandWorkerRequest>);
+    };
+    await dispatch({ type: 'INIT', delegate: 'GPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/hand.task' });
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    await dispatch({ type: 'FRAME', bitmap, requestId: 1, timestampMs: 0 });
+
+    const replies = worker.postMessage.mock.calls.map(([reply]) => reply as HandWorkerReply);
+    expect(detectCalls).toEqual([0, 1]);
+    expect(replies.some((reply) => reply.type === 'READY' && reply.delegate === 'CPU')).toBe(true);
+    expect(replies.some((reply) => reply.type === 'HAND' && reply.requestId === 1)).toBe(true);
+  });
+
+  it('cancels an in-flight pose worker initialization if DISPOSE reaches the worker before termination', async () => {
     type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
     let resolveCreate!: (task: MockTask) => void;
     const lateTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };

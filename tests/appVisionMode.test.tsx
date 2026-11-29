@@ -2,12 +2,26 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, expect, it, vi } from 'vitest';
+import * as poseRecorderModule from '../src/cv/diagnostics/poseRecorder';
 import App from '../src/App';
-import { LangProvider } from '../src/i18n';
+import { LangProvider, useLang } from '../src/i18n';
 import { pose } from './fixtures/syntheticPose';
 import type { PoseSnapshot } from '../src/cv/protocol';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function LanguageSwitchButton() {
+  const { lang, setLang } = useLang();
+  return (
+    <button
+      type="button"
+      data-testid="toggle-lang"
+      onClick={() => setLang(lang === 'pt' ? 'en' : 'pt')}
+    >
+      {lang}
+    </button>
+  );
+}
 
 const captures = vi.hoisted(() => ({
   gameProps: undefined as { onExit?: () => void; onEngine?: (engine: unknown) => void; sport: string; goal?: number; ironMan?: { onComplete: (result: { sport: 'athletics' | 'tennis' | 'boxing'; detail: string }) => void } } | undefined,
@@ -190,6 +204,69 @@ it('reads and updates the migrated mute preference under the Nevergear key', asy
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
+    localStorage.clear();
+  }
+});
+
+it('preserves and saves a guided recording across arena language switches', async () => {
+  localStorage.clear();
+  localStorage.setItem('nevergear-lang', 'en');
+  const stream = new MediaStream();
+  Object.assign(stream, { getTracks: () => [] });
+  const getUserMedia = vi.fn(async () => stream);
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const downloadSpy = vi.spyOn(poseRecorderModule, 'downloadRecording').mockResolvedValue(undefined);
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  const click = async (text: string) => {
+    const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+    expect(button, text).toBeDefined();
+    await act(async () => { button!.click(); });
+  };
+
+  try {
+    await act(async () => { root.render(<LangProvider><LanguageSwitchButton /><App /></LangProvider>); });
+    await click('TURN ON CAMERA');
+    await act(flush);
+    await click('Athletics');
+    await click('Athletics');
+    await click('Play');
+    await act(flush);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
+    });
+    expect(container.querySelector('.recording-prompt')?.textContent).toContain('Recording…');
+
+    await act(async () => {
+      captures.onPose?.(pose(1000));
+      captures.onPose?.(pose(2000));
+    });
+    expect(container.querySelector('.recording-prompt')?.textContent).toBeTruthy();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="toggle-lang"]')!.click();
+    });
+    expect(container.querySelector('.recording-prompt')).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
+    });
+
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(downloadSpy.mock.calls[0]![0].frameCount).toBe(2);
+    expect(container.querySelector('.recording-prompt')).toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    vi.restoreAllMocks();
     localStorage.clear();
   }
 });

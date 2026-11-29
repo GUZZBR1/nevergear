@@ -126,30 +126,17 @@ export function GameCanvas(props: Props) {
   const leadHandRef = useRef<Hand | undefined>(undefined);
   const rememberLeadHand = useCallback((hand: Hand) => { leadHandRef.current = hand; }, []);
   const [boxing, setBoxing] = useState(props.boxingSetup ?? DEFAULT_BOXING_SETUP);
-  const [boxingTutorialPending, setBoxingTutorialPending] = useState(true);
   const { opponent: boxingOpponent } = boxing;
-  const boxingMode: BoxingMode = props.ironMan
-    ? 'fight'
-    : boxing.mode === 'bag' || boxing.mode === 'dodge' || boxing.mode === 'tutorial'
-      ? boxing.mode
-      : run === 0 && boxingTutorialPending
-        ? 'tutorial'
-        : 'fight';
+  const boxingMode: BoxingMode = props.ironMan ? 'fight' : boxing.mode;
   const changeBoxing = (next: BoxingSetup) => { setBoxing(next); props.onBoxingSetup?.(next); };
   // The warm-up opens the first match only; playing again goes straight to the court or ring.
   return <GameRun
     key={`${run}-${boxingMode}-${boxingOpponent}`}
     {...props}
-    onBoxingMode={(mode) => {
-      if (mode === 'fight') setBoxingTutorialPending(false);
-      changeBoxing({ ...boxing, mode });
-    }}
+    onBoxingMode={(mode) => changeBoxing({ ...boxing, mode })}
     boxingMode={boxingMode}
     boxingOpponent={boxingOpponent}
-    onBoxingOpponent={(opponent) => {
-      setBoxingTutorialPending(false);
-      changeBoxing({ ...boxing, mode: boxing.mode === 'dodge' ? 'dodge' : 'fight', opponent });
-    }}
+    onBoxingOpponent={(opponent) => changeBoxing({ ...boxing, mode: boxing.mode === 'dodge' ? 'dodge' : 'fight', opponent })}
     tutorial={run === 0}
     initialLeadHand={leadHandRef.current}
     onLeadHand={rememberLeadHand}

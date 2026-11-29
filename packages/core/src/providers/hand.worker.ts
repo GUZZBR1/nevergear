@@ -224,6 +224,7 @@ self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
     try {
       try {
         await createTask(data.delegate, epoch);
+        warmUp();
       } catch (error) {
         if (error instanceof WorkerAbortedError || disposed || epoch !== initEpoch) return;
         if (data.delegate !== 'GPU') throw error;
@@ -234,7 +235,6 @@ self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
           throw new Error(fallbackResult.message);
         }
       }
-      warmUp();
       if (disposed || epoch !== initEpoch) return;
       self.postMessage({ type: 'READY', delegate } satisfies HandWorkerReply);
     } catch (error) {

@@ -253,6 +253,8 @@ export class HandClient {
     this.ready = false;
     this.activeDelegate = undefined;
     this.initPromise = undefined;
+    worker.onmessage = null;
+    worker.onerror = null;
     worker.terminate();
   }
 }

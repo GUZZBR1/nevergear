@@ -258,11 +258,7 @@ type ArticleSourceState =
   | { key: string; status: 'loaded'; markdown: string };
 
 export default function ArticlePage() {
-  const { lang, tr } = useLang();
-  const [returnKey, setReturnKey] = useState<string | null>(null);
-  const returnToCitationRef = useRef<{ key: string; element: HTMLElement } | null>(null);
-  const [source, setSource] = useState<ArticleSourceState>();
-  const [sourceAttempt, setSourceAttempt] = useState(0);
+  const { lang } = useLang();
   const { n = '' } = useParams();
   const id = n.padStart(2, '0');
   const idx = drafts.findIndex((p) => p.n === id);
@@ -270,6 +266,45 @@ export default function ArticlePage() {
   const useEnglish = lang === 'en' && englishLoader !== undefined;
   const loader = useEnglish ? englishLoader : articles.get(id);
   const articleKey = `${id}-${useEnglish ? 'en' : 'pt'}`;
+
+  if (idx === -1) return <Navigate to="/papers" replace />;
+
+  return (
+    <ArticleReader
+      key={articleKey}
+      articleKey={articleKey}
+      id={id}
+      idx={idx}
+      lang={lang}
+      useEnglish={useEnglish}
+      englishLoader={englishLoader}
+      loader={loader}
+    />
+  );
+}
+
+function ArticleReader({
+  articleKey,
+  id,
+  idx,
+  lang,
+  useEnglish,
+  englishLoader,
+  loader,
+}: {
+  articleKey: string;
+  id: string;
+  idx: number;
+  lang: Lang;
+  useEnglish: boolean;
+  englishLoader: (() => Promise<string>) | undefined;
+  loader: (() => Promise<string>) | undefined;
+}) {
+  const { tr } = useLang();
+  const [canReturn, setCanReturn] = useState(false);
+  const returnToCitationRef = useRef<HTMLElement | null>(null);
+  const [source, setSource] = useState<ArticleSourceState>();
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   const sourceKey = `${articleKey}-${sourceAttempt}`;
 
   useEffect(() => () => {
@@ -294,12 +329,9 @@ export default function ArticlePage() {
     return () => { current = false; };
   }, [loader, sourceKey]);
 
-  if (idx === -1) return <Navigate to="/papers" replace />;
-
-  const canReturn = returnKey === articleKey;
   const onJump = (citation: HTMLElement) => {
-    returnToCitationRef.current = { key: articleKey, element: citation };
-    setReturnKey(articleKey);
+    returnToCitationRef.current = citation;
+    setCanReturn(true);
   };
   const sourceIsCurrent = source?.key === sourceKey;
   const md = sourceIsCurrent && source?.status === 'loaded' ? source.markdown : undefined;
@@ -324,19 +356,19 @@ export default function ArticlePage() {
           <p>{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>
           <button className="article-retry" type="button" onClick={() => setSourceAttempt((attempt) => attempt + 1)}>{tr('Tentar novamente', 'Try again')}</button>
         </div>
-          : md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={`${id}-${useEnglish ? 'en' : 'pt'}`} markdown={md} english={useEnglish} lang={lang} onJump={onJump} /></article>
+          : md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={articleKey} markdown={md} english={useEnglish} lang={lang} onJump={onJump} /></article>
             : <p role="alert">{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>}
       {md && <DownloadButton className="article-download" onClick={() => downloadArticle(id, title, md, useEnglish)} lang={lang} />}
       {canReturn && <button type="button" className="article-return" onClick={() => {
         const target = returnToCitationRef.current;
         returnToCitationRef.current = null;
-        if (target?.key === articleKey && target.element.isConnected) {
-          const section = target.element.closest('details');
+        if (target?.isConnected) {
+          const section = target.closest('details');
           if (section) section.open = true;
-          target.element.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-          target.element.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+          target.focus({ preventScroll: true });
         }
-        setReturnKey(null);
+        setCanReturn(false);
       }}>{tr('← Voltar à leitura', '← Back to reading')}</button>}
       <nav className="article-nav" aria-label={tr('Artigos', 'Articles')}>
         {prev ? <Link to={`/papers/${prev.n}`}>← {prev.n} {copy(prev).short}</Link> : <span />}

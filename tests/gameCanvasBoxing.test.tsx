@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
+import { useState } from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
 import type { BoxingMode } from '../src/games/boxing/boxingModes';
 import type { BoxingScoreboard } from '../src/games/boxing/BoxingGame';
+import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../src/games/boxing/boxingSetup';
 import type { GameHudState } from '../src/games/core/hud';
 import { GameCanvas } from '../src/ui/GameCanvas';
 import { GameLobby } from '../src/ui/GameLobby';
@@ -247,6 +249,71 @@ it('surfaces all boxing modes in GameLobby and hides opponent selection in bag m
     const legends = [...container.querySelectorAll('.lobby-options legend')].map((el) => el.textContent);
     expect(legends).toContain('Modo');
     expect(legends).not.toContain('Adversário');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+function LobbyToRing({ ironMan = false }: { ironMan?: boolean }) {
+  const [playing, setPlaying] = useState(false);
+  const [setup, setSetup] = useState<BoxingSetup>(DEFAULT_BOXING_SETUP);
+  return playing ? (
+    <GameCanvas
+      sport="boxing"
+      onEngine={() => {}}
+      tracking="TRACKING"
+      boxingSetup={setup}
+      onBoxingSetup={setSetup}
+      ironMan={ironMan ? { onComplete: () => {} } : undefined}
+    />
+  ) : (
+    <GameLobby
+      sport="boxing"
+      goal={100}
+      onGoal={() => {}}
+      boxingSetup={setup}
+      onBoxingSetup={setSetup}
+      onPlay={() => setPlaying(true)}
+      onBack={() => {}}
+    />
+  );
+}
+
+it('launches boxing directly in fight mode when Fight is explicitly chosen in the lobby, while keeping Iron Man forced to fight', async () => {
+  localStorage.setItem('nevergear-lang', 'pt');
+  games.length = 0;
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(<LangProvider><LobbyToRing /></LangProvider>);
+    });
+    const dodgeBtn = [...container.querySelectorAll('.lobby-options button')].find((b) => b.textContent === 'Esquiva');
+    const fightBtn = [...container.querySelectorAll('.lobby-options button')].find((b) => b.textContent === 'Luta');
+    const playBtn = container.querySelector('.lobby-play') as HTMLButtonElement | null;
+    expect(dodgeBtn).toBeDefined();
+    expect(fightBtn).toBeDefined();
+    expect(playBtn).not.toBeNull();
+
+    await act(async () => { dodgeBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { fightBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { playBtn!.click(); });
+
+    await vi.waitFor(() => expect(games).toHaveLength(1));
+    expect(games[0]!.mode).toBe('fight');
+
+    await act(async () => {
+      root.render(<LangProvider><LobbyToRing key="iron" ironMan /></LangProvider>);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.lobby-play')!.click();
+    });
+    await vi.waitFor(() => expect(games).toHaveLength(2));
+    expect(games[1]!.mode).toBe('fight');
   } finally {
     await act(async () => root.unmount());
     container.remove();

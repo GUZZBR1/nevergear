@@ -31,11 +31,14 @@ import { HomeMenu } from './ui/NevergearMenu';
 import { MiiCreator } from './ui/MiiCreator';
 import { NevergearSplash } from './ui/NevergearSplash';
 import { readStored, writeStored } from './lib/storage';
-import { useLang } from './i18n';
+import { useLang, type Bilingual } from './i18n';
 import './arena.css';
 
 type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
+type RecordingPromptState =
+  | { kind: 'starting' }
+  | { kind: 'segment'; prompt: Bilingual; seconds: number };
 
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
 const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
@@ -111,7 +114,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const [swingDebugSession, setSwingDebugSession] = useState<SwingDebugSession>();
   /** Diagnostic recording: owned here, fed by onPose, ended by the script, G or the camera stopping. */
   const recorderRef = useRef<PoseRecorder | undefined>(undefined);
-  const [recordingPrompt, setRecordingPrompt] = useState<string>();
+  const [recordingPrompt, setRecordingPrompt] = useState<RecordingPromptState>();
   // Only `npm run auto-upgrade` offers it, and the player still has to turn it on.
   const autoUpgradeOffered = import.meta.env.DEV && import.meta.env.VITE_AUTO_UPGRADE === '1';
   const [autoUpgrade, setAutoUpgrade] = useState(false);
@@ -251,7 +254,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
         script,
         scriptIdentity,
       });
-      setRecordingPrompt(tr('Gravando…', 'Recording…'));
+      setRecordingPrompt({ kind: 'starting' });
     };
     window.addEventListener('keydown', toggle);
     return () => {
@@ -259,7 +262,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       recorderRef.current = undefined;
       setRecordingPrompt(undefined);
     };
-  }, [screen, sport, cameraOn, resetPerception, finishRecording, tr]);
+  }, [screen, sport, cameraOn, resetPerception, finishRecording]);
 
   const activateVisionMode = useCallback((next: VisionMode): VisionMode | undefined => {
     const previous = activeVisionModeRef.current;
@@ -310,7 +313,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, recordedFrame);
       if (recorderRef.current) {
         const current = recorderRef.current.push(recordedFrame);
-      if (current) setRecordingPrompt(`${current.segment.prompt[lang]} · ${Math.ceil(current.remainingMs / 1000)}`);
+        if (current) setRecordingPrompt({ kind: 'segment', prompt: current.segment.prompt, seconds: Math.ceil(current.remainingMs / 1000) });
         else finishRecording();
       }
       setHeadCut(frame.headCut);
@@ -633,7 +636,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     {screen === 'play' && ironResults && <div className="iron-progress">{tr('IRON MAN · ETAPA', 'IRON MAN · STAGE')} {ironResults.length + 1} {tr('DE', 'OF')} 3</div>}
     {screen === 'play' && headCut && <div className="framing-hint" role="alert">{tr('Sua cabeça saiu do quadro · incline a câmera para cima ou afaste-se', 'Your head is out of frame · tilt the camera up or move farther away')}</div>}
     {screen === 'play' && keepPhotos && <div className="photo-notice">{tr('● guardando fotos dos últimos 20 s · E salva', '● keeping photos from the last 20 s · press E to save')}</div>}
-    {recordingPrompt && <div className="recording-prompt" role="status">● {recordingPrompt}</div>}
+    {recordingPrompt && (
+      <div className="recording-prompt" role="status">
+        ● {recordingPrompt.kind === 'starting' ? tr('Gravando…', 'Recording…') : `${recordingPrompt.prompt[lang]} · ${recordingPrompt.seconds}`}
+      </div>
+    )}
 
     {screen === 'play' && <div className="hud-dock">
       <button type="button" className="dock-btn" onClick={exitGame}>{ironResults ? tr('‹ Sair do Iron Man', '‹ Leave Iron Man') : tr('‹ Menu', '‹ Menu')}</button>
