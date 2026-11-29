@@ -20,5 +20,13 @@ export default defineConfig(({ mode }) => ({
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
     clearMocks: true,
+    coverage: {
+      provider: 'v8',
+      // The app source only: tests import @nevergear/spatial-core through its built dist,
+      // so instrumenting packages/ would measure the bundle, not the sources.
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/data/**', 'src/**/*.d.ts'],
+      reporter: ['text', 'json-summary'],
+    },
   },
 }));
