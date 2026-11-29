@@ -5,6 +5,8 @@ Scope: per-frame mechanics of the pipeline (rVFC → bitmap/VideoFrame → worke
 
 Method: all claims about MediaPipe internals were verified against files in the installed package (`node_modules/@mediapipe/tasks-vision/`), not secondhand documentation. External claims cite MDN/caniuse, WICG/W3C specifications, official documentation (ai.google.dev, docs.opencv.org, blog.tensorflow.org), and project sources (GitHub releases, npm registry).
 
+> **Path note (November 29, 2026):** this research cites the pre-reorganization layout. The pose worker and client now live in `packages/core/src/providers/` (the app keeps thin adapters in `src/cv/`), and the explicit `src/cv/calibrator.ts` was superseded by continuous adaptive calibration in `src/cv/adaptiveCalibrator.ts`.
+
 ---
 
 ## 1. Executive summary

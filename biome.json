@@ -28,6 +28,12 @@
   },
   "overrides": [
     {
+      "includes": ["**/*.md"],
+      "formatter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["src/arena.css", "src/site.css"],
       "linter": {
         "rules": {

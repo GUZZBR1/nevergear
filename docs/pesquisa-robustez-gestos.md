@@ -4,6 +4,8 @@ Researched 2026-11-25. All parameter values under "Inferences" are suggested sta
 
 > Note (added on import): the "Current code behaviour" bullets describe the pre-PR-#5 detectors. Jump re-arming now uses position only (`rise <= 0.03` for 160 ms — variant B below), and the swing detector tracks the peak across same-direction qualifying samples; both are in `src/kinematics/`. The jitter measurement recipe and the remaining proposals are still unapplied.
 
+> **Path note (November 29, 2026):** the 1-Euro filter and pose worker cited in this note moved to `packages/core/src/filters/oneEuroFilter.ts` and `packages/core/src/providers/pose.worker.ts`.
+
 ## 1. Arming a jump detector despite small hip oscillation around neutral
 
 ### Takeaway

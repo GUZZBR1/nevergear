@@ -24,7 +24,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!mediapipe/|assets/|images/).*)",
+      "source": "/((?!mediapipe/|assets/|images/|gameplay/).*)",
       "destination": "/index.html"
     }
   ]

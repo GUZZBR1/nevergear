@@ -6,6 +6,8 @@ Research based on **primary sources**: Microsoft’s official Kinect smoothing w
 
 **Motivating problem:** today `TrackingGate` declares `lost` after 4 consecutive bad frames (~133 ms at 30 fps — `src/kinematics/trackingGate.ts:34`), the label becomes `NO POSE` (`src/App.tsx:131`), and `RunGate` pauses running and restarts with a 3 s countdown on recovery (`src/games/track/runGate.ts:31-33,51-54`). A burst of occlusion/motion blur lasting ~130 ms — invisible to the player — costs a pause + 3 s countdown. The question: what does industry do in this interval?
 
+> **Path note (November 29, 2026):** `RunGate` moved from `src/games/track/runGate.ts` to `src/games/core/runGate.ts`; the line numbers above refer to the researched commit `4ffa382`, not the current tree.
+
 ---
 
 ## 1. Executive summary
