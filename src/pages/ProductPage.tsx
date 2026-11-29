@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useEnterArena } from '../app/useEnterArena';
+import ConstructionSign from '../components/ConstructionSign';
 import LocalErrorBoundary from '../components/LocalErrorBoundary';
 import type { ProductHandStageHandle } from '../components/ProductHandStage';
 import { useLang } from '../i18n';
@@ -18,11 +19,15 @@ export default function ProductPage() {
   return (
     <main className="product-page" id="page-content">
       <section className="product-content">
-        <Link className="product-status product-emerge group" style={{ '--emerge': 300 } as CSSProperties} to="/app" onClick={enterArena} aria-label={tr('Em construção. Abrir a arena Nevergear.', 'Under construction. Open the Nevergear arena.')}>
-          <span className="status-dot" />
-          {tr('em construção', 'under construction')}
-          <span className="status-arrow" aria-hidden="true">↗</span>
-        </Link>
+        <div className="uc-row">
+          <ConstructionSign />
+          <Link className="product-status product-emerge group" style={{ '--emerge': 300 } as CSSProperties} to="/app" onClick={enterArena} aria-label={tr('Em construção. Abrir a arena Nevergear.', 'Under construction. Open the Nevergear arena.')}>
+            <span className="status-dot" />
+            {tr('em construção', 'under construction')}
+            <span className="status-arrow" aria-hidden="true">↗</span>
+          </Link>
+          <ConstructionSign />
+        </div>
         <figure className="construction-art">
           <LocalErrorBoundary
             key={stageLoadAttempt}
