@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { PoseSnapshot, SportActionEvent } from './cv/protocol';
+import type { Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { HandClient } from './cv/handClient';
 import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { PhotoTrail } from './cv/diagnostics/photoTrail';
-import { BOXING_RECORDING_SCRIPT, TENNIS_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
-import { downloadRecording, noteArrival, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
+import { BOXING_ARMS_SCRIPT, RECORDING_SCRIPT_IDENTITIES, TENNIS_RECORDING_SCRIPT, TRACK_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
+import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
+import type { RecordedPoseFrame } from './cv/diagnostics/recordingDiagnostics';
 import { PUNCH_THRESHOLDS } from './kinematics/punchDetector';
 import { HandCursorDetector } from './kinematics/handCursor';
 import type { GestureSample } from './games/core/restartGesture';
@@ -82,7 +83,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const poseDelayRef = useRef(0);
   const [headCut, setHeadCut] = useState(false);
   const crossedPoseRef = useRef<GestureSample | null>(null);
-  const recentFramesRef = useRef<PoseSnapshot[]>([]);
+  const recentFramesRef = useRef<RecordedPoseFrame[]>([]);
   const photoTrailRef = useRef(new PhotoTrail());
   const [keepPhotos] = useState(() => new URLSearchParams(window.location.search).has('fotos'));
   const [showPerf] = useState(() => new URLSearchParams(window.location.search).has('fps'));
@@ -94,7 +95,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const [autoUpgrade, setAutoUpgrade] = useState(false);
   const autoUpgradeRef = useRef(autoUpgrade);
   autoUpgradeRef.current = autoUpgrade;
-  const segmentRef = useRef({ frames: [] as PoseSnapshot[], events: [] as SportActionEvent[] });
+  const segmentRef = useRef({ frames: [] as RecordedPoseFrame[], events: [] as SportActionEvent[] });
   const takeSegment = useCallback(() => { const segment = segmentRef.current; segmentRef.current = { frames: [], events: [] }; return segment; }, []);
 
   useEffect(() => {
@@ -179,7 +180,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     setRecordingPrompt(undefined);
     const delegate = poseClientRef.current?.delegate;
     if (!recorder?.frameCount || !delegate) return;
-    void downloadRecording(recorder, delegate, sport === 'tennis' ? 'tenis' : sport === 'boxing' ? 'boxe' : 'corrida').catch((error: unknown) => {
+    void downloadRecording(recorder, delegate, sport === 'tennis' ? 'tenis' : sport === 'boxing' ? 'bracos' : 'corrida').catch((error: unknown) => {
       setCameraStatus(error instanceof Error ? error.message : 'Não foi possível salvar a gravação.');
     });
   }, [sport]);
@@ -196,7 +197,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     const { frames, events } = takeSegment();
     const delegate = poseClientRef.current?.delegate;
     if (!frames.length || !delegate) return;
-    void serializeRecording(new PoseRecorder(frames), delegate)
+    void serializeRecording(new PoseRecorder(frames, { captureMode: 'unknown' }), delegate)
       .then(async (text) => {
         const body = JSON.stringify({ ...JSON.parse(text), autoUpgrade: { sport: sportRef.current, events } });
         const response = await fetch('/__auto-upgrade', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
@@ -212,13 +213,21 @@ export default function App({ exit }: { exit?: ReactNode }) {
     const toggle = (event: KeyboardEvent) => {
       const delegate = poseClientRef.current?.delegate;
       if (event.key.toLowerCase() === 'e' && !event.repeat && delegate && recentFramesRef.current.length) {
-        void downloadRecording(new PoseRecorder(recentFramesRef.current), delegate, sport === 'tennis' ? 'tenis-erro' : 'erro', photoTrailRef.current.all).catch(() => setCameraStatus('Não foi possível salvar o trecho.'));
+        void downloadRecording(new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }), delegate, sport === 'tennis' ? 'tenis-erro' : 'erro', photoTrailRef.current.all).catch(() => setCameraStatus('Não foi possível salvar o trecho.'));
         return;
       }
       if (event.key.toLowerCase() !== 'g' || event.repeat) return;
       if (recorderRef.current) { finishRecording(); return; }
       resetPerception();
-      recorderRef.current = new PoseRecorder([], sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_RECORDING_SCRIPT : undefined);
+      const script = sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_ARMS_SCRIPT : TRACK_RECORDING_SCRIPT;
+      const scriptIdentity = sport === 'tennis'
+        ? RECORDING_SCRIPT_IDENTITIES.tennis
+        : sport === 'boxing' ? RECORDING_SCRIPT_IDENTITIES.boxingArms : RECORDING_SCRIPT_IDENTITIES.track;
+      recorderRef.current = new PoseRecorder([], {
+        captureMode: 'guided',
+        script,
+        scriptIdentity,
+      });
       setRecordingPrompt('Gravando…');
     };
     window.addEventListener('keydown', toggle);
@@ -269,17 +278,18 @@ export default function App({ exit }: { exit?: ReactNode }) {
     },
     onPose: (raw) => {
       poseFramesRef.current += 1;
-      poseDelayRef.current = performance.now() - raw.timestampMs;
-      noteArrival(raw, performance.now());
-      // The rolling buffer only feeds the diagnostic clip save; keeping it otherwise is GC pressure.
-      if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, raw);
-      if (keepPhotos) photoTrailRef.current.add(raw.timestampMs, videoRef.current);
+      const receivedAtMs = performance.now();
+      poseDelayRef.current = receivedAtMs - raw.timestampMs;
+      if (keepPhotos) photoTrailRef.current.add(receivedAtMs, videoRef.current, raw.timestampMs);
+      const frame = perceive(raw);
+      const recordedFrame = { snapshot: raw, receivedAtMs, avatarPose: frame.avatarPose ?? null };
+      // Keep each saved pose and its derived visual sample together in the rolling diagnostic buffer.
+      if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, recordedFrame);
       if (recorderRef.current) {
-        const current = recorderRef.current.push(raw);
+        const current = recorderRef.current.push(recordedFrame);
       if (current) setRecordingPrompt(`${current.segment.prompt[lang]} · ${Math.ceil(current.remainingMs / 1000)}`);
         else finishRecording();
       }
-      const frame = perceive(raw);
       setHeadCut(frame.headCut);
       setTracking(frame.trackingLabel);
       crossedPoseRef.current = frame.crossedPose;
@@ -287,7 +297,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (autoUpgradeRef.current && screenRef.current === 'play') {
         const { frames, events } = segmentRef.current;
         // Training modes never end: keep about ten minutes.
-        if (frames.push(raw) > 12_000) frames.shift();
+        if (frames.push({ snapshot: raw, receivedAtMs, avatarPose: null }) > 12_000) frames.shift();
         events.push(...frame.events);
       }
     },
@@ -504,7 +514,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   }, [startCamera]);
 
   const onStrokeTravel = useCallback((travel: number) => { perceptionRef.current.setStrokeTravel(travel); }, []);
-  const onPunchTravel = useCallback((travel: number) => { perceptionRef.current.setPunchTravel(travel); }, []);
+  const onPunchTravel = useCallback((travel: number, hand?: Hand) => { perceptionRef.current.setPunchTravel(travel, hand); }, []);
 
   const play = (next: Sport, distance: Goal = 100, show = true) => {
     setGoal(distance);

@@ -4,9 +4,16 @@
  */
 import type { Bilingual } from '../../i18n';
 
-export type SegmentKind = 'warmup' | 'still' | 'arms' | 'run' | 'stop' | 'jump' | 'center' | 'left' | 'right' | 'walk' | 'runjump' | 'hops' | 'forehand' | 'backhand' | 'prepare' | 'occlusion' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'bodyshot' | 'slip' | 'duck' | 'guard';
+export type SegmentKind = 'warmup' | 'still' | 'arms' | 'run' | 'stop' | 'jump' | 'center' | 'left' | 'right' | 'walk' | 'runjump' | 'hops' | 'forehand' | 'backhand' | 'prepare' | 'occlusion' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'bodyshot' | 'slip' | 'duck' | 'guard' | 'raise-left' | 'raise-right' | 'punch-left' | 'punch-right' | 'one-two';
 
 export interface Segment { kind: SegmentKind; seconds: number; prompt: Bilingual }
+
+export const RECORDING_SCRIPT_IDENTITIES = {
+  track: { id: 'track', version: 1 },
+  tennis: { id: 'tennis', version: 1 },
+  boxingTechnique: { id: 'boxing-technique', version: 1 },
+  boxingArms: { id: 'boxing-arms', version: 1 },
+} as const;
 
 export const TRACK_RECORDING_SCRIPT: readonly Segment[] = [
   { kind: 'warmup', seconds: 5, prompt: { pt: 'Vá para a sua posição e fique no centro', en: 'Move into position and stand in the center' } },
@@ -76,6 +83,26 @@ export const BOXING_RECORDING_SCRIPT: readonly Segment[] = [
   { kind: 'duck', seconds: 4, prompt: { pt: 'AGACHE sob o gancho (2 de 2)', en: 'DUCK under the hook (2 of 2)' } },
   { kind: 'prepare', seconds: 5, prompt: { pt: 'Levante o braço devagar, SEM socar', en: 'Raise your arm slowly WITHOUT punching' } },
   { kind: 'occlusion', seconds: 5, prompt: { pt: 'Tire o pulso do quadro e volte sem socar', en: 'Move your wrist out of frame and return without punching' } },
+];
+
+const repeat = (kind: SegmentKind, count: number, seconds: number, pt: string, en: string): Segment[] =>
+  Array.from({ length: count }, (_, i) => ({ kind, seconds, prompt: { pt: `${pt} (${i + 1} de ${count})`, en: `${en} (${i + 1} of ${count})` } }));
+
+/**
+ * Boxing with the arm named in every window, so a replay can tell a missed punch from one given to
+ * the other arm. The two raises come first: they settle which landmark side is the player's.
+ */
+export const BOXING_ARMS_SCRIPT: readonly Segment[] = [
+  { kind: 'still', seconds: 5, prompt: { pt: 'Fique no centro, com os ombros e os pulsos visíveis', en: 'Stand in the center with your shoulders and wrists visible' } },
+  { kind: 'raise-left', seconds: 4, prompt: { pt: 'Levante SÓ a mão ESQUERDA e segure', en: 'Raise ONLY your LEFT hand and hold' } },
+  { kind: 'raise-right', seconds: 4, prompt: { pt: 'Levante SÓ a mão DIREITA e segure', en: 'Raise ONLY your RIGHT hand and hold' } },
+  { kind: 'guard', seconds: 4, prompt: { pt: 'Segure a GUARDA alta, punhos no rosto', en: 'Hold a HIGH GUARD with your fists by your face' } },
+  ...repeat('punch-left', 8, 3, 'UM soco de ESQUERDA', 'ONE LEFT punch'),
+  ...repeat('punch-right', 8, 3, 'UM soco de DIREITA', 'ONE RIGHT punch'),
+  ...repeat('one-two', 4, 4, 'ESQUERDA e depois DIREITA', 'LEFT then RIGHT'),
+  ...repeat('slip', 2, 4, 'ESQUIVA para um lado, sem socar', 'SLIP aside without punching'),
+  ...repeat('duck', 2, 4, 'AGACHE, sem socar', 'DUCK without punching'),
+  { kind: 'prepare', seconds: 5, prompt: { pt: 'Levante o braço devagar, SEM socar', en: 'Raise your arm slowly WITHOUT punching' } },
 ];
 
 /** The segment running `elapsedMs` after the first recorded frame; undefined once the script is over. */

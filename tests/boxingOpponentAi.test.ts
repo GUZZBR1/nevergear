@@ -4,6 +4,7 @@ import {
   DEFAULT_SKILL,
   IMPACT_GRACE_MS,
   isDodged,
+  avoids,
   readDefense,
   MAX_PUNCH_LOOKBACK_MS,
   type OpponentAiState,
@@ -210,5 +211,25 @@ describe('contextual boxing decisions', () => {
       }).state.phase;
     expect(decide({ samples: 1, slips: 1, ducks: 0 })).toMatchObject({ attackKind: 'uppercut' });
     expect(decide({ samples: 4, slips: 4, ducks: 0 })).toMatchObject({ attackKind: 'hook' });
+  });
+});
+
+describe('avoids', () => {
+  const duck = { slipped: false, ducked: true };
+  const slip = { slipped: true, ducked: false };
+
+  it('asks for a duck under a hook and a slip from the others', () => {
+    expect(avoids('hook', duck, false)).toBe(true);
+    expect(avoids('hook', slip, false)).toBe(false);
+    for (const kind of ['straight', 'uppercut'] as const) {
+      expect(avoids(kind, slip, false)).toBe(true);
+      expect(avoids(kind, duck, false)).toBe(false);
+    }
+  });
+
+  it('accepts either dodge when lenient, and none is never one', () => {
+    expect(avoids('hook', slip, true)).toBe(true);
+    expect(avoids('straight', duck, true)).toBe(true);
+    expect(avoids('straight', { slipped: false, ducked: false }, true)).toBe(false);
   });
 });

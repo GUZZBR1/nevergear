@@ -1,4 +1,4 @@
-import type { PunchKind, PunchMeasurement, PunchTargetZone } from '@nevergear/spatial-core';
+import type { PunchKind, PunchMeasurement, PunchTargetZone, PunchTrajectorySample } from '@nevergear/spatial-core';
 import { clamp } from './math';
 
 export interface PunchClassification {
@@ -13,62 +13,96 @@ interface ShapeFeatures {
   verticalRise: number;
   lateralExcursion: number;
   pathLength: number;
+  maxElbowCosine: number;
 }
 
-function distance3(a: { lateral: number; vertical: number; forward: number }, b: { lateral: number; vertical: number; forward: number }): number {
+function distance3(
+  a: { lateral: number; vertical: number; forward: number },
+  b: { lateral: number; vertical: number; forward: number },
+): number {
   return Math.hypot(b.lateral - a.lateral, b.vertical - a.vertical, b.forward - a.forward);
 }
 
-/**
- * Shape over the punch's own course: from the onset sample — where the motion committed — to
- * the deepest extension in the frozen onset frame. Everything before the onset (the walked-back
- * origin exists only to measure confirmation travel) and after the contact (the retraction)
- * is somebody else's motion and does not describe the punch. Measuring in the frozen frame
- * keeps torso rotation from manufacturing lateral sweep that never happened in the world.
- */
+/** Shape over the outward course in the player's body-relative frame, using the furthest point on any axis. */
 function shapeFeatures(measurement: PunchMeasurement): ShapeFeatures {
   const samples = measurement.samples;
-  const windowed = samples.filter((sample) => sample.frozen !== undefined);
-  if (windowed.length < 2) {
+  if (samples.length < 2) {
     return {
       forwardTravel: measurement.forwardTravel,
       verticalRise: measurement.verticalRise,
       lateralExcursion: measurement.lateralExcursion,
       pathLength: measurement.pathLength,
+      maxElbowCosine: measurement.maxElbowCosine,
     };
   }
-  // At camera-realistic rates the onset fires near the physical extension peak, so the punch's
-  // course lives mostly BEFORE it. The shape brackets itself: contact is the deepest frozen
-  // extension in the whole measurement, and the start walks back while the forward motion is
-  // uninterrupted — but never past an already-extended elbow, because a punch chambers bent and
-  // anything extended behind it belongs to the previous motion.
-  let contactIndex = 0;
-  for (const [index, sample] of windowed.entries()) {
-    if (sample.frozen!.forward > windowed[contactIndex]!.frozen!.forward) contactIndex = index;
+  const point = (sample: PunchTrajectorySample) => sample;
+  const firstPoint = point(samples[0]!);
+  const storedPeakIndex = measurement.motionPeak ? samples.indexOf(measurement.motionPeak) : -1;
+  let peakIndex = storedPeakIndex;
+  if (peakIndex < 0) {
+    let furthestDistance = 0;
+    peakIndex = 0;
+    for (const [index, sample] of samples.entries()) {
+      const current = point(sample);
+      const distance = Math.hypot(
+        current.lateral - firstPoint.lateral,
+        current.vertical - firstPoint.vertical,
+        current.forward - firstPoint.forward,
+      );
+      if (distance > furthestDistance) {
+        furthestDistance = distance;
+        peakIndex = index;
+      }
+    }
   }
-  let startIndex = contactIndex;
-  for (let index = contactIndex - 1; index >= 0; index -= 1) {
-    const sample = windowed[index]!;
-    const next = windowed[index + 1]!;
-    const cosine = (point: (typeof windowed)[number]) => point.rawElbowCosine ?? point.elbowCosine;
-    const stillRising = next.frozen!.forward - sample.frozen!.forward > -0.05;
-    // Within one punch the arm only un-extends walking backwards: an earlier sample MORE extended
-    // than the one after it belongs to previous motion — the combination's earlier punch or plain
-    // reconstruction noise, never to this punch's chamber.
-    const unExtending = cosine(sample) <= cosine(next) + 0.1;
-    if (!stillRising || !unExtending) break;
+
+  let startIndex = peakIndex;
+  for (let index = peakIndex - 1; index >= 0; index -= 1) {
+    const sample = samples[index]!;
+    const next = samples[index + 1]!;
+    const samplePoint = point(sample);
+    const nextPoint = point(next);
+    const sampleRadius = Math.hypot(
+      samplePoint.lateral - firstPoint.lateral,
+      samplePoint.vertical - firstPoint.vertical,
+      samplePoint.forward - firstPoint.forward,
+    );
+    const nextRadius = Math.hypot(
+      nextPoint.lateral - firstPoint.lateral,
+      nextPoint.vertical - firstPoint.vertical,
+      nextPoint.forward - firstPoint.forward,
+    );
+    const stillMovingOut = sampleRadius <= nextRadius + 0.05;
+    const unExtending =
+      (sample.rawElbowCosine ?? sample.elbowCosine) <= (next.rawElbowCosine ?? next.elbowCosine) + 0.1;
+    if (!stillMovingOut || !unExtending) break;
     startIndex = index;
   }
-  const course = windowed.slice(startIndex, contactIndex + 1).map((sample) => sample.frozen!);
-  const first = course[0]!;
-  const contact = course.at(-1)!;
+  const course = samples.slice(startIndex, peakIndex + 1);
+  const first = point(course[0]!);
   let pathLength = 0;
-  for (let index = 1; index < course.length; index += 1) pathLength += distance3(course[index - 1]!, course[index]!);
+  for (let index = 1; index < course.length; index += 1)
+    pathLength += distance3(point(course[index - 1]!), point(course[index]!));
+  const lateralValues = course.map((sample) => point(sample).lateral);
+  const verticalValues = course.map((sample) => point(sample).vertical);
+  // At camera frame rates a noisy radial peak can land on the final retracting sample. The
+  // backward bracket then contains one point, which has no shape at all. In that case retain
+  // the detector's full-window measurements instead of turning a confirmed direct into zeros.
+  if (course.length < 2 || pathLength < 0.02) {
+    return {
+      forwardTravel: measurement.forwardTravel,
+      verticalRise: measurement.verticalRise,
+      lateralExcursion: measurement.lateralExcursion,
+      pathLength: measurement.pathLength,
+      maxElbowCosine: measurement.maxElbowCosine,
+    };
+  }
   return {
-    forwardTravel: contact.forward - first.forward,
-    verticalRise: Math.max(...course.map((point) => point.vertical)) - first.vertical,
-    lateralExcursion: Math.max(...course.map((point) => point.lateral)) - Math.min(...course.map((point) => point.lateral)),
+    forwardTravel: Math.max(...course.map((sample) => point(sample).forward)) - first.forward,
+    verticalRise: Math.max(...verticalValues) - first.vertical,
+    lateralExcursion: Math.max(...lateralValues) - Math.min(...lateralValues),
     pathLength,
+    maxElbowCosine: Math.max(...course.map((sample) => sample.rawElbowCosine ?? sample.elbowCosine)),
   };
 }
 
@@ -83,21 +117,35 @@ export function classifyPunch(measurement: PunchMeasurement): PunchClassificatio
   const verticalShare = shape.verticalRise / path;
   const lateralShare = shape.lateralExcursion / path;
 
-  const uppercutScore = Math.min(shape.verticalRise / 0.18, verticalShare / 0.28, shape.forwardTravel / 0.12);
-  const hookScore = Math.min(shape.lateralExcursion / 0.18, lateralShare / 0.24, (1 - forwardShare) / 0.35);
-  const straightScore = Math.min(shape.forwardTravel / 0.22, forwardShare / 0.55, measurement.maxElbowCosine / 0.62);
+  const uppercutScore = Math.min(shape.verticalRise / 0.18, verticalShare / 0.28);
+  const hookBendScore = clamp((0.9 - shape.maxElbowCosine) / 0.35, 0, 1.5);
+  const hookScore = Math.min(
+    shape.lateralExcursion / 0.2,
+    lateralShare / 0.28,
+    (1 - forwardShare) / 0.35,
+    hookBendScore,
+  );
+  // The 3D elbow angle is noisy when the fist travels toward a single camera. The detector
+  // admits measured extension at 0.2; requiring 0.62 elbow cosine and 0.55 forward share here
+  // silently turns those same confirmed jabs into `unknown`. Keep a margin above the detector
+  // floor, then require forward travel to dominate lateral and vertical travel so a hook or
+  // uppercut does not become a straight just because the elbow estimate is noisy.
+  const straightScore = Math.min(shape.forwardTravel / 0.22, forwardShare / 0.35, shape.maxElbowCosine / 0.3);
+  const straightDominates =
+    shape.forwardTravel >= Math.max(0.22, shape.lateralExcursion * 0.95, shape.verticalRise * 0.95);
+  const straight = straightScore >= 1 && straightDominates;
 
   let punchKind: PunchKind = 'unknown';
   let score = 0;
-  if (uppercutScore >= 1 && uppercutScore >= hookScore) {
+  if (straight) {
+    punchKind = 'straight';
+    score = straightScore;
+  } else if (uppercutScore >= 1 && uppercutScore >= hookScore) {
     punchKind = 'uppercut';
     score = uppercutScore;
   } else if (hookScore >= 1 && hookScore >= straightScore * 0.8) {
     punchKind = 'hook';
     score = hookScore;
-  } else if (straightScore >= 1) {
-    punchKind = 'straight';
-    score = straightScore;
   }
 
   const height = measurement.contact.vertical;

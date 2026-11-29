@@ -22,9 +22,12 @@ function mix(from: Arm, to: Arm, amount: number): Arm {
 }
 
 /** The shared fixture leaves the elbows at the origin, so both arms are rebuilt here. */
-function armPose(time: number, arms: Partial<Record<Hand, Arm>> = {}): PoseSnapshot {
+function armPose(time: number, arms: Partial<Record<Hand, Arm>> = {}, hipConfidence = 1): PoseSnapshot {
   const snapshot = pose(time);
   const world = [...snapshot.worldLandmarks];
+  for (const index of [23, 24]) {
+    world[index] = { ...world[index]!, visibility: hipConfidence, presence: hipConfidence };
+  }
   for (const [hand, shoulder, elbow, wrist, outward] of [['left', 11, 13, 15, 1], ['right', 12, 14, 16, -1]] as const) {
     const arm = arms[hand] ?? GUARD;
     for (const [index, offset] of [[elbow, arm.elbow], [wrist, arm.wrist]] as const) {
@@ -52,12 +55,12 @@ function at(keys: readonly [number, Arm][], time: number): Arm {
 function run(
   detector: PunchDetector,
   keys: readonly [number, Arm][],
-  { fps = 30, from = 0, to = keys.at(-1)![0], hand = 'right' as Hand, phaseMs = 0 } = {},
+  { fps = 30, from = 0, to = keys.at(-1)![0], hand = 'right' as Hand, phaseMs = 0, hipConfidence = 1 } = {},
 ): PunchOutput[] {
   const outputs: PunchOutput[] = [];
   for (let frame = 0; from + phaseMs + (frame * 1000) / fps <= to; frame += 1) {
     const time = from + phaseMs + (frame * 1000) / fps;
-    const output = detector.update(armPose(time, { [hand]: at(keys, time) }), calibration());
+    const output = detector.update(armPose(time, { [hand]: at(keys, time) }, hipConfidence), calibration());
     if (output) outputs.push(output);
   }
   return outputs;
@@ -119,7 +122,7 @@ describe('PunchDetector', () => {
   it('confirms a compact punch once the travel floor adapts to the player', () => {
     const compact: Arm = { elbow: { x: 0, y: 0.02, z: -0.12 }, wrist: { x: 0, y: 0.02, z: -0.26 } };
     const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [400, compact], [900, compact]];
-    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset']);
+    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset', 'rejected']);
     const adapted = new PunchDetector('right');
     adapted.minTravel = 0.15;
     expect(kinds(run(adapted, keys))).toEqual(['onset', 'confirmed']);
@@ -140,7 +143,7 @@ describe('PunchDetector', () => {
 
   for (const [name, target] of [['down', HANGING], ['sideways', SIDEWAYS]] as const) {
     it(`does not fire when the arm opens ${name} without forward travel`, () => {
-      expect(run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, target], [900, target]])).toEqual([]);
+      expect(kinds(run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, target], [900, target]]))).not.toContain('confirmed');
     });
   }
 
@@ -158,7 +161,7 @@ describe('PunchDetector', () => {
   it('does not confirm a feint that retracts before extending', () => {
     const half = mix(GUARD, STRAIGHT, 0.45);
     const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [400, half], [500, GUARD], [900, GUARD]]);
-    expect(kinds(outputs)).toEqual(['onset']);
+    expect(kinds(outputs)).toEqual(['onset', 'rejected']);
   });
 
   it('does not confirm an extension too slow to finish inside the window', () => {
@@ -321,6 +324,15 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).toEqual(['onset', 'confirmed', 'onset', 'confirmed']);
   });
 
+  it('re-arms for a fast follow-up while the hips are cropped', () => {
+    const chamber: Arm = { elbow: { x: 0.05, y: 0.18, z: -0.05 }, wrist: { x: 0.22, y: 0.09, z: -0.08 } };
+    const outputs = run(new PunchDetector('right'), [
+      [0, GUARD], [300, GUARD], [450, STRAIGHT], [600, STRAIGHT], [700, chamber], [830, chamber],
+      [950, STRAIGHT], [1450, STRAIGHT], [1850, GUARD], [2250, GUARD],
+    ], { fps: 9, hipConfidence: 0.2 });
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed', 'onset', 'confirmed']);
+  });
+
   it('measures travel across a brief hesitation before the final extension', () => {
     const outputs = run(new PunchDetector('right'), [
       [0, GUARD], [300, GUARD], [900, mix(GUARD, STRAIGHT, 0.35)], [1250, mix(GUARD, STRAIGHT, 0.82)],
@@ -328,6 +340,47 @@ describe('PunchDetector', () => {
       [2050, GUARD], [2600, GUARD],
     ], { fps: 15 });
     expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
+  });
+
+  it('confirms an uppercut that rises with the elbow bent', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const high: Arm = { elbow: { x: 0, y: 0.2, z: -0.2 }, wrist: { x: 0, y: 0.02, z: -0.46 } };
+    const outputs = run(new PunchDetector('right'), [[0, low], [300, low], [450, high], [900, high]]);
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
+  });
+
+  it('confirms an uppercut soon after it stops, not at the end of the window', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const high: Arm = { elbow: { x: 0, y: 0.2, z: -0.2 }, wrist: { x: 0, y: 0.02, z: -0.46 } };
+    const detector = new PunchDetector('right');
+    const outputs = run(detector, [[0, low], [300, low], [450, high], [900, high]], { to: 600 });
+    expect(kinds(outputs)).toContain('confirmed');
+  });
+
+  it('does not rescue a mostly sideways opening as a hesitating straight punch', () => {
+    const hang: Arm = { elbow: { x: 0, y: 0.3, z: 0 }, wrist: { x: 0, y: 0.58, z: 0 } };
+    const wide: Arm = { elbow: { x: 0.28, y: 0, z: -0.12 }, wrist: { x: 0.54, y: 0, z: -0.24 } };
+    const outputs = run(new PunchDetector('right'), [[0, hang], [300, hang], [600, GUARD], [800, GUARD], [950, wide], [1500, wide]], { fps: 15 });
+    expect(outputs.filter((output) => output.kind === 'confirmed' && output.onsetTimestampMs > 750)).toEqual([]);
+  });
+
+  it('does not read raising a straightening arm as an uppercut', () => {
+    const raised: Arm = { elbow: { x: 0, y: -0.28, z: 0 }, wrist: { x: 0, y: -0.58, z: 0 } };
+    const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [550, raised], [1100, raised]]);
+    expect(kinds(outputs)).not.toContain('confirmed');
+  });
+
+  it('does not read a bent fist lifted well above the shoulder as an uppercut', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const overhead: Arm = { elbow: { x: 0, y: -0.08, z: -0.24 }, wrist: { x: 0, y: -0.38, z: -0.2 } };
+    const outputs = run(new PunchDetector('right'), [[0, low], [300, low], [450, overhead], [900, overhead]]);
+    expect(kinds(outputs)).not.toContain('confirmed');
+  });
+
+  it('does not read a bent arm falling more than it swings sideways as a hook', () => {
+    const dropped: Arm = { elbow: { x: 0.12, y: 0.28, z: -0.02 }, wrist: { x: 0.16, y: 0.42, z: -0.2 } };
+    const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, dropped], [900, dropped]]);
+    expect(kinds(outputs)).toEqual(['onset', 'rejected']);
   });
 
   it('confirms a compact punch whose extension peak coincides with the retraction', () => {
@@ -340,6 +393,20 @@ describe('PunchDetector', () => {
     const detector = new PunchDetector('right');
     const outputs = run(detector, keys, { fps: 15, to: 1400 });
     expect(kinds(outputs)).toContain('confirmed');
+  });
+
+  it('keeps a pre-bell outward peak when a faster straight return confirms after the bell', () => {
+    const detector = new PunchDetector('right');
+    const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [500, STRAIGHT], [600, GUARD], [1000, GUARD]];
+    const confirmations: { atMs: number; output: Extract<PunchOutput, { kind: 'confirmed' }> }[] = [];
+    for (let time = 0; time <= 700; time += 100) {
+      const output = detector.update(armPose(time, { right: at(keys, time) }), calibration());
+      if (output?.kind === 'confirmed') confirmations.push({ atMs: time, output });
+    }
+
+    expect(confirmations).toHaveLength(1);
+    expect(confirmations[0]!.atMs).toBeGreaterThan(550);
+    expect(confirmations[0]!.output.peakTimestampMs).toBeLessThan(550);
   });
 
 });

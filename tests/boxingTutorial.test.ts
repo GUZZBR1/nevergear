@@ -71,3 +71,12 @@ describe('BoxingTutorial', () => {
     expect(tutorial.done).toBe(true);
   });
 });
+
+describe('BoxingTutorial alternation', () => {
+  it('stops insisting on the other arm when it keeps not being read', () => {
+    const tutorial = new BoxingTutorial();
+    run(tutorial, SETTLE_S + 1, { guard: true });
+    expect(tutorial.punch('left')).toBe('counted');
+    expect([tutorial.punch('left'), tutorial.punch('left'), tutorial.punch('left')]).toEqual(['wrong-hand', 'wrong-hand', 'counted']);
+  });
+});
