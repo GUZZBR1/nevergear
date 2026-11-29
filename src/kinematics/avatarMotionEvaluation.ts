@@ -8,7 +8,7 @@ export interface MotionEvaluationSample {
   avatarPose: AvatarPose | null;
 }
 
-export type ArrivalTimingStatus = 'available' | 'partial' | 'unavailable';
+type ArrivalTimingStatus = 'available' | 'partial' | 'unavailable';
 
 /** Uses measured arrival time first, then a measured delay, and preserves unknown timing as null. */
 export function receivedAt(

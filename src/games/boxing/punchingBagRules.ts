@@ -10,7 +10,7 @@ export const TIME_EPSILON_SECONDS = 1e-9;
 export const clamp01 = (value: number): number => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
 
 /** Shared guards: both challenges reject a non-finite clock and an impossible lane. */
-export function assertExplicitTime(timeSeconds: number, name = 'timeSeconds'): void {
+function assertExplicitTime(timeSeconds: number, name = 'timeSeconds'): void {
   if (!Number.isFinite(timeSeconds)) throw new RangeError(`${name} must be finite`);
 }
 

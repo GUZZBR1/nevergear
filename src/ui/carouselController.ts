@@ -1,6 +1,6 @@
 import type { RotationalFlickPhase } from '@nevergear/spatial-core';
 
-export type CarouselControlMode = 'idle' | 'driving' | 'momentum' | 'braking' | 'snapping';
+type CarouselControlMode = 'idle' | 'driving' | 'momentum' | 'braking' | 'snapping';
 
 export interface CarouselGestureSample {
   phase: RotationalFlickPhase;
@@ -8,7 +8,7 @@ export interface CarouselGestureSample {
   angularVelocityDegPerSec: number;
 }
 
-export interface CarouselControllerOptions {
+interface CarouselControllerOptions {
   slotCount: number;
   initialTurn?: number;
   /** Carousel degrees per input degree. The sign is deliberate and configurable. */

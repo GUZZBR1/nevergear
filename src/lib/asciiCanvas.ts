@@ -7,13 +7,13 @@ import { rankGlyphs, type RankedGlyph } from './ascii';
  */
 export const MONO_FONT = '"DM Mono", monospace';
 
-export interface SampleSource {
+interface SampleSource {
   /** Width of the source image in pixels; drives the grid aspect. */
   readonly naturalWidth: number;
   readonly naturalHeight: number;
 }
 
-export interface GlyphGrid {
+interface GlyphGrid {
   readonly cols: number;
   readonly rows: number;
   readonly cellW: number;

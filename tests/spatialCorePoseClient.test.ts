@@ -78,15 +78,37 @@ describe('spatial-core PoseClient initialization', () => {
     expect(callbacks.onStatus).toHaveBeenCalledWith('error', expect.stringMatching(/excedeu 30 segundos/i));
   });
 
-  it('rejects an in-progress init if the client is disposed', async () => {
-    vi.stubGlobal('Worker', SilentWorker);
+  it('rejects an in-progress init and terminates the worker immediately when disposed without waiting for DISPOSE delivery', async () => {
+    let terminated = false;
+    class TerminatingWorker {
+      static instance: TerminatingWorker | undefined;
+      onmessage: ((event: MessageEvent<WorkerReply>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      readonly sent: WorkerRequest[] = [];
+      constructor(_url: URL, _options: WorkerOptions) {
+        TerminatingWorker.instance = this;
+      }
+      postMessage(message: WorkerRequest): void {
+        this.sent.push(message);
+      }
+      terminate(): void {
+        terminated = true;
+      }
+    }
+
+    vi.stubGlobal('Worker', TerminatingWorker);
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     const client = new PoseClient({ wasmBaseUrl: '/wasm', modelUrl: '/pose.task' });
     const initialization = client.init(callbacks, 'CPU');
+    const worker = TerminatingWorker.instance!;
 
     client.dispose();
 
     await expect(initialization).rejects.toThrow(/disposed before initialization/i);
+    expect(terminated).toBe(true);
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
     expect(client.isReady).toBe(false);
+    expect(callbacks.onStatus).not.toHaveBeenCalledWith('ready', expect.anything());
   });
 });

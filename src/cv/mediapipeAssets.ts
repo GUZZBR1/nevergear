@@ -14,7 +14,7 @@ export function visionWasmUrl(): string {
 }
 
 /** Model filenames carry their content hash, so a new model is a new URL and never a stale cache hit. */
-export function visionModelUrl(file: string): string {
+function visionModelUrl(file: string): string {
   return new URL(`${import.meta.env.BASE_URL}mediapipe/models/${file}`, origin()).href;
 }
 

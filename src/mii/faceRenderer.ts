@@ -385,7 +385,7 @@ function drawFace(context: CanvasRenderingContext2D, sourceSpec: MiiFaceSpec): v
  * Renders into the module scratch canvas, then copies the result to the texture-owned canvas.
  * The scratch is reused by every build; only the small final canvas is retained by a texture.
  */
-export function renderMiiFace(spec: MiiFaceSpec, size = 128, target?: HTMLCanvasElement): HTMLCanvasElement {
+function renderMiiFace(spec: MiiFaceSpec, size = 128, target?: HTMLCanvasElement): HTMLCanvasElement {
   const source = scratchCanvas(size);
   const sourceContext = context2d(source);
   sourceContext.save();

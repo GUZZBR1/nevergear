@@ -1,4 +1,4 @@
-import type { CalibrationProfile, ContinuousControls, Hand, PoseSnapshot, SportActionEvent, TrackingState } from '@nevergear/spatial-core';
+import type { CalibrationProfile, ContinuousControls, Hand, PoseSnapshot, PunchMeasurement, SportActionEvent, TrackingState } from '@nevergear/spatial-core';
 import { LateralDashTracker, PunchInFlight } from './boxingLocomotion';
 import { LocomotionAnalyzer, type LocomotionReading } from './locomotion';
 import { upsideDown } from './framing';
@@ -28,10 +28,17 @@ const COAST_TIMEOUT_MS = 600;
 const COAST_HALF_LIFE_MS = 150;
 /** Below this the carried speed is indistinguishable from stopped; the coast ends in a clean zero. */
 const COAST_MIN_SPEED01 = 0.02;
+/** Distinct hand onsets farther apart than this can be a fast one-two, even if peaks overlap. */
+const PUNCH_ONSET_ECHO_MS = 80;
+/** Peak overlap alone is not enough to suppress a punch: fast one-twos can peak together. */
 const PUNCH_ECHO_MS = 150;
-/** Onsets of the two arms this close together are one movement. */
-const ONSET_PAIR_MS = 200;
 const travelOf = (punch: Extract<SportActionEvent, { type: 'punch' }>): number => punch.measurement?.netDisplacement ?? 0;
+const comparePunchesByPeak = (
+  a: Extract<SportActionEvent, { type: 'punch' }>,
+  b: Extract<SportActionEvent, { type: 'punch' }>,
+): number => a.peakTimestampMs - b.peakTimestampMs
+  || a.onsetTimestampMs - b.onsetTimestampMs
+  || (a.hand === b.hand ? 0 : a.hand === 'left' ? -1 : 1);
 
 /** MediaPipe extrapolates cropped hips; they anchor the body frame only while the tracker believes them. */
 function worldHipsVisible(snapshot: PoseSnapshot): boolean {
@@ -44,7 +51,7 @@ export interface SwingTracking {
   wrists: readonly { hand: Hand; tracked: boolean; pending: boolean; arbitrating: boolean }[];
 }
 
-export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
+type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
 
 export interface SwingDiagnosticRecord {
   readonly id: number;
@@ -68,6 +75,16 @@ export interface SwingDiagnostics {
   readonly pendingAbortedByTrackingLoss: number;
   readonly pendingAbortedByCalibration: number;
   readonly recent: readonly SwingDiagnosticRecord[];
+}
+
+export interface PunchSuppressionDiagnostic {
+  type: 'onset-echo' | 'confirmation-echo';
+  hand: Hand;
+  pairedHand: Hand;
+  onsetTimestampMs: number;
+  peakTimestampMs?: number;
+  onsetDeltaMs: number;
+  peakDeltaMs?: number;
 }
 
 interface MutableSwingDiagnostics {
@@ -110,7 +127,7 @@ export class ActionPipeline {
   private referenceVetoAtMs: number[] = [];
   private readonly punchInFlight = new PunchInFlight();
   /** The latest punch reported, to drop its echo on the other arm. */
-  private lastPunch: { hand: Hand; peakMs: number } | undefined;
+  private lastPunch: { hand: Hand; onsetMs: number; peakMs: number } | undefined;
   private lastOnset: { hand: Hand; atMs: number; opening: number } | undefined;
   private readonly armPoses = new ArmPoseReader();
   /** One detector per wrist: whichever arm swings is the racket hand. */
@@ -193,7 +210,17 @@ export class ActionPipeline {
     this.nextSwingDiagnosticId = 1;
   }
 
-  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; locomotion: LocomotionReading; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
+  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): {
+    snapshot: PoseSnapshot;
+    events: SportActionEvent[];
+    controls: ContinuousControls;
+    rawEffort: number;
+    effortSampleAtMs: number | null;
+    locomotion: LocomotionReading;
+    armMotions: ArmMotion[];
+    swingTracking: SwingTracking;
+    punchSuppressions: PunchSuppressionDiagnostic[];
+  } {
     // An impossible skeleton is a frame without a player, so every gate treats it as a blackout.
     if (upsideDown(snapshot)) snapshot = { ...snapshot, landmarks: [], worldLandmarks: [] };
     const body = this.bodyGate.evaluate(snapshot);
@@ -251,7 +278,7 @@ export class ActionPipeline {
       const sampleLost = snapshot.timestampMs - this.torsoSampleMissingSince >= LOST_AFTER_MS;
       const unavailable = {
         ...torsoTracking,
-        state: torsoTracking.state === 'lost' || sampleLost ? 'lost' as const : 'degraded' as const,
+        state: torsoTracking.state === 'lost' || sampleLost ? ('lost' as const) : ('degraded' as const),
       };
       controls = { ...controls, trackingState: unavailable.state };
       rawEffort = this.intensity.update(snapshot.timestampMs);
@@ -373,7 +400,26 @@ export class ActionPipeline {
     if (vetoOnset) this.referenceVetoAtMs.push(snapshot.timestampMs);
     while (this.referenceVetoAtMs[0] && snapshot.timestampMs - this.referenceVetoAtMs[0] > 600) this.referenceVetoAtMs.shift();
     const confirmed: Extract<SportActionEvent, { type: 'punch' }>[] = [];
+    const punchSuppressions: PunchSuppressionDiagnostic[] = [];
     const onsets: { hand: Hand; opening: number; confidence: number; state: TrackingState }[] = [];
+    const rejectPunch = (
+      hand: Hand,
+      confidence: number,
+      state: TrackingState,
+      onsetTimestampMs: number,
+      reason: Extract<SportActionEvent, { type: 'punch-rejected' }>['reason'],
+      measurement: PunchMeasurement,
+    ): void => {
+      events.push({
+        ...this.eventBase(snapshot, confidence, state),
+        id: this.nextId++,
+        type: 'punch-rejected',
+        hand,
+        onsetTimestampMs,
+        reason,
+        measurement,
+      });
+    };
     for (const { hand, elbow, wrist, gate, detector } of this.punches) {
       const tracking = gate.evaluate(snapshot, worldHipsVisible(snapshot) ? [11, 12, 23, 24, elbow, wrist] : [11, 12, elbow, wrist], 'world');
       if (tracking.state === 'lost' || !swingScaleReady) detector.reset();
@@ -386,22 +432,21 @@ export class ActionPipeline {
       } else if (output?.kind === 'rejected') {
         this.punchInFlight.end(hand);
         const vetoed = this.referenceVetoAtMs.some((at) => at >= output.onsetTimestampMs - 100 && at <= output.onsetTimestampMs + 150);
-        if (vetoed) continue;
-        events.push({
-          ...this.eventBase(snapshot, tracking.confidence, tracking.state),
-          id: this.nextId++,
-          type: 'punch-rejected',
-          hand,
-          onsetTimestampMs: output.onsetTimestampMs,
-          reason: output.reason,
-          measurement: output.measurement,
-        });
+        rejectPunch(
+          hand, tracking.confidence, tracking.state,
+          output.onsetTimestampMs,
+          vetoed ? 'torso-motion' : output.reason,
+          output.measurement,
+        );
       } else if (output?.kind === 'confirmed') {
         const { power01, confidence, peakTimestampMs, onsetTimestampMs, measurement } = output;
         const classification = classifyPunch(measurement);
         this.punchInFlight.end(hand);
         // The shoulder speed lags a drop by about a frame, so the onset race is judged here too.
-        if (this.referenceVetoAtMs.some((at) => at >= onsetTimestampMs - 100 && at <= onsetTimestampMs + 150)) continue;
+        if (this.referenceVetoAtMs.some((at) => at >= onsetTimestampMs - 100 && at <= onsetTimestampMs + 150)) {
+          rejectPunch(hand, confidence, tracking.state, onsetTimestampMs, 'torso-motion', measurement);
+          continue;
+        }
         confirmed.push({
           ...this.eventBase(snapshot, confidence, tracking.state),
           id: 0,
@@ -416,23 +461,53 @@ export class ActionPipeline {
         });
       }
     }
-    // One announcement per movement: the other arm is announced after it only if it extends harder.
+    // A second arm only replaces an onset from the same sample when its extension is stronger.
     onsets.sort((a, b) => b.opening - a.opening);
     for (const onset of onsets) {
       const last = this.lastOnset;
-      if (last && last.hand !== onset.hand && snapshot.timestampMs - last.atMs < ONSET_PAIR_MS && onset.opening <= last.opening) continue;
+      if (last && last.hand !== onset.hand && snapshot.timestampMs - last.atMs < PUNCH_ONSET_ECHO_MS && onset.opening <= last.opening) {
+        punchSuppressions.push({
+          type: 'onset-echo',
+          hand: onset.hand,
+          pairedHand: last.hand,
+          onsetTimestampMs: snapshot.timestampMs,
+          onsetDeltaMs: snapshot.timestampMs - last.atMs,
+        });
+        continue;
+      }
       this.lastOnset = { hand: onset.hand, atMs: snapshot.timestampMs, opening: onset.opening };
       events.push({ ...this.eventBase(snapshot, onset.confidence, onset.state), id: this.nextId++, type: 'punch-start', hand: onset.hand });
     }
-    // A punch twists the trunk, which the other arm reads as its own punch at the same instant; a
-    // real one-two is further apart than this. The arm that travelled farther is the one punching.
+    // A punch can twist the trunk enough to produce a cross-arm confirmation. Similar onset and
+    // peak times identify that echo; a one-two with separated starts keeps both events.
     confirmed.sort((a, b) => travelOf(b) - travelOf(a));
+    const accepted: typeof confirmed = [];
     for (const punch of confirmed) {
-      const { hand, peakTimestampMs } = punch;
+      const { hand, onsetTimestampMs, peakTimestampMs } = punch;
       const last = this.lastPunch;
-      // Already reported and not retractable: whatever the other arm reads now is the same movement.
-      if (last && last.hand !== hand && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS) continue;
-      this.lastPunch = { hand, peakMs: peakTimestampMs };
+      // Peak overlap alone would erase fast one-twos; require matching starts as well.
+      const sharedPeak = last !== undefined && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS;
+      const sharedOnset = last !== undefined && Math.abs(onsetTimestampMs - last.onsetMs) < PUNCH_ONSET_ECHO_MS;
+      if (last && last.hand !== hand && sharedPeak && sharedOnset) {
+        punchSuppressions.push({
+          type: 'confirmation-echo',
+          hand,
+          pairedHand: last.hand,
+          onsetTimestampMs,
+          peakTimestampMs,
+          onsetDeltaMs: onsetTimestampMs - last.onsetMs,
+          peakDeltaMs: peakTimestampMs - last.peakMs,
+        });
+        continue;
+      }
+      this.lastPunch = { hand, onsetMs: onsetTimestampMs, peakMs: peakTimestampMs };
+      accepted.push(punch);
+    }
+    // Travel decides which arm wins echo arbitration; physical peak time decides game order.
+    accepted.sort(comparePunchesByPeak);
+    const latest = accepted.at(-1);
+    if (latest) this.lastPunch = { hand: latest.hand, onsetMs: latest.onsetTimestampMs, peakMs: latest.peakTimestampMs };
+    for (const punch of accepted) {
       events.push({ ...punch, id: this.nextId++ });
     }
 
@@ -453,7 +528,25 @@ export class ActionPipeline {
     const progress = dodging ? this.bodyDodge.progress : { lean: 0, drop01: 0 };
     controls = { ...controls, avatar: { ...progress, ...this.armPoses.read(current) } };
 
-    return { snapshot: current, events, controls, rawEffort, locomotion, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
+    return {
+      snapshot: current,
+      events,
+      controls,
+      rawEffort,
+      locomotion,
+      effortSampleAtMs: this.intensity.sampleAtMs,
+      armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []),
+      swingTracking: {
+        scaleReady: swingScaleReady,
+        wrists: results.map(({ hand, tracked, pending }) => ({
+          hand,
+          tracked,
+          pending,
+          arbitrating: this.heldSwing?.hand === hand,
+        })),
+      },
+      punchSuppressions,
+    };
   }
 
   /**
@@ -492,7 +585,8 @@ export class ActionPipeline {
    * forward with exponential damping, or nothing once the coast has run out — the final
    * stop is emitted by the caller through stopSprint, exactly once.
    */
-  private coastSprint(snapshot: PoseSnapshot, torsoTracking: { state: TrackingState; confidence: number }): (SportActionEvent & { type: 'sprint' }) | undefined {
+  private coastSprint(snapshot: PoseSnapshot, torsoTracking: { state: TrackingState; confidence: number },
+  ): (SportActionEvent & { type: 'sprint' }) | undefined {
     if (!this.coast || !this.sprinting) return undefined;
     const sinceMeasured = snapshot.timestampMs - this.coast.measuredAt;
     const speed01 = this.coast.speed01 * 0.5 ** (sinceMeasured / COAST_HALF_LIFE_MS);
@@ -531,7 +625,9 @@ export class ActionPipeline {
   private stopSprint(timestampMs: number, confidence: number, trackingState: TrackingState): SportActionEvent[] {
     if (!this.sprinting) return [];
     this.sprinting = false;
-    return [{ timestampMs, confidence, trackingState, source: 'cv', id: this.nextId++, type: 'sprint', speed01: 0, cadenceSpm: 0 }];
+    return [{ timestampMs, confidence, trackingState, source: 'cv', id: this.nextId++, type: 'sprint', speed01: 0, cadenceSpm: 0,
+      },
+    ];
   }
 
   private eventBase(snapshot: PoseSnapshot, confidence: number, trackingState: TrackingState) {

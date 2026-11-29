@@ -4,7 +4,7 @@ import type { SportActionEvent } from '../src/cv/protocol';
 import type { GameHudState } from '../src/games/track/TrackGame';
 
 type UpdateFn = (dt: number, simulationTimeMs: number, wallTimeMs: number) => void;
-const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined }));
+const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined, simulationClockMs: 0 }));
 
 vi.mock('../src/games/core/GameLoop', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/games/core/GameLoop')>();
@@ -13,6 +13,9 @@ vi.mock('../src/games/core/GameLoop', async (importOriginal) => {
     GameLoop: class {
       constructor(...args: unknown[]) {
         loopState.update = args[3] as UpdateFn;
+      }
+      get simulationClockMs(): number {
+        return loopState.simulationClockMs;
       }
       dispose(): void {}
     },
@@ -158,6 +161,45 @@ describe('track blackout adjudication', () => {
     const travelledBefore = internals.travelled;
     for (let i = 0; i < 15; i += 1) step(1 / 60, 'degraded', 0.7);
     expect(internals.travelled).toBeGreaterThan(travelledBefore);
+    game.dispose();
+    canvas.remove();
+  });
+
+  it('publishes the game-over result on the same tick as a fatal hurdle hit', () => {
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    let hud: GameHudState | undefined;
+    const game = new TrackGame(canvas, (state) => { hud = state; });
+    const update = loopState.update!;
+    let now = 1000;
+    let nextEventId = 1;
+    const step = (seconds: number, trackingState: SportActionEvent['trackingState'], speed01: number) => {
+      const frames = Math.round(seconds * 60);
+      for (let frame = 0; frame < frames; frame += 1) {
+        now += 1000 / 60;
+        loopState.simulationClockMs = now;
+        if (frame % 5 === 0) game.onAction({ ...sprint(now, trackingState, speed01), id: nextEventId++ });
+        update(1 / 60, now, now);
+      }
+    };
+
+    game.setTracking('TRACKING');
+    step(3, 'tracked', 0);
+    // Build a small positive score (< 35 penalty) so the very next hurdle hit wipes it out.
+    step(0.3, 'tracked', 1);
+    const internals = game as unknown as { items: { z: number; lane: number; kind: string; judged: boolean }[]; lane: number };
+    const hurdle = internals.items.find((item) => item.kind === 'hurdle');
+    expect(hurdle).toBeDefined();
+    hurdle!.lane = internals.lane;
+    hurdle!.z = 1.9;
+    now += 1000 / 60;
+    loopState.simulationClockMs = now;
+    game.onAction({ ...sprint(now, 'tracked', 1), id: nextEventId++ });
+    update(1 / 60, now, now);
+
+    expect(hud?.feedback?.kind).toBe('hit');
+    expect(hud?.result).toBeDefined();
+    expect(hud?.score).toBe(0);
     game.dispose();
     canvas.remove();
   });

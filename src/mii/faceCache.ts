@@ -6,7 +6,7 @@ export interface FaceTextureUploader {
   initTexture(texture: THREE.Texture): void;
 }
 
-export interface FaceCacheEntrySnapshot {
+interface FaceCacheEntrySnapshot {
   key: string;
   refCount: number;
   hasTexture: boolean;
@@ -51,7 +51,7 @@ export class FaceLease {
   }
 }
 
-export interface FaceCacheOptions {
+interface FaceCacheOptions {
   /** Live and cold entries together; cold entries are evicted least-recently-used first. */
   capacity?: number;
   textureFactory?: (spec: MiiFaceSpec, size: number) => THREE.CanvasTexture;
