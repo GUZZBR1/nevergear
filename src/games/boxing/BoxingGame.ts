@@ -441,6 +441,8 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
+  /** The keyboard animation owns its striking arm; camera punches follow the measured wrist. */
+  private scriptedPunchHand: Hand | undefined;
   private readonly cameraRate = new CameraRate();
   /** The tier the render governor asks for; a slow camera overrides it downward. */
   private renderTier: QualityTier = 0;
@@ -708,7 +710,7 @@ export class BoxingGame {
       if (this.punchingActive() || (this.mode === 'dodge' && this.trainingActive()) || (this.mode === 'tutorial' && this.gate.phase === 'running')) {
         this.seenPunchStartIds.add(event.id);
         if (this.seenPunchStartIds.size > 128) this.seenPunchStartIds.delete(this.seenPunchStartIds.values().next().value!);
-        this.startPunchAnimation(event.hand, this.mode !== 'dodge');
+        this.startPunchAnimation(event.hand, this.mode !== 'dodge', 'camera');
         this.audio?.whoosh(0.55);
       }
       return;
@@ -832,7 +834,7 @@ export class BoxingGame {
     } else if (hand && this.punchingActive() && this.fightMs - this.keyPunchAtMs[hand] >= KEY_PUNCH_COOLDOWN_MS) {
       this.keyPunchAtMs[hand] = this.fightMs;
       this.nextKeyHand = hand === 'right' ? 'left' : 'right';
-      this.startPunchAnimation(hand);
+      this.startPunchAnimation(hand, false, 'keyboard');
       this.audio?.whoosh(KEY_PUNCH_POWER01);
       if (this.mode === 'bag') this.landBagPunch(KEY_PUNCH_POWER01, hand);
       else this.landPunch(hand, KEY_PUNCH_POWER01, this.fightMs);
@@ -953,7 +955,8 @@ export class BoxingGame {
   }
 
   /** A repeated punch of the same hand has to restart, so the boxer leaves the pose first. */
-  private startPunchAnimation(hand: Hand, awaitsConfirmation = false): void {
+  private startPunchAnimation(hand: Hand, awaitsConfirmation = false, source: 'camera' | 'keyboard' = 'camera'): void {
+    this.scriptedPunchHand = source === 'keyboard' ? hand : undefined;
     this.punchVisual.throw(hand, awaitsConfirmation);
     this.playerBoxer.setState('ready');
     // Power is only known on confirmation; an open counter window is known already.
@@ -1681,7 +1684,12 @@ export class BoxingGame {
   private poseBoxers(): void {
     const player = this.playerAnimationState();
     this.playerBoxer.setState(player.state, player.hand);
-    this.playerBoxer.setArms(this.liveAvatar());
+    let liveArms = this.liveAvatar();
+    if (player.state === 'punch' && player.hand !== undefined && player.hand === this.scriptedPunchHand && liveArms) {
+      liveArms = { ...liveArms };
+      delete liveArms[player.hand];
+    }
+    this.playerBoxer.setArms(liveArms);
     this.playerBoxer.setPunchHeld(player.state === 'punch' && player.hand !== undefined && this.punchVisual.held(player.hand));
     this.playerBoxer.animate(this.animTimeS);
     if (this.opponentBoxer) {
@@ -1801,7 +1809,11 @@ export class BoxingGame {
       speed01: 0,
       status: display(this.status),
       feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
-      banner: this.tutorial && this.gate.phase === 'running' ? this.tutorial.text : banner,
+      banner: this.tutorial && this.gate.phase === 'running'
+        ? this.cameraRate.slow || this.slowHintUntilMs > this.loop.simulationClockMs
+          ? { title: display(SLOW_CAMERA_HINT), detail: display(this.tutorial.text.detail) }
+          : this.tutorial.text
+        : banner,
       learn: this.tutorial && !this.tutorial.done && this.gate.phase === 'running'
         ? { progress01: Math.round(this.tutorial.progress01 * 50) / 50, step: this.tutorial.stepIndex + 1, steps: this.tutorial.stepCount }
         : undefined,

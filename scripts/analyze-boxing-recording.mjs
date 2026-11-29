@@ -11,7 +11,7 @@ const overrides = Object.fromEntries(args
   .map((argument) => argument.slice(2).split('=')));
 
 if (!recordingPath) {
-  process.stderr.write('Uso: node scripts/analyze-boxing-recording.mjs <gravação-boxe.json> [--cue-window=ms] [--onset-speed=sw/s] [--elbow-rate=cos/s] [--confirm-travel=sw]\n');
+  process.stderr.write('Usage: node scripts/analyze-boxing-recording.mjs <boxing-recording.json> [--cue-window=ms] [--onset-speed=sw/s] [--elbow-rate=cos/s] [--confirm-travel=sw]\n');
   process.exitCode = 2;
 } else {
   const server = await createServer({
@@ -23,13 +23,15 @@ if (!recordingPath) {
   });
 
   try {
-    const [core, calibratorModule, pipelineModule, scriptModule, detectorModule, diagnosticsModule] = await Promise.all([
+    const [core, calibratorModule, pipelineModule, scriptModule, detectorModule, diagnosticsModule, postureModule, scoringModule] = await Promise.all([
       server.ssrLoadModule('/packages/core/src/providers/poseReplayProvider.ts'),
       server.ssrLoadModule('/src/cv/adaptiveCalibrator.ts'),
       server.ssrLoadModule('/src/kinematics/actionPipeline.ts'),
       server.ssrLoadModule('/src/cv/diagnostics/recordingScript.ts'),
       server.ssrLoadModule('/src/kinematics/punchDetector.ts'),
       server.ssrLoadModule('/src/cv/diagnostics/recordingDiagnostics.ts'),
+      server.ssrLoadModule('/src/kinematics/postureSignals.ts'),
+      server.ssrLoadModule('/src/kinematics/boxingRecordingScore.ts'),
     ]);
     for (const [option, threshold] of [
       ['onset-speed', 'onsetWristSpeed'],
@@ -38,7 +40,7 @@ if (!recordingPath) {
     ]) {
       if (overrides[option] === undefined) continue;
       const value = Number(overrides[option]);
-      if (!Number.isFinite(value) || value < 0) throw new Error(`Limiar inválido: --${option}=${overrides[option]}`);
+      if (!Number.isFinite(value) || value < 0) throw new Error(`Invalid threshold: --${option}=${overrides[option]}`);
       detectorModule.PUNCH_THRESHOLDS[threshold] = value;
     }
     const raw = JSON.parse(await readFile(path.resolve(recordingPath), 'utf8'));
@@ -68,7 +70,7 @@ if (!recordingPath) {
       let replayProfile;
       let scaleReadyFrames = 0;
       for (const snapshot of frames) {
-        replayProfile = replayCalibrator.update(snapshot, replayPipeline.dodgeZone) ?? replayProfile;
+        replayProfile = replayCalibrator.update(snapshot, replayPipeline.dodgeZone, postureModule.EXIT_DODGE_SW) ?? replayProfile;
         const output = replayPipeline.update(snapshot, replayProfile);
         coldReplayTrackingStates[output.controls.trackingState] = (coldReplayTrackingStates[output.controls.trackingState] ?? 0) + 1;
         if (output.swingTracking.scaleReady) scaleReadyFrames += 1;
@@ -118,7 +120,7 @@ if (!recordingPath) {
     } else {
     const pipeline = new pipelineModule.ActionPipeline();
     const confirmTravel = overrides['confirm-travel'] === undefined ? detectorModule.PUNCH_THRESHOLDS.confirmForwardTravel : Number(overrides['confirm-travel']);
-    if (!Number.isFinite(confirmTravel) || confirmTravel < 0) throw new Error(`Limiar inválido: --confirm-travel=${overrides['confirm-travel']}`);
+    if (!Number.isFinite(confirmTravel) || confirmTravel < 0) throw new Error(`Invalid threshold: --confirm-travel=${overrides['confirm-travel']}`);
     pipeline.setPunchTravel(confirmTravel);
     const calibrator = new calibratorModule.AdaptiveCalibrator();
     const startMs = frames[0]?.timestampMs ?? 0;
@@ -184,7 +186,7 @@ if (!recordingPath) {
       }
       if (frameIndex > 0) allIntervals.push(snapshot.timestampMs - frames[frameIndex - 1].timestampMs);
 
-      profile = calibrator.update(snapshot, pipeline.dodgeZone) ?? profile;
+      profile = calibrator.update(snapshot, pipeline.dodgeZone, postureModule.EXIT_DODGE_SW) ?? profile;
       const output = pipeline.update(snapshot, profile);
       if (output.controls.trackingState === 'tracked') {
         report.trackedFrames += 1;
@@ -217,16 +219,10 @@ if (!recordingPath) {
           reportFor(event.timestampMs - startMs)?.onsets.push({ hand: event.hand, atMs: Math.round(event.timestampMs - startMs) });
         } else if (event.type === 'punch') {
           const eventReport = reportFor((event.peakTimestampMs ?? event.timestampMs) - startMs);
-          const expectedHand = eventReport?.expectedHands[eventReport.nextExpectedHandIndex];
-          const matchesExpectedHand = eventReport
-            ? eventReport.expectedHands.length === 0 || expectedHand === event.hand
-            : false;
-          if (eventReport && matchesExpectedHand && eventReport.expectedHands.length > 0) {
-            eventReport.nextExpectedHandIndex += 1;
-          }
           eventReport?.punches.push({
             hand: event.hand,
-            matchesExpectedHand,
+            timestampMs: event.timestampMs,
+            peakTimestampMs: event.peakTimestampMs,
             kind: event.punchKind ?? 'unknown',
             target: event.punchTargetZone ?? 'unknown',
             peakAtMs: Math.round((event.peakTimestampMs ?? event.timestampMs) - startMs),
@@ -258,17 +254,21 @@ if (!recordingPath) {
     };
     const summaries = [...reports.values()].map((report) => {
       const durationMs = report.timestamps.length > 1 ? report.timestamps.at(-1) - report.timestamps[0] : 0;
+      const sequence = scoringModule.scorePunchSequence(report.expectedHands, report.punches);
+      report.nextExpectedHandIndex = sequence.nextExpectedHandIndex;
+      const punches = sequence.punches.map(({ timestampMs, peakTimestampMs, ...punch }) => punch);
       return {
         index: report.index,
         kind: report.kind,
         prompt: report.prompt,
         expectedReps: report.expectedReps,
         expectedHands: report.expectedHands,
-        correctHandConfirmations: report.punches.filter(({ matchesExpectedHand }) => matchesExpectedHand).length,
-        wrongHandConfirmations: report.punches.filter(({ matchesExpectedHand }) => !matchesExpectedHand).length,
+        correctHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'expected').length,
+        wrongHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'wrong-hand').length,
+        extraConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'extra').length,
         expectedSequenceComplete: report.expectedReps > 0 && (report.expectedHands.length > 0
           ? report.nextExpectedHandIndex === report.expectedHands.length
-          : report.punches.length >= report.expectedReps),
+          : punches.length >= report.expectedReps),
         frames: report.frames,
         effectiveQps: durationMs > 0 ? Number(((report.frames - 1) * 1000 / durationMs).toFixed(2)) : 0,
         trackedPct: report.frames ? Number((report.trackedFrames * 100 / report.frames).toFixed(1)) : 0,
@@ -277,7 +277,7 @@ if (!recordingPath) {
         poseDelayP95Ms: percentile(report.delays, 0.95),
         gatePeaks: report.gatePeaks,
         onsets: report.onsets,
-        punches: report.punches,
+        punches,
         attempts: report.attempts,
         rejectionReasons: report.rejections,
       };
@@ -287,6 +287,8 @@ if (!recordingPath) {
     const totalExpected = punchSegments.reduce((sum, segment) => sum + segment.expectedReps, 0);
     const totalConfirmed = punchSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
     const wrongHandConfirmations = punchSegments.reduce((sum, segment) => sum + segment.wrongHandConfirmations, 0);
+    const correctHandConfirmations = punchSegments.reduce((sum, segment) => sum + segment.correctHandConfirmations, 0);
+    const extraConfirmations = punchSegments.reduce((sum, segment) => sum + segment.extraConfirmations, 0);
     const falseConfirmed = negativeSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
     const byKind = Object.fromEntries([...new Set(punchSegments.map(({ kind }) => kind))].map((kind) => {
       const sameKind = punchSegments.filter((segment) => segment.kind === kind);
@@ -306,11 +308,13 @@ if (!recordingPath) {
           expected: segment.kind,
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
+          extraConfirmations: segment.extraConfirmations,
           onsetCount: segment.onsets.length,
           rejectedAttempts: segment.attempts.map(({ hand, reason }) => `${hand}.${reason}`),
-          punches: segment.punches.map(({ hand, matchesExpectedHand, kind, target, forwardTravel, lateralExcursion, verticalRise, pathLength, maxElbowCosine }) => ({
+          punches: segment.punches.map(({ hand, matchesExpectedHand, sequenceResult, kind, target, forwardTravel, lateralExcursion, verticalRise, pathLength, maxElbowCosine }) => ({
             hand,
             matchesExpectedHand,
+            sequenceResult,
             kind,
             target,
             forwardTravel,
@@ -327,13 +331,14 @@ if (!recordingPath) {
           expectedSequenceComplete: segment.expectedSequenceComplete,
           correctHandConfirmations: segment.correctHandConfirmations,
           wrongHandConfirmations: segment.wrongHandConfirmations,
+          extraConfirmations: segment.extraConfirmations,
           qps: segment.effectiveQps,
           trackedPct: segment.trackedPct,
           gatePeaks: Object.fromEntries(Object.entries(segment.gatePeaks).map(([hand, peaks]) => [hand, Object.fromEntries(Object.entries(peaks).map(([key, value]) => [key, Number(value.toFixed(3))]))])),
           onsets: segment.onsets.map(({ hand }) => hand),
           attempts: segment.attempts,
-          punches: segment.punches.map(({ hand, matchesExpectedHand, kind, target, confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact }) => ({
-            hand, matchesExpectedHand, kind, target, lagMs: confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact,
+          punches: segment.punches.map(({ hand, matchesExpectedHand, sequenceResult, kind, target, confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact }) => ({
+            hand, matchesExpectedHand, sequenceResult, kind, target, lagMs: confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact,
           })),
           rejected: Object.entries(segment.rejectionReasons).flatMap(([hand, counts]) => Object.entries(counts)
             .filter(([, count]) => count > 0)
@@ -358,8 +363,9 @@ if (!recordingPath) {
         expectedPunches: totalExpected,
         windowsWithConfirmation: punchSegments.filter(({ punches }) => punches.length > 0).length,
         confirmedInPunchWindows: totalConfirmed,
-        correctHandConfirmations: totalConfirmed - wrongHandConfirmations,
+        correctHandConfirmations,
         wrongHandConfirmations,
+        extraConfirmations,
         windowsWithExpectedHand: punchSegments.filter(({ correctHandConfirmations }) => correctHandConfirmations > 0).length,
         windowsWithCompleteExpectedSequence: punchSegments.filter(({ expectedSequenceComplete }) => expectedSequenceComplete).length,
         falseConfirmedInNegativeWindows: falseConfirmed,

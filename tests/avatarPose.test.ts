@@ -71,6 +71,6 @@ describe('ArmPoseReader', () => {
         return point;
       }),
     };
-    expect(reader.read(weakShoulders).right!.side).toBeCloseTo(before, 1);
+    expect(reader.read(weakShoulders).right!.side).toBe(before);
   });
 });

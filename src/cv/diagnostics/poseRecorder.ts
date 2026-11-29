@@ -1,5 +1,5 @@
 import { createPoseRecording, serializePoseRecording } from '@nevergear/spatial-core';
-import type { Delegate, PoseSnapshot } from '../protocol';
+import type { Delegate } from '../protocol';
 import { MEDIAPIPE_WASM_VERSION, POSE_FULL_MODEL_SHA8, POSE_MODEL_SHA8 } from '../../lib/mediapipe';
 import { segmentAt, type Segment } from './recordingScript';
 import {
@@ -115,9 +115,4 @@ export async function downloadRecording(recorder: PoseRecorder, delegate: Delega
   link.download = `${prefix}-${delegate}-${Date.now()}.json`;
   link.click();
   URL.revokeObjectURL(link.href);
-}
-
-/** Snapshot-only frames used by the opt-in auto-upgrade path. Their capture context stays unknown. */
-export function snapshotsForRecording(snapshots: readonly PoseSnapshot[]): RecordedPoseFrame[] {
-  return snapshots.map((snapshot) => ({ snapshot, receivedAtMs: null, avatarPose: null }));
 }

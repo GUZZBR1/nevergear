@@ -37,7 +37,8 @@ export class PhotoTrail {
 
   keep(photo: Photo): void {
     this.photos.push(photo);
-    while (photo.timestampMs - this.photos[0]!.timestampMs > KEEP_MS) this.photos.shift();
+    const poseTime = photo.poseTimestampMs ?? photo.timestampMs;
+    while (poseTime - (this.photos[0]!.poseTimestampMs ?? this.photos[0]!.timestampMs) > KEEP_MS) this.photos.shift();
   }
 
   /** Snapshot the rolling buffer so an async recording save cannot absorb later photos. */

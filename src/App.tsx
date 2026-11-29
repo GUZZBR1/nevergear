@@ -5,7 +5,7 @@ import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { PhotoTrail } from './cv/diagnostics/photoTrail';
 import { BOXING_ARMS_SCRIPT, RECORDING_SCRIPT_IDENTITIES, TENNIS_RECORDING_SCRIPT, TRACK_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
-import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording, snapshotsForRecording } from './cv/diagnostics/poseRecorder';
+import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
 import type { RecordedPoseFrame } from './cv/diagnostics/recordingDiagnostics';
 import { PUNCH_THRESHOLDS } from './kinematics/punchDetector';
 import { HandCursorDetector } from './kinematics/handCursor';
@@ -95,7 +95,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const [autoUpgrade, setAutoUpgrade] = useState(false);
   const autoUpgradeRef = useRef(autoUpgrade);
   autoUpgradeRef.current = autoUpgrade;
-  const segmentRef = useRef({ frames: [] as PoseSnapshot[], events: [] as SportActionEvent[] });
+  const segmentRef = useRef({ frames: [] as RecordedPoseFrame[], events: [] as SportActionEvent[] });
   const takeSegment = useCallback(() => { const segment = segmentRef.current; segmentRef.current = { frames: [], events: [] }; return segment; }, []);
 
   useEffect(() => {
@@ -197,7 +197,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     const { frames, events } = takeSegment();
     const delegate = poseClientRef.current?.delegate;
     if (!frames.length || !delegate) return;
-    void serializeRecording(new PoseRecorder(snapshotsForRecording(frames), { captureMode: 'unknown' }), delegate)
+    void serializeRecording(new PoseRecorder(frames, { captureMode: 'unknown' }), delegate)
       .then(async (text) => {
         const body = JSON.stringify({ ...JSON.parse(text), autoUpgrade: { sport: sportRef.current, events } });
         const response = await fetch('/__auto-upgrade', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
@@ -297,7 +297,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (autoUpgradeRef.current && screenRef.current === 'play') {
         const { frames, events } = segmentRef.current;
         // Training modes never end: keep about ten minutes.
-        if (frames.push(raw) > 12_000) frames.shift();
+        if (frames.push({ snapshot: raw, receivedAtMs, avatarPose: null }) > 12_000) frames.shift();
         events.push(...frame.events);
       }
     },

@@ -65,7 +65,7 @@ export class ArmPoseReader {
     const reliableWidth = shoulders.every((point) => point && landmarkConfidence(point).value >= MIN_RULER_CONFIDENCE)
       ? shoulderWidth(snapshot)
       : 0;
-    this.width = Math.max(reliableWidth, this.width * 0.99);
+    if (reliableWidth > 0) this.width = Math.max(reliableWidth, this.width * 0.99);
     return { left: readArmPose(snapshot, 'left', this.width), right: readArmPose(snapshot, 'right', this.width) };
   }
 

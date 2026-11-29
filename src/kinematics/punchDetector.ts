@@ -396,6 +396,7 @@ export class PunchDetector {
       this.reset();
     }
     const confidence = landmarkConfidence(leftShoulder, rightShoulder, leftHip, rightHip, elbow, wrist);
+    const armConfidence = landmarkConfidence(shoulder, elbow, wrist);
     const current = {
       lateral: this.lateralFilter.filter(localWrist.x, time),
       vertical: this.verticalFilter.filter(localWrist.y, time),
@@ -514,7 +515,11 @@ export class PunchDetector {
       if (pending.frozenBasis) sample.frozen = projectFrozen(wrist, shoulder, pending.frozenBasis, calibration.world.shoulderWidth);
       pending.samples.push(sample);
       const ageMs = time - pending.startedAt;
-      if (speed > pending.peak.speed) pending.peak = { speed, confidence, timestampMs: time, sample };
+      const radialVelocity = radialSpeed(pending.samples, dt);
+      const retracting = radialVelocity <= PUNCH_THRESHOLDS.retractingRadialSpeed;
+      // The event timestamp adjudicates whether the punch happened before the bell. Retraction
+      // can be faster than extension, so only outward samples may replace the trajectory peak.
+      if (!retracting && speed > pending.peak.speed) pending.peak = { speed, confidence, timestampMs: time, sample };
       const metrics = trajectoryMetrics(pending.samples);
       const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
       const travelled = metrics.forwardTravel >= this.minTravel
@@ -523,8 +528,6 @@ export class PunchDetector {
       pending.sawExtension ||= extended;
       pending.sawTravel ||= travelled;
       if (ageMs <= PUNCH_THRESHOLDS.maxDurationMs && confirmsTrajectory(metrics, this.minTravel, false)) pending.reached = true;
-      const radialVelocity = radialSpeed(pending.samples, dt);
-      const retracting = radialVelocity <= PUNCH_THRESHOLDS.retractingRadialSpeed;
       if (retracting) pending.retractingSinceMs ??= time;
       // A hook or uppercut is only judged complete: a wrist that has all but stopped completes it.
       const slowed = speed <= pending.peak.speed * PUNCH_THRESHOLDS.deceleratedPeakRatio;
@@ -577,7 +580,7 @@ export class PunchDetector {
 
     // Forward punches measure artificially bent along the optical axis, so the raw angle only
     // shortcuts the dwell when it is strongly folded; otherwise the lagged filtered angle decides.
-    const stronglyFolded = rawCosine < 0 && confidence >= 0.5 && Number.isFinite(this.lastPunchAt);
+    const stronglyFolded = rawCosine < 0 && armConfidence >= 0.5 && Number.isFinite(this.lastPunchAt);
     if (stronglyFolded || current.cosine < PUNCH_THRESHOLDS.retractedElbowCosine) this.retractedSince ??= time;
     else this.retractedSince = undefined;
     if (speed < PUNCH_THRESHOLDS.restWristSpeed) this.restSince ??= time;

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import type { SportActionEvent } from '../src/cv/protocol';
+import type { AvatarPose, SportActionEvent } from '../src/cv/protocol';
 import { ProceduralAudio } from '../src/games/audio';
 import type { BoxingGameOptions, BoxingHudState } from '../src/games/boxing/BoxingGame';
 import type { BoxingState } from '../src/games/boxing/boxingRules';
+import type { MiiBoxer } from '../src/games/boxing/miiBoxer';
 
 type UpdateFn = (dt: number) => void;
 const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined }));
@@ -167,6 +168,48 @@ describe('BoxingGame', () => {
     game.onKey('ArrowLeft');
     run(0.8);
     expect(read().label).toBe('100 × 91');
+  });
+
+  it('lets the keyboard punch animation own its glove while the other arm still follows the camera', () => {
+    const { game } = start();
+    const avatar: AvatarPose = {
+      lean: 0,
+      drop01: 0,
+      left: { raise: 1, side: 0.4, extend01: 0.2 },
+      right: { raise: -1.5, side: -0.6, extend01: 0.1 },
+    };
+    game.setAvatarPose(avatar, wallMs);
+    const internals = game as unknown as { playerBoxer: MiiBoxer; poseBoxers(): void };
+    const setArms = vi.spyOn(internals.playerBoxer, 'setArms');
+
+    game.onKey('e');
+    internals.poseBoxers();
+    const keyboardArms = setArms.mock.calls.at(-1)?.[0];
+    expect(keyboardArms?.left).toBeDefined();
+    expect(keyboardArms?.right).toBeUndefined();
+
+    game.onAction({
+      id: 22, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv',
+      type: 'punch-start', hand: 'right',
+    });
+    internals.poseBoxers();
+    expect(setArms.mock.calls.at(-1)?.[0]?.right).toMatchObject({ raise: -1.5 });
+    game.dispose();
+  });
+
+  it('keeps the slow camera warning visible during the tutorial warm-up', () => {
+    const { game, run, read } = start({ mode: 'tutorial' });
+    const internals = game as unknown as { cameraRate: { slow: boolean }; loop: { simulationClockMs: number } };
+    internals.loop.simulationClockMs = 0;
+    for (let sample = 0; sample < 72; sample += 1) {
+      game.setPoseTracking('TRACKING', wallMs);
+      run(0.15);
+    }
+
+    expect(internals.cameraRate.slow).toBe(true);
+    internals.loop.simulationClockMs = 20_000;
+    expect(read().banner?.title).toContain('Câmera lenta');
+    game.dispose();
   });
 
   describe('at the bell', () => {

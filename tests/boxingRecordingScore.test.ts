@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { scorePunchSequence } from '../src/kinematics/boxingRecordingScore';
+
+describe('guided boxing punch scoring', () => {
+  it('scores one-two punches by their unrounded peak time, not callback order', () => {
+    const result = scorePunchSequence(
+      ['left', 'right'],
+      [
+        { hand: 'right' as const, timestampMs: 370, peakTimestampMs: 300.4 },
+        { hand: 'left' as const, timestampMs: 400, peakTimestampMs: 100.2 },
+      ],
+    );
+
+    expect(result.punches.map(({ hand, sequenceResult }) => [hand, sequenceResult])).toEqual([
+      ['left', 'expected'],
+      ['right', 'expected'],
+    ]);
+    expect(result.nextExpectedHandIndex).toBe(2);
+  });
+
+  it('counts a repeated requested hand as extra and a different hand as wrong', () => {
+    const result = scorePunchSequence(
+      ['left'],
+      [
+        { hand: 'left' as const, timestampMs: 100 },
+        { hand: 'left' as const, timestampMs: 200 },
+        { hand: 'right' as const, timestampMs: 300 },
+      ],
+    );
+
+    expect(
+      result.punches.map(({ sequenceResult, matchesExpectedHand }) => [sequenceResult, matchesExpectedHand]),
+    ).toEqual([
+      ['expected', true],
+      ['extra', true],
+      ['wrong-hand', false],
+    ]);
+    expect(result.nextExpectedHandIndex).toBe(1);
+  });
+
+  it('keeps an out-of-order one-two incomplete until the requested next hand arrives', () => {
+    const result = scorePunchSequence(
+      ['left', 'right'],
+      [
+        { hand: 'right' as const, timestampMs: 100 },
+        { hand: 'left' as const, timestampMs: 300 },
+      ],
+    );
+
+    expect(result.punches.map(({ sequenceResult }) => sequenceResult)).toEqual(['wrong-hand', 'expected']);
+    expect(result.nextExpectedHandIndex).toBe(1);
+  });
+});

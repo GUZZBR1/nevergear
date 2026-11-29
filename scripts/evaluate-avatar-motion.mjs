@@ -19,13 +19,15 @@ if (!recordingPath) {
   });
 
   try {
-    const [core, calibratorModule, pipelineModule, motionModule, filterModule, diagnosticsModule] = await Promise.all([
+    const [core, calibratorModule, pipelineModule, motionModule, filterModule, diagnosticsModule, postureModule, evaluationModule] = await Promise.all([
       server.ssrLoadModule('/packages/core/src/providers/poseReplayProvider.ts'),
       server.ssrLoadModule('/src/cv/adaptiveCalibrator.ts'),
       server.ssrLoadModule('/src/kinematics/actionPipeline.ts'),
       server.ssrLoadModule('/src/kinematics/avatarPoseMotion.ts'),
       server.ssrLoadModule('/packages/core/src/filters/oneEuroFilter.ts'),
       server.ssrLoadModule('/src/cv/diagnostics/recordingDiagnostics.ts'),
+      server.ssrLoadModule('/src/kinematics/postureSignals.ts'),
+      server.ssrLoadModule('/src/kinematics/avatarMotionEvaluation.ts'),
     ]);
     const raw = JSON.parse(await readFile(path.resolve(recordingPath), 'utf8'));
     const recording = core.parsePoseRecording(raw);
@@ -35,43 +37,49 @@ if (!recordingPath) {
 
     let signalSamples;
     if (diagnostics.avatarSamples) {
-      signalSamples = diagnostics.avatarSamples.map(({ captureAtMs, receivedAtMs, avatarPose }, index) => ({
-        sequence: index,
-        captureAtMs,
-        receivedAtMs: receivedAtMs ?? captureAtMs + (Number.isFinite(raw.delaysMs?.[index]) ? raw.delaysMs[index] : 0),
-        avatarPose,
-      }));
+      signalSamples = diagnostics.avatarSamples.map(({ captureAtMs, receivedAtMs, avatarPose }, index) => {
+        const delay = raw.delaysMs?.[index];
+        return {
+          sequence: index,
+          captureAtMs,
+          receivedAtMs: evaluationModule.receivedAt(captureAtMs, receivedAtMs, delay),
+          avatarPose,
+        };
+      });
     } else {
       const pipeline = new pipelineModule.ActionPipeline();
       const calibrator = new calibratorModule.AdaptiveCalibrator();
       let profile;
       signalSamples = frames.map((snapshot, index) => {
-        profile = calibrator.update(snapshot, pipeline.dodgeZone) ?? profile;
+        profile = calibrator.update(snapshot, pipeline.dodgeZone, postureModule.EXIT_DODGE_SW) ?? profile;
         const output = pipeline.update(snapshot, profile);
         const delay = raw.delaysMs?.[index];
         return {
           sequence: index,
           captureAtMs: snapshot.timestampMs,
-          receivedAtMs: snapshot.timestampMs + (Number.isFinite(delay) ? delay : 0),
+          receivedAtMs: evaluationModule.receivedAt(snapshot.timestampMs, null, delay),
           avatarPose: output.controls.avatar ?? null,
         };
       });
     }
 
+    const timing = evaluationModule.arrivalTiming(signalSamples);
     const targetChannels = channelKeys(signalSamples.map(({ avatarPose }) => avatarPose));
     const gated = new motionModule.AvatarPoseMotion('suppress-one-sample');
     const ungated = new motionModule.AvatarPoseMotion('predict-through-reversal');
     const filters = new Map(targetChannels.map((key) => [key, new filterModule.OneEuroFilter()]));
     const results = [];
     let latestPose;
-    for (const sample of signalSamples) {
+    for (const [sampleIndex, sample] of signalSamples.entries()) {
       latestPose = sample.avatarPose ?? undefined;
       gated.update(latestPose, sample.captureAtMs);
       ungated.update(latestPose, sample.captureAtMs);
       const filtered = filterPose(filters, latestPose, sample.captureAtMs);
+      if (!Number.isFinite(sample.receivedAtMs)) continue;
       results.push({
+        sampleIndex,
         atMs: sample.receivedAtMs,
-        truthAtReceive: poseAt(signalSamples, sample.receivedAtMs),
+        truthAtReceive: evaluationModule.poseAt(signalSamples, sample.receivedAtMs),
         hold: latestPose,
         cv: ungated.sample(sample.receivedAtMs),
         reversalGatedCv: gated.sample(sample.receivedAtMs),
@@ -88,14 +96,14 @@ if (!recordingPath) {
             const errors = [];
             const reversalErrors = [];
             const quietErrors = [];
-            for (const [index, result] of results.entries()) {
+            for (const result of results) {
               const target = valueAt(result.truthAtReceive, channel);
               const estimate = valueAt(result[name], channel);
               if (!Number.isFinite(target) || !Number.isFinite(estimate)) continue;
               const error = estimate - target;
               errors.push(error);
-              if (reversalRows.get(channel)?.has(index)) reversalErrors.push(error);
-              const speed = recentSpeed(signalSamples, channel, index);
+              if (reversalRows.get(channel)?.has(result.sampleIndex)) reversalErrors.push(error);
+              const speed = recentSpeed(signalSamples, channel, result.sampleIndex);
               if (speed !== undefined && Math.abs(speed) < 0.1) quietErrors.push(error);
             }
             return [
@@ -144,7 +152,12 @@ if (!recordingPath) {
           ];
         }),
     );
-    const delays = signalSamples.map(({ receivedAtMs, captureAtMs }) => receivedAtMs - captureAtMs);
+    const delays = timing.delaysMs;
+    const comparisonAvailable = results.some((result) =>
+      targetChannels.some((channel) => Number.isFinite(valueAt(result.truthAtReceive, channel))
+        && algorithmNames.some((name) => name !== 'hold' && Number.isFinite(valueAt(result[name], channel))),
+      ),
+    );
     const armConfidences = ['left', 'right'].flatMap((hand) =>
       signalSamples.map(({ avatarPose }) => avatarPose?.[hand]?.confidence01).filter(Number.isFinite),
     );
@@ -182,8 +195,19 @@ if (!recordingPath) {
           captureToArrivalMs: {
             median: percentile(delays, 0.5),
             p95: percentile(delays, 0.95),
-            max: Math.max(0, ...delays),
+            max: delays.length ? Math.max(...delays) : undefined,
           },
+          arrivalTiming: {
+            status: timing.status,
+            timedSamples: timing.timedSamples,
+            untimedSamples: timing.untimedSamples,
+          },
+          comparisonAvailable,
+          ...(!comparisonAvailable ? {
+            comparisonUnavailableReason: timing.status === 'unavailable'
+              ? 'The recording has no measured callback arrival times.'
+              : 'No timed callback had an in-range pose target for comparison.',
+          } : {}),
           comparisonTarget: 'linear interpolation of later avatar-pose samples at callback arrival time',
           predictorConfig: {
             ...motionModule.AVATAR_POSE_MOTION_CONFIG,
@@ -222,29 +246,6 @@ function valueAt(pose, key) {
   if (key === 'lean' || key === 'drop01') return pose[key];
   const [hand, channel] = key.split('.');
   return pose[hand]?.[channel];
-}
-
-function poseAt(samples, atMs) {
-  if (!samples.length) return undefined;
-  const afterIndex = samples.findIndex(({ captureAtMs }) => captureAtMs >= atMs);
-  if (afterIndex < 0) return samples.at(-1)?.avatarPose ?? undefined;
-  const after = samples[afterIndex];
-  if (after.captureAtMs === atMs || afterIndex === 0) return after.avatarPose ?? undefined;
-  const before = samples[afterIndex - 1];
-  if (!before.avatarPose || !after.avatarPose) return undefined;
-  const spanMs = after.captureAtMs - before.captureAtMs;
-  if (spanMs <= 0 || spanMs > 220) return undefined;
-  const ratio = (atMs - before.captureAtMs) / spanMs;
-  const pose = { lean: 0, drop01: 0 };
-  for (const key of ['lean', 'drop01']) pose[key] = lerp(before.avatarPose[key], after.avatarPose[key], ratio);
-  for (const hand of ['left', 'right']) {
-    const beforeArm = before.avatarPose[hand];
-    const afterArm = after.avatarPose[hand];
-    if (!beforeArm || !afterArm) continue;
-    pose[hand] = {};
-    for (const key of ['raise', 'side', 'extend01']) pose[hand][key] = lerp(beforeArm[key], afterArm[key], ratio);
-  }
-  return pose;
 }
 
 function filterPose(filters, pose, atMs) {
@@ -298,10 +299,6 @@ function recentSpeed(samples, channel, index) {
   return Number.isFinite(current) && Number.isFinite(previous) && interval >= 24 && interval <= 220
     ? (current - previous) / (interval / 1000)
     : undefined;
-}
-
-function lerp(from, to, amount) {
-  return from + (to - from) * amount;
 }
 
 function summarizeErrors(errors) {
