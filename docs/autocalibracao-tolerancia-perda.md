@@ -6,6 +6,8 @@ Research based on **primary sources**: the BlazePose paper (arXiv 2006.10204, CV
 
 **Question**: During a fixed-duration sample-collection window, what is the correct model for tolerating transient tracking loss — abort immediately on the first `lost` state, or absorb the loss into the coverage denominator and let deadline + coverage determine the outcome?
 
+> **Path note (November 29, 2026):** the implementation analyzed here (`src/cv/autoCalibrator.ts`, `src/cv/calibrator.ts`, and the old `src/cv/poseClient.ts`/`pose.worker.ts`) was superseded: calibration is now continuous and adaptive in `src/cv/adaptiveCalibrator.ts`, and the worker/client live in `packages/core/src/providers/`. This document remains as the record of the loss-tolerance decision for the explicit calibrator.
+
 ---
 
 ## 1. Context

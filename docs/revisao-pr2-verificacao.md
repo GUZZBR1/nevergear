@@ -3,6 +3,8 @@
 Date: November 25, 2026 · Repo: `santleme/wii` · Branch reviewed: `docs/mediapipe-cv-research` (`fd69a8d`)
 Method: each finding was checked against **primary sources** — the repository code, files in the installed package (`node_modules/@mediapipe/tasks-vision/`), upstream source code (`google-ai-edge/mediapipe` on GitHub, master branch), WICG/W3C specifications, and MDN/BCD. No claim was validated through a secondary source.
 
+> **Status (November 29, 2026): historical record.** This verification describes the committed state `fd69a8d` of a since-merged documentation branch; file paths and line numbers refer to that state, not the current tree.
+
 Legend: **confirmed** / **partially confirmed** / **refuted**.
 
 > **Concurrency note (Nov. 25, 2026):** during this verification, **uncommitted** edits appeared in the working tree (`git status` was clean at the start of the session; at the end, `scripts/pose-bench.html` and `docs/pesquisa-pipeline-cv.md` were modified but uncommitted). The verdicts below describe the **committed state `fd69a8d`** — the state under review. The diff in progress already partially implements this report's corrections: `firstPoseIndex`/`firstPoseMsAfterReady` + `readyAt` (Finding 1), `resolve({type:'FELL_BACK'})` + `out.invalid` + a break on mid-run fallback (Finding 3), the photo URL in the script header (Finding 2), "SHOULD (not MUST)" for `captureTime` (Finding 7), and "shoulder widths per second" in the `worldLandmarks` item (Finding 6). The following remain **pending** in the observed diff: Finding 4 (GPU range caveat), 5 (`VideoFrame` PTS), 8 (`minTrackingConfidence` semantics — the old text remains), and 9 (audit warmup).

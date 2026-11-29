@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { loadUtdFrames, replayClip } from './utdMhadReplay';
 
-const recordings = Object.entries(import.meta.glob<string>('./recordings/utd-mhad/{a1,a3,a4,a16,a22,a23,a27}_s*_t*.json', { query: '?raw', import: 'default', eager: true }));
+const recordings = Object.entries(
+  import.meta.glob<string>('./recordings/utd-mhad/{a1,a3,a4,a16,a22,a23,a27}_s*_t*.json', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+);
 
 describe.skipIf(recordings.length === 0)('UTD-MHAD negative control floor', () => {
   it('reports punch events per non-boxing action', () => {
