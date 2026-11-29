@@ -4,6 +4,7 @@ dist/
 *.log
 *.tsbuildinfo
 .vite/
+coverage/
 .vercel/
 public/mediapipe/wasm*/
 
