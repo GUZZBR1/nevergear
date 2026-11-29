@@ -73,6 +73,8 @@ const SERVE_IDEAL_MS = (TOSS_VY / 9.8 + 0.12) * 1000;
 const OPPONENT_TOSS_MS = 800;
 const FAST_SERVE_MS = 130;
 const SERVE_CONTACT_HEIGHT = 2.4;
+/** Fastest the toss may be replayed to catch up with a hand that peaked early. */
+const MAX_TOSS_RATE = 8;
 /** Beyond this, a mistimed serve would leave the service box. */
 const SERVE_TIMING_SPREAD_MS = 150;
 const SWING_TRACKING_STALE_MS = 300;
@@ -1062,12 +1064,13 @@ export class TennisGame {
     }
     if (this.phase.kind === 'player-serve') {
       if (now < this.tossAtMs) return;
-      if (this.ball.velocity.y === 0) this.ball = createBall(this.ball.position, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
+      // A held ball has no sideways speed either; a tossed one may have none upward at its very top.
+      if (this.ball.velocity.x === 0) this.ball = createBall(this.ball.position, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
     }
     // Waiting to be struck, a fallen toss rests at knee height instead of bouncing about.
     if (this.phase.kind === 'player-serve' && this.ball.velocity.y < 0 && this.ball.position.y <= 0.6) return;
     const before = this.ball;
-    const after = advanceBall(before, dt);
+    const after = advanceBall(before, this.phase.kind === 'player-serve' ? this.tossStepSeconds(before, dt, now) : dt);
     this.ball = after;
     this.tape.push({ tMs: now, ball: after, playerX: this.playerX, playerSpeed: this.playerLateralSpeed, opponentX: this.opponentX, opponentVelocity: this.opponentVelocity, rngState: this.randomState, snapshot: this.captureRallySnapshot() });
     while (this.tape.length > 0 && this.tape[0]!.tMs < now - TAPE_WINDOW_MS) this.tape.shift();
@@ -1124,6 +1127,18 @@ export class TennisGame {
     }
 
     this.stepOpponentPlan(now);
+  }
+
+  /**
+   * The toss keeps its path, so the ball still meets the racket in the same place, but runs on the
+   * player's clock: it tops out as far ahead of the ideal hit as the measured hand does.
+   */
+  private tossStepSeconds(ball: BallState, dt: number, now: number): number {
+    if (this.phase.kind !== 'player-serve' || ball.velocity.y <= 0) return dt;
+    const toApexOnPath = ball.velocity.y / DEFAULT_BALLISTICS.gravity;
+    const toApexInTime = (this.phase.idealHitMs - SERVE_CONTACT_AFTER_TOSS_APEX_MS - now) / 1000 + dt;
+    if (toApexInTime <= dt) return Math.min(dt * MAX_TOSS_RATE, Math.max(dt, toApexOnPath));
+    return dt * Math.min(MAX_TOSS_RATE, toApexOnPath / toApexInTime);
   }
 
   private markBounce(impact: { x: number; z: number }, color: number): void {

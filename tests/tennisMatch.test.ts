@@ -228,6 +228,54 @@ it('moves the ideal serve window to the observed free-hand toss apex', () => {
   }
 });
 
+it('keeps the visible toss on the same timeline as the serve cue', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  const at = (ms: number) => {
+    clock.mockReturnValue(ms);
+    timing.lastSimulationTimeMs = ms;
+    timing.lastWallTimeMs = ms;
+  };
+  const idealHitMs = () => (state.phase as unknown as { idealHitMs: number }).idealHitMs;
+  /** Tosses at startMs, optionally feeding the hand arc, and reports where the drawn ball was. */
+  const toss = (startMs: number, observe: boolean) => {
+    at(startMs);
+    state.startPoint(startMs);
+    game.setTossHand(undefined, startMs);
+    game.setTossHand('left', startMs);
+    const heights = observe ? [0.25, 0.38, 0.56, 0.76, 0.84, 0.76, 0.62] : [];
+    const path: { ms: number; y: number; vy: number }[] = [];
+    for (let frame = 1; frame <= 60; frame += 1) {
+      const now = startMs + (frame * 1000) / 60;
+      at(now);
+      if (frame % 2 === 0 && heights.length) {
+        game.setTossObservation({ timestampMs: now, hands: { left: { heightSw: heights.shift()!, confidence01: 0.95 }, right: undefined } });
+      }
+      state.stepBall(1 / 60, now);
+      path.push({ ms: now, y: state.ball.position.y, vy: state.ball.velocity.y });
+    }
+    const top = path.reduce((best, point) => (point.y > best.y ? point : best));
+    return { path, top, cueMs: idealHitMs() };
+  };
+  const nominalTop = 1.15 + 6.4 ** 2 / 19.6;
+  try {
+    timing.wallToSimulationOffsetMs = 0;
+    // A first, quick toss: the arc catches up once the hand has peaked.
+    const first = toss(1000, true);
+    expect(first.path.find((point) => point.ms >= first.cueMs)!.y).toBeGreaterThan(nominalTop - 0.15);
+    expect(first.top.y).toBeCloseTo(nominalTop, 1);
+    toss(3000, true);
+    // With the player's rhythm learned, the arc is on time from the release.
+    const learned = toss(5000, false);
+    expect(Math.abs(learned.top.ms - (learned.cueMs - 120))).toBeLessThan(40);
+    expect(learned.top.y).toBeCloseTo(nominalTop, 1);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
 it('throws at once when the free hand rises, and only the racket hand strikes', () => {
   const { game, state } = match();
   const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);

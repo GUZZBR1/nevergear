@@ -53,4 +53,16 @@ describe('serve toss trajectory', () => {
     tracker.observe(frame(1080));
     expect(tracker.observe(frame(1240, 0.3))).toBeUndefined();
   });
+
+  it.each([10, 12, 15, 30, 60])('finds the same smooth toss at %i poses a second', (rate) => {
+    const tracker = new ServeTossTracker();
+    tracker.begin('left', 1000);
+    // A crest as flat as 0.02 shoulder widths over 200 ms, peaking 600 ms after the toss.
+    let apex: ReturnType<ServeTossTracker['observe']>;
+    for (let at = 800; !apex && at <= 2200; at += 1000 / rate) {
+      apex = tracker.observe(frame(at, 1.1 - 0.02 * ((at - 1600) / 200) ** 2));
+    }
+    expect(apex).toBeDefined();
+    expect(Math.abs(apex!.apexAtMs - 1600)).toBeLessThan(40);
+  });
 });

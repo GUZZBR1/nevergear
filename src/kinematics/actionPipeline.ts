@@ -283,7 +283,12 @@ export class ActionPipeline {
       }
       // A degraded gate still feeds the detector, which skips weak frames itself: the gate stays degraded
       // for a good half second after one blurred frame, which is a whole stroke.
+      const pendingBeforeUpdate = detector.hasPending();
       const output = swingScaleReady && tracking.state !== 'lost' ? detector.update(current) : undefined;
+      // The detector also drops a swing in flight on its own, across a hole in the samples.
+      if (pendingBeforeUpdate && !detector.hasPending() && output?.kind !== 'confirmed') {
+        this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += 1;
+      }
       // The onset bypasses arbitration and the refractory on purpose: it is the real-time,
       // unconfirmed channel — the game's cue to start the stroke animation now, not proof of a hit.
       if (output?.kind === 'onset') {

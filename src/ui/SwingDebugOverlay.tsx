@@ -32,6 +32,11 @@ function sourceText(source: SwingAdjudicationRecord['source'], lang: 'pt' | 'en'
   return lang === 'pt' ? 'pose' : 'pose';
 }
 
+function handText(hand: SwingDiagnosticRecord['hand'], lang: 'pt' | 'en'): string {
+  const labels = { left: { pt: 'mão esquerda', en: 'left hand' }, right: { pt: 'mão direita', en: 'right hand' } };
+  return labels[hand][lang];
+}
+
 function vectorText(vector: { x: number; y: number; z: number } | undefined): string {
   if (!vector) return '—';
   return `${vector.x.toFixed(2)} / ${vector.y.toFixed(2)} / ${vector.z.toFixed(2)}`;
@@ -152,7 +157,7 @@ export function SwingDebugOverlay({ active, readDiagnostics, readAdjudications, 
       {recent.map((record) => <li key={record.id}>
         <span>
           {session ? `+${((record.peakTimestampMs - session.startedAtPerformanceMs) / 1000).toFixed(1)}s · ` : ''}
-          {record.hand} {record.side} · {dispositionText(record.disposition, lang)}
+          {handText(record.hand, lang)} · {record.side} · {dispositionText(record.disposition, lang)}
           {record.eventId === undefined ? '' : ` #${record.eventId}`}
           {record.eventId !== undefined && adjudicationsByEventId.has(record.eventId)
             ? ` → ${adjudicationText(adjudicationsByEventId.get(record.eventId)!, lang)}`
@@ -170,7 +175,7 @@ export function SwingDebugOverlay({ active, readDiagnostics, readAdjudications, 
           <span>
             {record.eventId === undefined ? sourceText(record.source, lang) : `#${record.eventId}`}
             {session ? ` · +${((record.peakTimestampMs - session.startedAtPerformanceMs) / 1000).toFixed(1)}s` : ''}
-            {' · '}{record.hand ?? '—'} {record.side} · {adjudicationText(record, lang)}
+            {' · '}{record.hand ? handText(record.hand, lang) : '—'} · {record.side} · {adjudicationText(record, lang)}
           </span>
           <small>
             {record.timingErrorMs === undefined ? '' : `${tr('erro de timing', 'timing error')} ${record.timingErrorMs.toFixed(0)} ms · `}

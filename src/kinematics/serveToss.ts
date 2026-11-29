@@ -30,7 +30,9 @@ interface ActiveToss {
 
 const MIN_SAMPLE_CONFIDENCE = 0.55;
 const MAX_SAMPLE_GAP_MS = 150;
-const HISTORY_MS = 900;
+const HISTORY_MS = 1000;
+/** The rise before the apex and the fall after it must each show within this long. */
+const APEX_WINDOW_MS = 500;
 const MIN_LIFT_SW = 0.08;
 const MIN_APEX_HEIGHT_SW = 0.2;
 const MIN_LIFT_DURATION_MS = 150;
@@ -78,7 +80,7 @@ export class ServeTossTracker {
     this.active = {
       hand,
       startedAtMs,
-      samples: this.history[hand].filter((sample) => sample.timestampMs >= startedAtMs - HISTORY_MS),
+      samples: contiguousTail(this.history[hand].filter((sample) => sample.timestampMs >= startedAtMs - HISTORY_MS)),
       completed: false,
     };
   }
@@ -113,7 +115,7 @@ export class ServeTossTracker {
     const timed = { ...sample, timestampMs: frame.timestampMs };
     if (previous && timed.timestampMs - previous.timestampMs > MAX_SAMPLE_GAP_MS) active.samples.length = 0;
     active.samples.push(timed);
-    while (active.samples.length > 36) active.samples.shift();
+    while (timed.timestampMs - active.samples[0]!.timestampMs > HISTORY_MS) active.samples.shift();
 
     const apex = findConfirmedApex(active);
     if (!apex) return undefined;
@@ -133,33 +135,56 @@ export class ServeTossTracker {
   }
 }
 
+/** Samples after the last tracking hole: nothing before one says how the hand got here. */
+function contiguousTail(samples: TimedTossSample[]): TimedTossSample[] {
+  let start = samples.length - 1;
+  while (start > 0 && samples[start]!.timestampMs - samples[start - 1]!.timestampMs <= MAX_SAMPLE_GAP_MS) start -= 1;
+  return samples.slice(Math.max(0, start));
+}
+
+/**
+ * The highest point of the toss, once the newest sample has dropped clearly below it. Rise and fall
+ * are measured over a time window, not between neighbouring frames, so the pose rate does not decide
+ * whether a smooth crest counts.
+ */
 function findConfirmedApex(active: ActiveToss): Omit<TossApex, 'hand'> | undefined {
   const samples = active.samples;
-  for (let index = 1; index < samples.length - 1; index += 1) {
-    const before = samples[index - 1]!;
-    const peak = samples[index]!;
-    const after = samples[index + 1]!;
-    const liftDurationMs = peak.timestampMs - active.startedAtMs;
-    if (
-      peak.timestampMs < active.startedAtMs ||
-      liftDurationMs < MIN_LIFT_DURATION_MS ||
-      liftDurationMs > MAX_LIFT_DURATION_MS ||
-      peak.heightSw < MIN_APEX_HEIGHT_SW ||
-      peak.heightSw - before.heightSw < MIN_LIFT_SW * 0.95 ||
-      peak.heightSw - after.heightSw < MIN_LIFT_SW / 2 ||
-      after.timestampMs - before.timestampMs > MAX_SAMPLE_GAP_MS
-    )
-      continue;
-
-    // A three-frame parabola gives a sub-frame apex estimate without smoothing away the peak.
-    const curvature = before.heightSw - 2 * peak.heightSw + after.heightSw;
-    const offsetFrames =
-      curvature < -1e-6 ? Math.max(-1, Math.min(1, (0.5 * (before.heightSw - after.heightSw)) / curvature)) : 0;
-    const frameMs = (after.timestampMs - before.timestampMs) / 2;
-    const apexAtMs = peak.timestampMs + offsetFrames * frameMs;
-    return { apexAtMs, liftDurationMs: Math.max(0, apexAtMs - active.startedAtMs) };
+  let index = -1;
+  for (let i = 0; i < samples.length; i += 1) {
+    if (samples[i]!.timestampMs < active.startedAtMs) continue;
+    if (index < 0 || samples[i]!.heightSw > samples[index]!.heightSw) index = i;
   }
-  return undefined;
+  const peak = samples[index];
+  const before = samples[index - 1];
+  const after = samples[index + 1];
+  const latest = samples.at(-1);
+  if (!peak || !before || !after || !latest) return undefined;
+  const liftDurationMs = peak.timestampMs - active.startedAtMs;
+  if (
+    liftDurationMs < MIN_LIFT_DURATION_MS ||
+    liftDurationMs > MAX_LIFT_DURATION_MS ||
+    peak.heightSw < MIN_APEX_HEIGHT_SW ||
+    peak.heightSw - latest.heightSw < MIN_LIFT_SW / 2 ||
+    latest.timestampMs - peak.timestampMs > APEX_WINDOW_MS
+  )
+    return undefined;
+  const rose = samples.some(
+    (sample) =>
+      sample.timestampMs < peak.timestampMs &&
+      peak.timestampMs - sample.timestampMs <= APEX_WINDOW_MS &&
+      peak.heightSw - sample.heightSw >= MIN_LIFT_SW * 0.95,
+  );
+  if (!rose) return undefined;
+
+  // The vertex of the parabola through the peak and its neighbours gives a sub-frame apex.
+  const leadMs = peak.timestampMs - before.timestampMs;
+  const lagMs = after.timestampMs - peak.timestampMs;
+  const up = peak.heightSw - before.heightSw;
+  const down = peak.heightSw - after.heightSw;
+  const weight = up * lagMs + down * leadMs;
+  const offsetMs = weight > 1e-9 ? (up * lagMs * lagMs - down * leadMs * leadMs) / (2 * weight) : 0;
+  const apexAtMs = peak.timestampMs + offsetMs;
+  return { apexAtMs, liftDurationMs: Math.max(0, apexAtMs - active.startedAtMs) };
 }
 
 function median(values: readonly number[]): number | undefined {

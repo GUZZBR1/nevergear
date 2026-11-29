@@ -124,6 +124,18 @@ describe('pipeline swing-start and enriched events', () => {
     expect(pipeline.swingDiagnostics.pendingAbortedByTrackingLoss).toBe(1);
   });
 
+  it('counts a pending swing dropped across a gap the tracking gate rides out', () => {
+    const pipeline = new ActionPipeline();
+    const profile = calibration();
+    for (const time of [0, 33, 66]) pipeline.update(pose(time), profile);
+    pipeline.update(pose(100, { wristLateral: -0.3 }), profile);
+
+    const after = pipeline.update(pose(400, { wristLateral: -0.3 }), profile);
+
+    expect(after.swingTracking.wrists.every((wrist) => !wrist.pending)).toBe(true);
+    expect(pipeline.swingDiagnostics.pendingAbortedByTrackingLoss).toBe(1);
+  });
+
   it('does not emit swing-start when the wrist gate is lost', () => {
     const pipeline = new ActionPipeline();
     const profile = calibration();

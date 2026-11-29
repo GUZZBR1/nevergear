@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceBall, createBall, solveOutgoing } from '../src/games/tennis/ballistics';
+import { adjudicateContact } from '../src/games/tennis/contactAdjudicator';
+import { groundImpact } from '../src/games/tennis/court';
 
 describe('tennis spin physics', () => {
   it('keeps flat-ball motion identical and makes topspin dip more than slice', () => {
@@ -39,5 +41,25 @@ describe('tennis spin physics', () => {
     expect(landed.position.x).toBeCloseTo(target.x, 8);
     expect(landed.position.z).toBeCloseTo(target.z, 8);
     expect(landed.position.y).toBeCloseTo(0, 8);
+  });
+
+  it.each([1, -1])('predicts where a spinning ball (%i) actually bounces', (spin) => {
+    const ball = createBall({ x: 0, y: 1.1, z: 7 }, { x: 1, y: 4, z: -14 }, 'player', spin);
+    const impact = groundImpact(ball);
+    expect(advanceBall(ball, impact.seconds - 0.001).bounces).toBe(0);
+    const landed = advanceBall(ball, impact.seconds + 0.001);
+    expect(landed.bounces).toBe(1);
+    expect(landed.position.z).toBeCloseTo(impact.z, 1);
+  });
+
+  it.each([2, 0, -2])('never sends a strong high finish slower than a medium one (brush %i)', (verticalSpeed) => {
+    const ball = { ...createBall({ x: 0, y: 0.644, z: 5.5 }, { x: 0, y: -1, z: 9.418 }, 'opponent'), bounces: 1 };
+    const pace = (power01: number) => {
+      const out = adjudicateContact({ ballAtPeak: ball, playerX: 0, movementPenalty01: 0, swing: { side: 'forehand', power01, verticalSpeed, contactY: 1.6 } });
+      if (out.kind !== 'contact') throw new Error('expected contact');
+      return Math.abs(out.outgoing.z);
+    };
+    expect(pace(1)).toBeGreaterThanOrEqual(pace(0.6) - 1e-3);
+    expect(pace(0.6)).toBeGreaterThanOrEqual(pace(0.2) - 1e-3);
   });
 });

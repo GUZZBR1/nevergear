@@ -62,7 +62,8 @@ const SPIN_BOUNCE_FORWARD_IMPULSE = 1.2;
 const SPIN_BOUNCE_VERTICAL_IMPULSE = 0.3;
 const SPIN_BOUNCE_RETENTION = 0.62;
 
-function gravityFor(vz: number, spin01: number, config: BallisticsConfig): number {
+/** Spin-adjusted gravity; anything predicting a flight must use the same value the integrator does. */
+export function gravityFor(vz: number, spin01: number, config: BallisticsConfig): number {
   const speedFactor = Math.min(1.5, Math.abs(vz) / SPIN_REFERENCE_SPEED);
   const multiplier = Math.max(0.65, Math.min(1.4, 1 + spin01 * SPIN_GRAVITY_FACTOR * speedFactor));
   return config.gravity * multiplier;
@@ -243,13 +244,33 @@ export function solveOverNet(
   clearance = 1.25,
   spin01 = 0,
 ): Vec3 {
-  let seconds = flightSeconds;
-  let velocity = solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
-  for (let tries = 0; tries < 20; tries += 1) {
+  const solve = (seconds: number) => solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
+  const clears = (velocity: Vec3) => {
     const atNet = -from.z / velocity.z;
-    if (!(atNet > 0) || advanceBall(createBall(from, velocity, 'player', spin01), atNet).position.y >= clearance) break;
-    seconds *= 1.08;
-    velocity = solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
+    return !(atNet > 0) || advanceBall(createBall(from, velocity, 'player', spin01), atNet).position.y >= clearance;
+  };
+  let velocity = solve(flightSeconds);
+  if (clears(velocity)) return velocity;
+
+  let short = flightSeconds;
+  for (let tries = 0; tries < 20; tries += 1) {
+    let long = short * 1.08;
+    velocity = solve(long);
+    if (!clears(velocity)) {
+      short = long;
+      continue;
+    }
+    // Take back the overshoot: stopping at the first coarse step that clears would let a harder
+    // stroke leave slower than a softer one.
+    for (let step = 0; step < 16; step += 1) {
+      const middle = (short + long) / 2;
+      const candidate = solve(middle);
+      if (clears(candidate)) {
+        long = middle;
+        velocity = candidate;
+      } else short = middle;
+    }
+    break;
   }
   return velocity;
 }

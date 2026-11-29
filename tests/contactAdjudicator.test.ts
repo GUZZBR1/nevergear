@@ -137,6 +137,18 @@ describe('adjudicateContact — contacts', () => {
     expect(timed.aimX).toBeGreaterThan(rightSweep.aimX);
   });
 
+  it.each(['forehand', 'backhand'] as const)('still reaches the line on a late cross-body %s', (side) => {
+    const out = adjudicateContact(query({
+      ballAtPeak: incoming({ z: 7.2 + 14 * 0.4 }),
+      swing: swing({
+        side,
+        measurement: { direction: { x: side === 'forehand' ? 1.5 : -1.5, y: 0, z: 0 }, directionConfidence: 0.95, sampleCount: 4, durationMs: 100 },
+      }),
+      geometry: { playerZ: 20 },
+    }));
+    expect(out).toMatchObject({ kind: 'contact', direction: 'line' });
+  });
+
   it('keeps timing-only aim when the measured direction is absent or untrusted', () => {
     const legacy = adjudicateContact(query({ ballAtPeak: incoming({ z: 8.6 }) }));
     const invalid = adjudicateContact(query({
