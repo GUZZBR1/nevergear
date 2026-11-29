@@ -343,6 +343,12 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).not.toContain('confirmed');
   });
 
+  it('does not read a bent arm falling more than it swings sideways as a hook', () => {
+    const dropped: Arm = { elbow: { x: 0.12, y: 0.28, z: -0.02 }, wrist: { x: 0.16, y: 0.42, z: -0.2 } };
+    const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, dropped], [900, dropped]]);
+    expect(kinds(outputs)).toEqual(['onset', 'rejected']);
+  });
+
   it('confirms a compact punch whose extension peak coincides with the retraction', () => {
     // Shadow-boxing punches retract as soon as they extend: at 15 fps the filtered extension
     // peak only appears in the first retracting frames, and the window must not close before it.

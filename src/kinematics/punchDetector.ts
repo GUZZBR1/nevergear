@@ -228,6 +228,8 @@ function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number
     && metrics.lateralExcursion >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.forwardTravel < metrics.lateralReach * 1.5
+    // A hook swings across: an arm dropping or lifting more than that is doing something else.
+    && metrics.lateralReach >= Math.max(metrics.verticalRise, metrics.downwardTravel)
     && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.hookMaxElbowCosine;
   const uppercut = metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmVerticalRise
