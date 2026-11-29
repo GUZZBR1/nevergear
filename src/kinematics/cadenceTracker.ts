@@ -21,7 +21,16 @@ const LATERAL_MIN_SPAN_MS = 500;
 /** Between the highest arm-waving stretch (0.033) and the lowest running one (0.052). */
 const LATERAL_ACTIVE_SW = 0.042;
 
-export interface CadenceResult { cadenceSpm: number; speed01: number; step?: 'left' | 'right'; running: boolean }
+export interface CadenceEvidence {
+  walking: boolean;
+  periodic: boolean;
+  knee: boolean;
+  lateral: boolean;
+  lastStepAtMs: number;
+  lastStrideAtMs: number;
+}
+
+export interface CadenceResult { cadenceSpm: number; speed01: number; step?: 'left' | 'right'; running: boolean; evidence: CadenceEvidence }
 
 /** Assumed pace until two steps have been timed: a relaxed run in place. */
 const DEFAULT_SPM = 150;
@@ -376,13 +385,21 @@ export class CadenceTracker {
       || (activeRun && nowMs - this.movingSince >= RUN_TRUST_MS
         && (this.lateralActive || strideEvidence || periodicEvidence)))) this.trusted = true;
     // Running wins: its bounce also sways.
+    const evidence: CadenceEvidence = {
+      walking: this.walking,
+      periodic: periodicEvidence,
+      knee: kneeRunning,
+      lateral: this.lateralActive,
+      lastStepAtMs: this.lastStepAt,
+      lastStrideAtMs: this.lastStrideAt,
+    };
     if (!activeRun) return this.walking
-      ? { cadenceSpm: this.walkSpm, speed01: speedFromCadence(this.walkSpm), step, running: this.trusted }
-      : { cadenceSpm: 0, speed01: 0, step, running: this.trusted };
+      ? { cadenceSpm: this.walkSpm, speed01: speedFromCadence(this.walkSpm), step, running: this.trusted, evidence }
+      : { cadenceSpm: 0, speed01: 0, step, running: this.trusted, evidence };
     const cadenceSpm = this.moving
       ? (this.intervals.length ? 60_000 / median(this.intervals) : (periodicSpm > 0 ? periodicSpm : DEFAULT_SPM))
       : (kneeRunning ? kneeSpm : periodicSpm);
-    return { cadenceSpm, speed01: speedFromCadence(cadenceSpm), step, running: this.trusted };
+    return { cadenceSpm, speed01: speedFromCadence(cadenceSpm), step, running: this.trusted, evidence };
   }
 
   reset(): void {
