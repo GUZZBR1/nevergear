@@ -234,7 +234,7 @@ function createCrowd(): THREE.InstancedMesh {
   const capacity = CROWD_ROWS * CROWD_SEATS * CROWD_SIDES;
   const mesh = new THREE.InstancedMesh(
     person,
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0 }),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }),
     capacity,
   );
   mesh.name = 'boxing-crowd';
@@ -332,13 +332,15 @@ export function buildBoxingRing(
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.enabled = true;
 
+  // The arena fills the screen and is matte, so it is shaded with Lambert: the physical model costs
+  // far more per pixel on software and integrated GPUs, which share the machine with pose inference.
   const root = new THREE.Group();
   root.name = 'boxing-ring-root';
 
   const rig = lightRigParts();
   const architecture = new THREE.Mesh(
     merge([...ringParts(), ...standParts(), ...rig.structure]),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 }),
+    new THREE.MeshLambertMaterial({ vertexColors: true }),
   );
   architecture.name = 'boxing-ring-architecture';
   architecture.castShadow = true;
@@ -346,7 +348,7 @@ export function buildBoxingRing(
 
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(23, 72).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x142334, roughness: 0.92, metalness: 0 }),
+    new THREE.MeshLambertMaterial({ color: 0x142334 }),
   );
   floor.name = 'boxing-arena-floor';
   floor.position.y = -0.02;
