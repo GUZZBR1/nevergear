@@ -349,7 +349,7 @@ export class AthleticsGame {
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',
     };
-    this.hudPublisher.publish(state, immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs);
+    this.hudPublisher.publish(state, this.loop.simulationClockMs, immediate ? { immediate: true } : undefined);
   }
 
   dispose(): void {

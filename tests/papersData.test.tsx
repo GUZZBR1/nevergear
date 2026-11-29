@@ -37,3 +37,29 @@ it('loads and renders the selected article module asynchronously', async () => {
 it('sends every external reference to its publication', () => {
   for (const paper of papers) expect(paper.externalUrl).toMatch(/^https:\/\/(arxiv\.org|doi\.org|www\.degruyter\.com)\//);
 });
+
+it('resets the citation return button when navigating to another article route', async () => {
+  localStorage.setItem('nevergear-lang', 'pt');
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  const page = createElement(Routes, null, createElement(Route, { path: '/papers/:n', element: createElement(ArticlePage) }));
+  try {
+    act(() => root.render(createElement(LangProvider, null, createElement(MemoryRouter, { initialEntries: ['/papers/01'] }, page))));
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    const citation = container.querySelector('a[href^="#referencia-"]') as HTMLAnchorElement | null;
+    expect(citation).not.toBeNull();
+    act(() => { citation!.click(); });
+    expect(container.querySelector('.article-return')).not.toBeNull();
+
+    const nextArticleLink = container.querySelector('.article-nav a[href="/papers/02"]') as HTMLAnchorElement | null;
+    expect(nextArticleLink).not.toBeNull();
+    act(() => { nextArticleLink!.click(); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    expect(container.querySelector('.article-return')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

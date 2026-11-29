@@ -10,6 +10,8 @@ let modelUrl = '';
 let delegate: Delegate = 'GPU';
 let attemptedFallback = false;
 let wasmLoaderInstance = 0;
+let disposed = false;
+let initEpoch = 0;
 /** Real per-frame inference times on the GPU delegate, collected until the latency verdict. */
 const gpuInferenceTimes: number[] = [];
 let latencyVerdictDone = false;
@@ -27,8 +29,27 @@ const WARMUP_TIMESTAMP_MS = 0;
 const GRAPH_TIMESTAMP_OFFSET_MS = 1;
 const WARMUP_SIZE = 64;
 
-async function createTask(nextDelegate: Delegate): Promise<void> {
+class WorkerAbortedError extends Error {}
+
+function ensureActive(epoch: number): void {
+  if (disposed || epoch !== initEpoch) throw new WorkerAbortedError('Worker disposed');
+}
+
+function closeLandmarker(): void {
+  const current = landmarker;
+  landmarker = undefined;
+  if (!current) return;
+  try {
+    current.close();
+  } catch {
+    /* task may have failed before initialization */
+  }
+}
+
+async function createTask(nextDelegate: Delegate, epoch: number): Promise<void> {
+  ensureActive(epoch);
   const vision = await FilesetResolver.forVisionTasks(wasmBaseUrl, true);
+  ensureActive(epoch);
   if (wasmLoaderInstance > 0) {
     // MediaPipe consumes and clears self.ModuleFactory after instantiation. The module worker
     // caches an ESM import by URL, so a retry needs a fresh loader URL to restore the factory.
@@ -38,9 +59,11 @@ async function createTask(nextDelegate: Delegate): Promise<void> {
   }
   wasmLoaderInstance += 1;
   const response = await fetch(modelUrl);
+  ensureActive(epoch);
   if (!response.ok) throw new Error(`Hand model request failed (${response.status})`);
   const modelBytes = new Uint8Array(await response.arrayBuffer());
-  landmarker = await HandLandmarker.createFromOptions(vision, {
+  ensureActive(epoch);
+  const created = await HandLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetBuffer: modelBytes, delegate: nextDelegate },
     runningMode: 'VIDEO',
     numHands: 1,
@@ -50,6 +73,16 @@ async function createTask(nextDelegate: Delegate): Promise<void> {
     minHandPresenceConfidence: 0.45,
     minTrackingConfidence: 0.45,
   });
+  if (disposed || epoch !== initEpoch) {
+    try {
+      created.close();
+    } catch {
+      /* ignore close errors on cancelled init */
+    }
+    throw new WorkerAbortedError('Worker disposed');
+  }
+  closeLandmarker();
+  landmarker = created;
   delegate = nextDelegate;
 }
 
@@ -78,7 +111,7 @@ function observations(result: ReturnType<HandLandmarker['detectForVideo']>): Han
 
 /** Pays the first-inference setup cost (shader compilation, buffers) before the first real frame. */
 function warmUp(): void {
-  if (typeof OffscreenCanvas === 'undefined') return;
+  if (disposed || typeof OffscreenCanvas === 'undefined') return;
   try {
     const canvas = new OffscreenCanvas(WARMUP_SIZE, WARMUP_SIZE);
     // A canvas without a rendering context is not a usable image source everywhere.
@@ -89,23 +122,26 @@ function warmUp(): void {
   }
 }
 
-async function fallback(reason: string): Promise<{ ok: true } | { ok: false; message: string }> {
+async function fallback(
+  reason: string,
+  epoch: number,
+): Promise<{ ok: true } | { ok: false; message: string; aborted?: boolean }> {
+  if (disposed || epoch !== initEpoch) return { ok: false, message: reason, aborted: true };
   if (delegate !== 'GPU' || attemptedFallback) return { ok: false, message: reason };
   attemptedFallback = true;
   transitioningDelegate = true;
+  closeLandmarker();
   try {
-    landmarker?.close();
-  } catch {
-    /* task may have failed before initialization */
-  }
-  landmarker = undefined;
-  try {
-    await createTask('CPU');
+    await createTask('CPU', epoch);
     warmUp();
+    ensureActive(epoch);
     self.postMessage({ type: 'FALLBACK', from: 'GPU', to: 'CPU', reason } satisfies HandWorkerReply);
     return { ok: true };
   } catch (error) {
-    landmarker = undefined;
+    closeLandmarker();
+    if (error instanceof WorkerAbortedError || disposed || epoch !== initEpoch) {
+      return { ok: false, message: reason, aborted: true };
+    }
     const cpuReason = error instanceof Error ? error.message : String(error);
     return { ok: false, message: `GPU falhou (${reason}); fallback CPU também falhou (${cpuReason}).` };
   } finally {
@@ -117,7 +153,10 @@ async function fallback(reason: string): Promise<{ ok: true } | { ok: false; mes
  * Latency verdict on real frames: the GPU delegate over software GL costs far more per frame
  * without ever throwing, so only timing evidence can catch it. Decided once, early.
  */
-async function judgeLatency(inferenceMs: number): Promise<{ ok: true } | { ok: false; message: string }> {
+async function judgeLatency(
+  inferenceMs: number,
+  epoch: number,
+): Promise<{ ok: true } | { ok: false; message: string; aborted?: boolean }> {
   if (delegate !== 'GPU' || latencyVerdictDone) return { ok: true };
   gpuInferenceTimes.push(inferenceMs);
   if (gpuInferenceTimes.length < LATENCY_PROBE_FRAMES) return { ok: true };
@@ -125,10 +164,11 @@ async function judgeLatency(inferenceMs: number): Promise<{ ok: true } | { ok: f
   if (!shouldFallbackForLatency(gpuInferenceTimes)) return { ok: true };
   const sorted = [...gpuInferenceTimes.slice(1)].sort((a, b) => a - b);
   const median = Math.round(sorted[Math.floor(sorted.length / 2)]!);
-  return fallback(`GPU lento (mediana ${median} ms/frame — provável GL de software)`);
+  return fallback(`GPU lento (mediana ${median} ms/frame — provável GL de software)`, epoch);
 }
 
 async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame): Promise<void> {
+  const epoch = initEpoch;
   if (!landmarker) {
     // During a delegate re-init the missing landmarker is expected — the frame is dropped so the
     // client releases its one-in-flight slot, but the session survives. Outside a transition it is
@@ -149,15 +189,18 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
     const hands = observations(result);
     // The reply waits for a delegate switch: the client keeps its one-in-flight slot, so no frame
     // is sent into the re-init, and a failed switch can still be reported against this request.
-    const verdict = await judgeLatency(inferenceMs);
+    const verdict = await judgeLatency(inferenceMs, epoch);
+    if (disposed || epoch !== initEpoch || (!verdict.ok && verdict.aborted)) return;
     self.postMessage(
       verdict.ok
         ? ({ type: 'HAND', requestId, timestampMs, hands } satisfies HandWorkerReply)
         : ({ type: 'ERROR', stage: 'detect', fatal: true, requestId, message: verdict.message } satisfies HandWorkerReply),
     );
   } catch (error) {
+    if (disposed || epoch !== initEpoch) return;
     const message = error instanceof Error ? error.message : String(error);
-    const fallbackResult = await fallback(message);
+    const fallbackResult = await fallback(message, epoch);
+    if (disposed || epoch !== initEpoch || (!fallbackResult.ok && fallbackResult.aborted)) return;
     self.postMessage({
       type: 'ERROR',
       stage: 'detect',
@@ -170,20 +213,32 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
 
 self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
   if (data.type === 'INIT') {
+    disposed = false;
+    const epoch = ++initEpoch;
+    attemptedFallback = false;
+    gpuInferenceTimes.length = 0;
+    latencyVerdictDone = false;
+    transitioningDelegate = false;
     wasmBaseUrl = data.wasmBaseUrl;
     modelUrl = data.modelUrl;
     try {
       try {
-        await createTask(data.delegate);
+        await createTask(data.delegate, epoch);
       } catch (error) {
+        if (error instanceof WorkerAbortedError || disposed || epoch !== initEpoch) return;
         if (data.delegate !== 'GPU') throw error;
         const reason = error instanceof Error ? error.message : String(error);
-        const fallbackResult = await fallback(reason);
-        if (!fallbackResult.ok) throw new Error(fallbackResult.message);
+        const fallbackResult = await fallback(reason, epoch);
+        if (!fallbackResult.ok) {
+          if (fallbackResult.aborted) return;
+          throw new Error(fallbackResult.message);
+        }
       }
       warmUp();
+      if (disposed || epoch !== initEpoch) return;
       self.postMessage({ type: 'READY', delegate } satisfies HandWorkerReply);
     } catch (error) {
+      if (error instanceof WorkerAbortedError || disposed || epoch !== initEpoch) return;
       self.postMessage({
         type: 'ERROR',
         stage: 'init',
@@ -195,8 +250,10 @@ self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
   }
 
   if (data.type === 'DISPOSE') {
-    landmarker?.close();
-    landmarker = undefined;
+    disposed = true;
+    initEpoch += 1;
+    transitioningDelegate = false;
+    closeLandmarker();
     return;
   }
 

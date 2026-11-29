@@ -251,7 +251,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
         script,
         scriptIdentity,
       });
-      setRecordingPrompt('Gravando…');
+      setRecordingPrompt(tr('Gravando…', 'Recording…'));
     };
     window.addEventListener('keydown', toggle);
     return () => {
@@ -259,7 +259,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       recorderRef.current = undefined;
       setRecordingPrompt(undefined);
     };
-  }, [screen, sport, cameraOn, resetPerception, finishRecording]);
+  }, [screen, sport, cameraOn, resetPerception, finishRecording, tr]);
 
   const activateVisionMode = useCallback((next: VisionMode): VisionMode | undefined => {
     const previous = activeVisionModeRef.current;

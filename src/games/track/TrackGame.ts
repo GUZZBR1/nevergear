@@ -405,7 +405,8 @@ export class TrackGame {
     const label = String(score).padStart(5, '0');
     this.hudPublisher.publish(
       { score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result },
-      immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs,
+      this.loop.simulationClockMs,
+      immediate ? { immediate: true } : undefined,
     );
   }
 

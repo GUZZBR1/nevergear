@@ -34,7 +34,7 @@ const mediaPipe = vi.hoisted(() => {
 
         return {
           close: vi.fn(),
-          detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })),
+          detectForVideo: vi.fn((_source?: unknown, _timestampMs?: number) => ({ landmarks: [], worldLandmarks: [] })),
         };
       },
     ),
@@ -142,5 +142,59 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
 
     expect(replies().some((reply) => reply.type === 'HAND' && reply.requestId === 2)).toBe(true);
     expect(cpuBitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('warms up the pose graph at timestamp 0 and shifts real frame timestamps', async () => {
+    const detectCalls: number[] = [];
+    mediaPipe.createFromOptions.mockResolvedValueOnce({
+      close: vi.fn(),
+      detectForVideo: vi.fn((_source?: unknown, timestampMs?: number) => {
+        if (typeof timestampMs === 'number') detectCalls.push(timestampMs);
+        return { landmarks: [], worldLandmarks: [] };
+      }),
+    });
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { fillRect: vi.fn() };
+        }
+      },
+    );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const dispatch = async (data: WorkerRequest) => {
+      await worker.onmessage!({ data } as MessageEvent<WorkerRequest>);
+    };
+    await dispatch({ type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' });
+    const bitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+    await dispatch({ type: 'FRAME', bitmap, requestId: 1, captureEpoch: 1, timestampMs: 0 });
+
+    expect(detectCalls).toEqual([0, 1]);
+  });
+
+  it('cancels an in-flight pose worker initialization when DISPOSE arrives mid-await', async () => {
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let resolveCreate!: (task: MockTask) => void;
+    const lateTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
+    mediaPipe.createFromOptions.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const initPromise = worker.onmessage!({
+      data: { type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' },
+    } as MessageEvent<WorkerRequest>);
+    await vi.waitFor(() => expect(resolveCreate).toBeTypeOf('function'));
+
+    await worker.onmessage!({ data: { type: 'DISPOSE' } } as MessageEvent<WorkerRequest>);
+    resolveCreate(lateTask);
+    await initPromise;
+
+    expect(lateTask.close).toHaveBeenCalledOnce();
+    expect(worker.postMessage).not.toHaveBeenCalled();
   });
 });

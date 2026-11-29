@@ -31,6 +31,10 @@ const SiteHandContext = createContext<SiteHand | null>(null);
 // Separate so that only the cursor re-renders at camera frame rate.
 const SiteHandInputContext = createContext<HandCursorInput>(HAND_IDLE);
 
+export function useOptionalSiteHand(): SiteHand | null {
+  return useContext(SiteHandContext);
+}
+
 export function useSiteHand(): SiteHand {
   const value = useContext(SiteHandContext);
   if (!value) throw new Error('useSiteHand needs <SiteHandProvider>');

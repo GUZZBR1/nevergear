@@ -75,4 +75,24 @@ describe('HUD state equality', () => {
     expect(onHud).toHaveBeenCalledTimes(2);
     expect(onHud).toHaveBeenLastCalledWith({ score: 1 });
   });
+
+  it('delivers immediate updates on the same tick without shifting the throttle clock ahead', () => {
+    const onHud = vi.fn();
+    const publisher = createThrottledHudPublisher<{ score: number; over?: boolean }>(onHud, 80);
+
+    publisher.publish({ score: 10 }, 1000);
+    expect(onHud).toHaveBeenCalledTimes(1);
+
+    // Two urgent events in the same simulation tick (e.g., hurdle hit feedback + game over).
+    publisher.publish({ score: 0 }, 1016, { immediate: true });
+    publisher.publish({ score: 0, over: true }, 1016, { immediate: true });
+    expect(onHud).toHaveBeenCalledTimes(3);
+    expect(onHud).toHaveBeenLastCalledWith({ score: 0, over: true });
+
+    // Normal throttling resumes from 1016 + 80 = 1096, not 1016 + 160 = 1176.
+    publisher.publish({ score: 1, over: true }, 1080);
+    expect(onHud).toHaveBeenCalledTimes(3);
+    publisher.publish({ score: 1, over: true }, 1096);
+    expect(onHud).toHaveBeenCalledTimes(4);
+  });
 });
