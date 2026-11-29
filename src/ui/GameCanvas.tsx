@@ -9,6 +9,7 @@ import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSe
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
 import type { SwingTracking } from '../kinematics/actionPipeline';
+import type { LocomotionReading } from '../kinematics/locomotion';
 import { type GestureSample, RestartGesture } from '../games/core/restartGesture';
 import type { GameHudState as CoreHudState } from '../games/core/hud';
 import type { GameHudState as TrackHudState } from '../games/track/TrackGame';
@@ -45,7 +46,7 @@ function gameErrorMessage(error: unknown, language: Lang): string {
 }
 
 export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
-export interface GameEngineHandle { onAction(event: SportActionEvent): void; onKey(key: string): void; setLanguage?(lang: Lang): void; setTracking?(tracking: string): void; setPoseTracking?(tracking: string, atMs: number): void; setLaneZone?(zone: -1 | 0 | 1 | undefined): void; setEffort?(effort: number, sampleAtMs?: number | null): void; setHandsRaised?(raised: boolean, atMs: number | null): void; setTossHand?(hand: Hand | undefined, atMs: number): void; setArmMotions?(motions: readonly ArmMotion[]): void; setSwingTracking?(tracking: SwingTracking): void; setFraming?(advice: string | undefined, handsHidden?: boolean): void; resetLaneZone?(): void; setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void; setGuard?(guard: boolean | undefined, atMs?: number | null): void; setDuck?(ducked: boolean | undefined, atMs?: number | null): void; setHipsHidden?(hidden: boolean, atMs: number): void; setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void; setDepthSpeed?(speed: number | undefined, atMs?: number | null): void; setLateralDash?(dash: -1 | 0 | 1 | undefined): void; setReducedMotion?(reduced: boolean): void; onKeyUp?(key: string): void; dispose(): void }
+export interface GameEngineHandle { onAction(event: SportActionEvent): void; onKey(key: string): void; setLanguage?(lang: Lang): void; setTracking?(tracking: string): void; setPoseTracking?(tracking: string, atMs: number): void; setLaneZone?(zone: -1 | 0 | 1 | undefined): void; setEffort?(effort: number, sampleAtMs?: number | null): void; setLocomotion?(reading: LocomotionReading): void; setHandsRaised?(raised: boolean, atMs: number | null): void; setTossHand?(hand: Hand | undefined, atMs: number): void; setArmMotions?(motions: readonly ArmMotion[]): void; setSwingTracking?(tracking: SwingTracking): void; setFraming?(advice: string | undefined, handsHidden?: boolean): void; resetLaneZone?(): void; setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void; setGuard?(guard: boolean | undefined, atMs?: number | null): void; setDuck?(ducked: boolean | undefined, atMs?: number | null): void; setHipsHidden?(hidden: boolean, atMs: number): void; setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void; setDepthSpeed?(speed: number | undefined, atMs?: number | null): void; setLateralDash?(dash: -1 | 0 | 1 | undefined): void; setReducedMotion?(reduced: boolean): void; onKeyUp?(key: string): void; dispose(): void }
 
 export interface IronManResult {
   sport: 'athletics' | 'tennis' | 'boxing';

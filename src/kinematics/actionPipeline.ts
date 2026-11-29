@@ -1,6 +1,6 @@
 import type { CalibrationProfile, ContinuousControls, Hand, PoseSnapshot, SportActionEvent, TrackingState } from '@nevergear/spatial-core';
 import { LateralDashTracker, PunchInFlight } from './boxingLocomotion';
-import { CadenceTracker } from './cadenceTracker';
+import { LocomotionAnalyzer, type LocomotionReading } from './locomotion';
 import { upsideDown } from './framing';
 import { IntensityMeter } from './intensity';
 import { JumpDetector } from './jumpDetector';
@@ -46,7 +46,7 @@ export class ActionPipeline {
   /** One gate and one vertical channel for the torso core: cadence and jump read the same frame's sample. */
   private readonly torsoGate = new TrackingGate(UPPER_BODY_ANCHOR);
   private readonly torsoChannel = new TorsoVerticalChannel();
-  private readonly cadence = new CadenceTracker();
+  private readonly locomotionAnalyzer = new LocomotionAnalyzer();
   private readonly jump = new JumpDetector();
   private readonly intensity = new IntensityMeter();
   private readonly lanePosition = new LanePositionTracker();
@@ -106,7 +106,7 @@ export class ActionPipeline {
     this.heldSwing = undefined;
   }
 
-  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
+  update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; locomotion: LocomotionReading; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
     // An impossible skeleton is a frame without a player, so every gate treats it as a blackout.
     if (upsideDown(snapshot)) snapshot = { ...snapshot, landmarks: [], worldLandmarks: [] };
     const body = this.bodyGate.evaluate(snapshot);
@@ -115,6 +115,7 @@ export class ActionPipeline {
     let controls: ContinuousControls = { sprintSpeed01: 0, cadenceSpm: 0, trackingState: 'lost' };
 
     let rawEffort: number;
+    let locomotion: LocomotionReading;
     const torsoTracking = this.torsoGate.evaluate(snapshot);
     if (torsoTracking.state === 'tracked') this.torsoConfirmed = true;
     else if (torsoTracking.state === 'lost') this.torsoConfirmed = false;
@@ -145,7 +146,9 @@ export class ActionPipeline {
       this.torsoSampleMissingSince = undefined;
       const jumped = this.jump.update(sample);
       const body = sample.shoulders;
-      const cadence = this.cadence.update(sample, snapshot.timestampMs, this.jump.suppressesCadence);
+      const analyzed = this.locomotionAnalyzer.update(sample, current, snapshot.timestampMs, this.jump.suppressesCadence);
+      const cadence = analyzed.cadence;
+      locomotion = analyzed.reading;
       rawEffort = this.intensity.update(snapshot.timestampMs, { ...body, shoulders: (body.left + body.right) / 2 }, cadence.running);
       controls = { sprintSpeed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm, trackingState: torsoTracking.state };
       const base = this.eventBase(snapshot, Math.max(torsoTracking.confidence, 0.55), torsoTracking.state);
@@ -165,6 +168,7 @@ export class ActionPipeline {
       };
       controls = { ...controls, trackingState: unavailable.state };
       rawEffort = this.intensity.update(snapshot.timestampMs);
+      locomotion = this.locomotionAnalyzer.update(undefined, current, snapshot.timestampMs).reading;
       const coasted = this.coastSprint(snapshot, unavailable);
       if (coasted) {
         events.push(coasted);
@@ -174,7 +178,7 @@ export class ActionPipeline {
       }
       if (unavailable.state === 'lost') {
         this.torsoConfirmed = false;
-        this.cadence.reset();
+        this.locomotionAnalyzer.reset();
         this.jump.reset();
         this.torsoChannel.reset();
         this.coast = undefined;
@@ -298,7 +302,7 @@ export class ActionPipeline {
     const dodging = this.bodyDodge.update(current, punching);
     if (dodging) controls = { ...controls, dodgeZone: dodging.zone, duck: dodging.duck };
 
-    return { snapshot: current, events, controls, rawEffort, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
+    return { snapshot: current, events, controls, rawEffort, locomotion, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
   }
 
   /**
@@ -363,5 +367,5 @@ export class ActionPipeline {
     return { timestampMs: snapshot.timestampMs, confidence, trackingState, source: 'cv' as const };
   }
 
-  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.cadence.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
+  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.locomotionAnalyzer.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
 }

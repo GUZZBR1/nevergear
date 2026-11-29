@@ -45,4 +45,13 @@ describe('Perception', () => {
     expect(frame.trackingLabel).toMatch(/\d+ q\/s CPU/);
     expect(setPoseTracking).toHaveBeenCalledWith(frame.trackingLabel, 700);
   });
+  it("forwards each frame's locomotion reading to the engine", () => {
+    const setLocomotion = vi.fn();
+    const engine = { setLocomotion } as unknown as GameEngineHandle;
+    const intake: PoseIntake = { ...emptyIntake, engine: () => engine };
+    new Perception().update(pose(700), 'athletics', intake);
+    expect(setLocomotion).toHaveBeenCalledTimes(1);
+    expect(setLocomotion.mock.lastCall?.[0]).toMatchObject({ measuredAtMs: 700, gait: 'still' });
+  });
+
 });

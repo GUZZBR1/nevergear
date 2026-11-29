@@ -111,6 +111,7 @@ export class Perception {
 
     engine?.setLaneZone?.(result.controls.laneZone);
     engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
+    engine?.setLocomotion?.(result.locomotion);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
     engine?.setTossHand?.(raisedTossHand(snapshot), atMs);
