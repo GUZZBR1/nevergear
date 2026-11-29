@@ -5,6 +5,7 @@ import { afterArrival } from '../lib/arrival';
 import DrawTip from '../components/DrawTip';
 import Intro from '../components/Intro';
 import LocalErrorBoundary from '../components/LocalErrorBoundary';
+import SiteFooter from '../components/SiteFooter';
 import ScrollbarControl from '../components/ScrollbarControl';
 import SiteHeader from '../components/SiteHeader';
 import HomePage from '../pages/HomePage';
@@ -15,6 +16,8 @@ import { useLang } from '../i18n';
 // Loaded only once the camera is asked for, so Three.js stays out of the initial bundle.
 const SiteAsciiHand = lazy(() => import('../components/SiteAsciiHand'));
 const SiteMiiPlaza = lazy(() => import('../components/SiteMiiPlaza'));
+
+const FOOTER_ROUTES = /^\/(vision|papers|product)?\/?$/;
 
 export default function App() {
   const location = useLocation();
@@ -90,6 +93,8 @@ export default function App() {
           <Route path="/app" element={<ArenaShell />} />
           <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            {/* One footer for the site's top-level pages; inside Suspense so it never shows above a loading page. */}
+            {FOOTER_ROUTES.test(location.pathname) && <SiteFooter />}
           </Suspense>
         </RouteLoadBoundary>
       </m.div>

@@ -25,6 +25,12 @@ export const NO_BODY_ADVICE = 'Apareça na câmera';
 export const WARMUP_RETRIES = 2;
 /** A reading older than this is not believed: a camera that froze without an error stops the runner. */
 export const EFFORT_EXPIRES_S = 0.5;
+/** Fresh input is expected at camera cadence. Only delay beyond that delivery budget is staleness. */
+const DEFAULT_INPUT_INTERVAL_S = 0.1;
+const MIN_INPUT_INTERVAL_S = 1 / 30;
+const MAX_INPUT_INTERVAL_S = 0.2;
+const INPUT_INTERVAL_SLACK_S = 1 / 60;
+const STALE_INPUT_HALF_LIFE_S = 0.15;
 /** Camera readings under this are rest, not slow running. */
 const REST_EFFORT = 0.05;
 /** A warm-up this weak was not understood: repeat it, then fall back to the default reference. */
@@ -156,7 +162,7 @@ export class Race {
   private seenFor = 0;
   /** The camera reading that counts as this player's full effort. */
   reference = DEFAULT_REFERENCE;
-  private readonly warmup: number[] = [];
+  private readonly warmup: { value: number; normalized01: boolean }[] = [];
   private warmupSampleAtMs?: number;
   private warmupLastActiveAtMs?: number;
   private warmupActiveS = 0;
@@ -173,6 +179,13 @@ export class Race {
   private effort = 0;
   private effortAgeS = 0;
   private effortSampleAtMs?: number | null;
+  private effortWarmupEligible = true;
+  private effortNormalized01 = false;
+  private inputClockMs = 0;
+  private effortRevision = 0;
+  private effortDeliveredAtMs?: number;
+  private effortDeliveryKey?: string;
+  private effortDeliveryIntervalS = DEFAULT_INPUT_INTERVAL_S;
 
   constructor(readonly goal: Goal = 100, rng: () => number = () => 0.5, language: Lang = 'pt') {
     this.language = language;
@@ -189,9 +202,19 @@ export class Race {
     });
   }
 
-  /** The camera's latest raw effort, which can exceed 1. */
-  setEffort(effort: number, sampleAtMs?: number | null): void {
+  /**
+   * The camera's latest effort. Legacy raw effort can exceed 1 and stays warmup-eligible; the
+   * locomotion input is normalized and carries whether the current gait is sprint calibration evidence.
+   */
+  setEffort(
+    effort: number,
+    sampleAtMs?: number | null,
+    options: { warmupEligible?: boolean; normalized01?: boolean } = {},
+  ): void {
     this.effort = Number.isFinite(effort) ? Math.max(0, effort) : 0;
+    this.effortRevision += 1;
+    this.effortWarmupEligible = options.warmupEligible ?? true;
+    this.effortNormalized01 = options.normalized01 ?? false;
     if (sampleAtMs === null || (sampleAtMs !== undefined && !Number.isFinite(sampleAtMs))) this.effortAgeS = Infinity;
     else if (sampleAtMs === undefined || sampleAtMs !== this.effortSampleAtMs) this.effortAgeS = 0;
     this.effortSampleAtMs = sampleAtMs;
@@ -203,8 +226,22 @@ export class Race {
     return this.advice === null ? null : localizedFramingAdvice(this.language, this.advice);
   }
 
-  /** The latest reading, or nothing once it is too old to trust. */
-  private get reading(): number { return this.effortAgeS > EFFORT_EXPIRES_S ? 0 : this.effort; }
+  /**
+   * The latest reading. A steady camera stream is fresh for the expected interval between genuine
+   * measurements; after that budget the input coasts down, with capture-time expiry as a backstop.
+   */
+  private get reading(): number {
+    if (this.effortAgeS > EFFORT_EXPIRES_S) return 0;
+    if (this.effortDeliveredAtMs === undefined) return this.effort;
+    const deliveryAgeS = Math.max(0, (this.inputClockMs - this.effortDeliveredAtMs) / 1000);
+    const staleS = Math.max(0, deliveryAgeS - this.effortDeliveryIntervalS - INPUT_INTERVAL_SLACK_S);
+    return this.effort * 0.5 ** (staleS / STALE_INPUT_HALF_LIFE_S);
+  }
+
+  /** Walking is useful race input, but it is not evidence that the sprint warm-up signal is good. */
+  private get warmupSignal(): number {
+    return this.phase === 'warmup' && !this.effortWarmupEligible ? 0 : this.reading;
+  }
 
   /** Undefined advice means the picture is good. */
   setFraming(advice: string | undefined, handsHidden = false): void {
@@ -219,12 +256,12 @@ export class Race {
 
   /** Shows whether the camera detects enough motion to calibrate, then shows race effort. */
   get energy01(): number {
-    return this.phase === 'framing' || this.phase === 'warmup' ? Math.min(1, this.reading / MIN_TRIED_EFFORT) : this.effort01;
+    return this.phase === 'framing' || this.phase === 'warmup' ? Math.min(1, this.warmupSignal / MIN_TRIED_EFFORT) : this.effort01;
   }
 
   /** What to do when the bar will not fill; undefined while it is filling. */
   get coaching(): string | undefined {
-    if (this.phase !== 'warmup' || (this.retries === 0 && this.warmupLeft > WARMUP_S - 2) || this.reading >= MIN_TRIED_EFFORT) return undefined;
+    if (this.phase !== 'warmup' || (this.retries === 0 && this.warmupLeft > WARMUP_S - 2) || this.warmupSignal >= MIN_TRIED_EFFORT) return undefined;
     return this.handsHidden
       ? gameText(this.language, 'Mostre as mãos na câmera', 'Keep your hands in view')
       : gameText(this.language, 'Corra no lugar — levante os pés e mexa os braços', 'Run in place — lift your feet and pump your arms');
@@ -236,9 +273,11 @@ export class Race {
 
   step(dt: number, wallTimeMs?: number): void {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    this.inputClockMs = wallTimeMs !== undefined && Number.isFinite(wallTimeMs) ? wallTimeMs : this.inputClockMs + dt * 1000;
     this.effortAgeS = wallTimeMs !== undefined && Number.isFinite(wallTimeMs) && typeof this.effortSampleAtMs === 'number' && Number.isFinite(this.effortSampleAtMs)
       ? Math.max(0, (wallTimeMs - this.effortSampleAtMs) / 1000)
       : this.effortAgeS + dt;
+    this.observeEffortDelivery();
     if (this.phase === 'framing') {
       this.framedFor = this.advice === undefined ? this.framedFor + dt : 0;
       // Patience counts a body in view: like framedFor, it restarts when the body leaves.
@@ -253,7 +292,12 @@ export class Race {
       if (this.warmupLeft < WARMUP_S - 2) this.sampleWarmup();
       if (this.warmupLeft <= 1e-9) {
         // Near the top of what was read, ignoring one-off spikes.
-        const peak = [...this.warmup].sort((a, b) => a - b)[Math.floor(this.warmup.length * 0.8)] ?? 0;
+        const samples = [...this.warmup].sort((a, b) => a.value - b.value);
+        const measuredPeak = samples[Math.floor(samples.length * 0.8)]?.value ?? 0;
+        const normalized01 = samples.some((sample) => sample.normalized01);
+        // A normalized input cannot exceed 1, so reserving 15% above a stronger reference would make
+        // the top unreachable. Cap only that input class; legacy raw effort keeps its >1 headroom.
+        const peak = normalized01 ? Math.min(measuredPeak, 1 / HEADROOM) : measuredPeak;
         const ready = this.warmupActiveS >= MIN_ACTIVE_WARMUP_S && peak >= MIN_TRIED_EFFORT;
         if (!ready && this.retries < WARMUP_RETRIES) {
           this.retries += 1;
@@ -296,6 +340,30 @@ export class Race {
     }
   }
 
+  /**
+   * A repeated coasting estimate is not a new measurement; only a new capture timestamp is.
+   * Untimestamped input has no capture identity, so each producer update is its measurement evidence.
+   */
+  private observeEffortDelivery(): void {
+    if (this.effortRevision === 0) return;
+    const sampleAtMs = this.effortSampleAtMs;
+    const key = typeof sampleAtMs === 'number' && Number.isFinite(sampleAtMs)
+      ? `capture:${sampleAtMs}`
+      : sampleAtMs === undefined
+        ? `untimestamped:${this.effortRevision}`
+        : undefined;
+    if (key === undefined || key === this.effortDeliveryKey) return;
+    if (this.effortDeliveredAtMs !== undefined) {
+      const intervalS = (this.inputClockMs - this.effortDeliveredAtMs) / 1000;
+      if (intervalS > 0.02 && intervalS < EFFORT_EXPIRES_S) {
+        const clamped = Math.min(MAX_INPUT_INTERVAL_S, Math.max(MIN_INPUT_INTERVAL_S, intervalS));
+        this.effortDeliveryIntervalS += (clamped - this.effortDeliveryIntervalS) * 0.25;
+      }
+    }
+    this.effortDeliveredAtMs = this.inputClockMs;
+    this.effortDeliveryKey = key;
+  }
+
   private sampleWarmup(): void {
     const atMs = this.effortSampleAtMs === undefined ? (WARMUP_S - this.warmupLeft) * 1000 : this.effortSampleAtMs;
     if (atMs === null || this.effortAgeS > MAX_WARMUP_SAMPLE_GAP_MS / 1000) {
@@ -305,8 +373,12 @@ export class Race {
     if (this.warmupSampleAtMs !== undefined && atMs <= this.warmupSampleAtMs) return;
     this.warmupSampleAtMs = atMs;
 
+    if (!this.effortWarmupEligible) {
+      this.warmupLastActiveAtMs = undefined;
+      return;
+    }
     const reading = this.reading;
-    this.warmup.push(reading);
+    this.warmup.push({ value: reading, normalized01: this.effortNormalized01 });
     if (reading < MIN_TRIED_EFFORT) {
       this.warmupLastActiveAtMs = undefined;
       return;

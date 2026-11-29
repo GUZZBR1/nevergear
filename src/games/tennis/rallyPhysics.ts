@@ -11,8 +11,9 @@ export function advancePlayerShotToNow(
   outgoing: { readonly x: number; readonly y: number; readonly z: number },
   elapsedSeconds: number,
   netHeight: number,
+  spin01 = ballAtContact.spin01,
 ): AdvancedPlayerShot {
-  let ball = createBall(ballAtContact.position, outgoing, 'player');
+  let ball = createBall(ballAtContact.position, outgoing, 'player', spin01);
   let remaining = Math.max(0, elapsedSeconds);
 
   while (remaining > 1e-12) {

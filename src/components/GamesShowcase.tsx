@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { useEnterArena } from '../app/useEnterArena';
 import { useLang, type Bilingual } from '../i18n';
 import GameplayVideo from './GameplayVideo';
 
@@ -39,6 +40,7 @@ const GAMES: ShowcaseGame[] = [
 export default function GamesShowcase() {
   const { tr } = useLang();
   const listRef = useRef<HTMLUListElement>(null);
+  const enterArena = useEnterArena();
 
   // Each game appears as it enters the viewport and disappears when it leaves in either direction. Without is-reveal, all cards stay visible.
   useEffect(() => {
@@ -76,8 +78,8 @@ export default function GamesShowcase() {
           'And when one is not enough, Iron Man strings all three into a single challenge.',
         )}
       </p>
-      <Link className="vision-cta" to="/app">
-        {tr('Jogar agora', 'Play now')} <span aria-hidden="true">↗</span>
+      <Link className="vision-cta" to="/app" onClick={enterArena}>
+        {tr('Jogar agora', 'Play now')} <span className="play-arrow" aria-hidden="true">↗</span>
       </Link>
     </section>
   );

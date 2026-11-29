@@ -3,6 +3,7 @@ import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
 import { ActionPipeline } from './kinematics/actionPipeline';
+import type { SwingDiagnostics } from './kinematics/actionPipeline';
 import { hipsHidden } from './kinematics/bodyDodge';
 import { ContextClassifier, type ActivityKind } from './kinematics/contextClassifier';
 import {
@@ -14,6 +15,7 @@ import {
   raisedTossHand,
 } from './kinematics/framing';
 import { visibleImagePoint } from './kinematics/math';
+import { serveTossPose } from './kinematics/serveToss';
 import { EXIT_DODGE_SW } from './kinematics/postureSignals';
 import type { GestureSample } from './games/core/restartGesture';
 import type { GameEngineHandle, Sport } from './ui/GameCanvas';
@@ -64,6 +66,12 @@ export class Perception {
     return this.actions.dodgeZone;
   }
 
+  get swingDiagnostics(): SwingDiagnostics {
+    return this.actions.swingDiagnostics;
+  }
+
+  resetSwingDiagnostics = () => this.actions.resetSwingDiagnostics();
+
   /**
    * Forgets every detector and the calibration, releasing the inputs the old run held: used when the
    * camera stops and when a recording starts, so a replay begins from the same cold state as the run.
@@ -112,10 +120,12 @@ export class Perception {
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
     engine?.setLaneZone?.(result.controls.laneZone);
-    engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
+    if (engine?.setLocomotion) engine.setLocomotion(result.locomotion);
+    else engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
     engine?.setTossHand?.(raisedTossHand(snapshot), atMs);
+    engine?.setTossObservation?.(serveTossPose(snapshot));
     engine?.setArmMotions?.(result.armMotions);
     engine?.setSwingTracking?.(result.swingTracking);
     engine?.setDodgeZone?.(result.controls.dodgeZone, atMs);

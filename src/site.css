@@ -11,7 +11,7 @@
 
 :root {
   color-scheme: light;
-  --paper: #f4f8fa;
+  --paper: #e7f4fb;
   --ink: #05090c;
   --muted: #1f2a32;
   --line: rgba(40, 90, 120, .18);
@@ -231,7 +231,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 }
 .archive-source { flex: none; color: var(--muted); font-size: 12px; transition: color 180ms ease; }
 .archive-card:hover .archive-source, .archive-card:focus-visible .archive-source { color: var(--ink); }
-.games-showcase { overflow: hidden; position: relative; width: 100%; margin: 108svh 0 0; padding: 72px clamp(18px, 5vw, 72px) 96px; background: linear-gradient(180deg, #fff, #f4f8fa 55%, #e3f3fb); box-shadow: inset 0 30px 32px -22px rgba(26, 110, 168, .391); text-align: center; }
+.games-showcase { overflow: hidden; position: relative; width: 100%; margin: 108svh 0 0; padding: 72px clamp(18px, 5vw, 72px) 96px; text-align: center; }
 .games-showcase h2 { margin: 0 0 36px; font-size: clamp(28px, 4vw, 44px); }
 .games-showcase ul { display: grid; max-width: 1560px; gap: clamp(96px, 24vh, 240px); margin: 0 auto 64px; padding: 0; list-style: none; text-align: left; }
 .games-showcase li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: clamp(20px, 11vw, 220px); }
@@ -551,7 +551,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 body.is-falling { overflow: hidden; }
 
 /* Arena (rota /app). */
-.arena-page { position: fixed; inset: 0; z-index: 5; background: #eef1f3; }
+.arena-page { position: fixed; inset: 0; z-index: 5; background: var(--paper); }
 .arena { position: absolute; inset: 0; }
 .arena-page .arena-language { position: absolute; z-index: 80; top: 14px; right: 16px; display: flex; gap: 3px; min-width: 0; margin: 0; padding: 4px; border: 1px solid #58708066; border-radius: 999px; background: #fffffff0; box-shadow: 0 2px 8px #20384833; }
 .arena-page .arena-language button { min-width: 38px; padding: 5px 8px; border: 0; border-radius: 999px; background: transparent; color: #42515b; font: 700 11px/1 'DM Mono', monospace; cursor: pointer; }
@@ -757,7 +757,7 @@ body.is-arriving::before { position: fixed; inset: 0; z-index: 90; pointer-event
 @media (prefers-reduced-motion: reduce) { .draw-tip { animation: none; } }
 
 /* Intro: a documentary title sequence. The image is WebGL (lib/introScene.ts); this layer contains typography only, with no panels, in the site's white and blue palette. */
-.intro { position: fixed; z-index: 9999; inset: 0; overflow: hidden; background: #f4f8fa; color: #05090c; transition: opacity 1.2s ease; text-shadow: 0 0 18px #fff, 0 0 4px #fff; }
+.intro { position: fixed; z-index: 9999; inset: 0; overflow: hidden; background: var(--paper); color: #05090c; transition: opacity 1.2s ease; text-shadow: 0 0 18px #fff, 0 0 4px #fff; }
 .intro ::selection { color: #05090c; background: #34beed73; }
 .intro > * { transition: opacity .5s ease; }
 .intro.is-leaving { opacity: 0; pointer-events: none; transition: opacity 1s ease .5s; }
@@ -804,12 +804,11 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 /* Light theme with a Nevergear touch: blue-white, fine TV scanlines, and glass with a blue edge. Dark mode does not change. */
 :root body {
   background:
-    repeating-linear-gradient(#0000 0 3px, #ffffff59 3px 4px) fixed,
+    repeating-linear-gradient(to bottom, transparent 0 3px, rgba(70, 106, 132, .27) 3px 4px) fixed,
     radial-gradient(circle at 12% 22%, #fff 0 2%, rgba(255, 255, 255, .35) 5%, transparent 9%) fixed,
     radial-gradient(circle at 88% 64%, rgba(255, 255, 255, .9) 0 3%, rgba(255, 255, 255, .3) 8%, transparent 13%) fixed,
     radial-gradient(ellipse 70% 38% at 8% 104%, rgba(76, 191, 107, .08), transparent 70%) fixed,
     radial-gradient(ellipse 80% 45% at 96% 100%, rgba(52, 190, 237, .10), transparent 70%) fixed,
-    linear-gradient(180deg, #e6f4fb 0%, #f8fcfe 28%, #fff 52%, #f4f8fa 100%) fixed,
     var(--paper);
 }
 :root body .nav-shell { border-color: #34beed80; box-shadow: 0 6px 20px rgba(26, 143, 196, .14), inset 0 1px #fff; }
@@ -857,18 +856,37 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 }
 
 /* Home-page Mii creator and Miis wandering around the site. */
-.mii-creator { position: relative; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(20px, 4vw, 56px); max-width: 1040px; margin: 0 auto; padding: 72px 24px 80px; }
-.mii-creator .mii-stage { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
-.mii-creator .mii-preview { height: 380px; cursor: grab; touch-action: pan-y; }
+.mii-creator { --mii-creator-max-width: 1520px; --mii-control-glass: linear-gradient(180deg, #fff 0%, #eaf7fd 55%, #c6ebf9 100%); position: relative; z-index: 5; display: block; width: calc(100% - 32px); max-width: var(--mii-creator-max-width); margin: 0 auto; padding: 48px 24px 72px; }
+.mii-creator .mii-editor-heading { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 28px; }
+.mii-creator .mii-editor-heading h2 { margin: 0; color: var(--ink); font: 500 clamp(23px, 2.4vw, 32px)/1.15 var(--sans); text-align: center; }
+.mii-creator .mii-name-field { display: flex; flex-direction: column; align-items: center; gap: 5px; color: #0b6f9e; font: 500 11px var(--mono); }
+.mii-creator .mii-name-input { position: relative; display: block; width: clamp(180px, 25vw, 260px); }
+.mii-creator .mii-name-input input, .mii-creator .mii-name-input > button { width: 100%; min-height: 42px; padding: 0 38px 0 14px; border: 1.5px solid rgba(52, 190, 237, .55); border-radius: 999px; color: var(--ink); font: 600 14px var(--sans); text-align: center; background: var(--aero-glass); box-shadow: 0 4px 12px rgba(26, 110, 168, .12), inset 0 1px #fff; transition: border-color 180ms ease, box-shadow 180ms ease; }
+.mii-creator .mii-name-input > span { position: absolute; top: 50%; right: 14px; color: #1a8fc4; font: 500 14px var(--sans); pointer-events: none; transform: translateY(-50%); }
+.mii-creator .mii-name-input input:hover, .mii-creator .mii-name-input > button:is(:hover, [data-hand-hover="true"]) { border-color: #34beed; }
+.mii-creator .mii-name-input input:focus-visible, .mii-creator .mii-name-input > button:focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
+.mii-creator .mii-editor-grid { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 380px) minmax(0, 260px); justify-content: center; grid-template-rows: minmax(390px, auto) auto; grid-template-areas: "face center appearance" "capture center appearance"; gap: 12px 40px; align-items: stretch; }
+.mii-creator .mii-feature-controls { grid-area: face; display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 12px; }
+.mii-creator .mii-character-center { grid-area: center; display: flex; min-width: 0; flex-direction: column; align-items: stretch; }
+.mii-creator .mii-stage { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; }
+.mii-creator .mii-preview { min-height: 340px; height: 100%; cursor: grab; touch-action: pan-y; }
 .mii-creator .mii-preview canvas { display: block; width: 100%; height: 100%; }
-.mii-creator .mii-camera { width: 100%; max-width: 280px; margin: 0 auto; border-radius: 12px; transform: scaleX(-1); }
-.mii-creator .mii-form { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
-.mii-creator .mii-form h2 { margin: 0; font-size: 22px; }
+.mii-creator .mii-appearance-controls { grid-area: appearance; display: flex; min-width: 0; flex-direction: column; gap: 14px; }
+.mii-creator fieldset.mii-feature-controls, .mii-creator fieldset.mii-appearance-controls { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.mii-creator .mii-appearance-controls .mii-feature-controls { flex: 0 0 auto; }
+.mii-creator .mii-size-controls { display: flex; flex-direction: column; gap: 8px; }
+.mii-creator .mii-fine-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px 14px; margin-top: 10px; }
+.mii-creator .mii-extra-controls { display: grid; grid-template-columns: repeat(2, auto); justify-content: space-between; align-items: start; gap: 10px; margin-top: auto; padding-top: 8px; }
+.mii-creator .mii-extra-controls details[open] { grid-column: 1 / -1; }
+.mii-creator .mii-center-actions { display: flex; min-height: 70px; flex-direction: column; justify-content: flex-end; gap: 5px; }
+.mii-creator .mii-capture-controls { grid-area: capture; align-self: end; min-width: 0; }
+.mii-creator .mii-camera { display: block; width: 100%; max-width: 280px; aspect-ratio: 4 / 3; margin: 0 0 10px; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 0 0 1.5px var(--aero-edge), var(--aero-shadow); object-fit: cover; transform: scaleX(-1); }
+.mii-creator .mii-capture-controls .mii-actions { justify-content: flex-start; }
+.mii-creator .mii-center-actions .mii-actions { justify-content: center; }
 .mii-creator .mii-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
-.mii-creator .mii-field { display: flex; flex-direction: column; gap: 3px; font: 400 11px var(--mono); color: var(--muted); }
-.mii-creator .mii-field input:not([type="range"]) { padding: 0 8px; }
+.mii-creator .mii-field { display: flex; flex-direction: column; gap: 3px; font: 500 11px var(--mono); color: #0b6f9e; }
 .mii-creator .mii-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
-.mii-creator .mii-swatches legend { margin-bottom: 4px; font: 400 11px var(--mono); color: var(--muted); }
+.mii-creator .mii-swatches legend { margin-bottom: 6px; font: 500 11px var(--mono); color: #0b6f9e; }
 .mii-creator .mii-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .mii-creator .mii-file { position: relative; }
 .mii-creator .mii-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
@@ -885,68 +903,149 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 :is(.games-showcase, .vision-page, .product-content, .article, .mii-creator) :is(h1, h2, h3, p) { text-shadow: 0 6px 8px rgba(16, 42, 58, .22); }
 /* Mii controls: Frutiger Aero glass pills (docs/website-design.md). */
 .mii-creator .mii-actions button, .mii-creator .mii-file {
-  position: relative; isolation: isolate; overflow: hidden; min-height: 40px; padding: 9px 22px;
+  position: relative; isolation: isolate; overflow: hidden; min-height: 44px; padding: 10px 22px;
   border: 1.5px solid #1a8fc4; border-radius: 999px; color: #05090c; font: 700 13px var(--sans); cursor: pointer; user-select: none;
-  background: linear-gradient(180deg, #fff 0%, #f4f8fa 48%, #ade4f8 52%, #f4f8fa 100%);
+  background: var(--mii-control-glass);
   box-shadow: 0 6px 16px rgba(26, 110, 168, .24), 0 1px 3px rgba(26, 110, 168, .2), inset 0 1px #fff, inset 0 -2px 6px rgba(26, 110, 168, .16);
-  transition: transform 220ms cubic-bezier(.3, 1.5, .5, 1), box-shadow 220ms ease, filter 220ms ease;
+  transition: transform 220ms ease, box-shadow 220ms ease;
 }
 .mii-creator .mii-actions .mii-save { padding-inline: 34px; border-color: #0b6f9e; color: #fff; text-shadow: 0 1px 2px #0b6f9e;
-  background: linear-gradient(180deg, #34beed 0%, #1a8fc4 48%, #0b6f9e 52%, #1a8fc4 100%); }
-/* A top highlight and one light sweep across the pill on hover. */
+  background: linear-gradient(180deg, #4cc6f0 0%, #1f97cc 60%, #0f7aab 100%); }
+/* Glossy highlight at the top of each action button. */
 .mii-creator .mii-actions button::before, .mii-creator .mii-file::before {
-  position: absolute; z-index: -1; top: 2px; right: 9px; left: 9px; height: 42%; border-radius: 999px; content: ''; pointer-events: none;
+  position: absolute; z-index: 0; top: 2px; right: 9px; left: 9px; height: 46%; border-radius: 999px; content: ''; pointer-events: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .15));
 }
 .mii-creator .mii-actions .mii-save::before { opacity: .45; }
-.mii-creator .mii-actions button::after, .mii-creator .mii-file::after {
-  position: absolute; z-index: -1; inset: 0; content: ''; pointer-events: none; transform: translateX(-110%);
-  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .75) 50%, transparent 65%);
-}
-.mii-creator .mii-actions button:enabled:hover, .mii-creator .mii-file:hover {
-  transform: translateY(-2px); filter: saturate(1.15);
-  box-shadow: 0 10px 22px rgba(26, 110, 168, .32), 0 0 0 3px rgba(52, 190, 237, .28), inset 0 1px #fff, inset 0 -2px 6px rgba(26, 110, 168, .16);
-}
-.mii-creator .mii-actions button:enabled:hover::after, .mii-creator .mii-file:hover::after { transform: translateX(110%); transition: transform 600ms ease; }
+.mii-creator .mii-actions button > span, .mii-creator .mii-file > span { position: relative; z-index: 1; }
+.mii-creator .mii-file input { z-index: 2; }
 .mii-creator .mii-actions button:enabled:active, .mii-creator .mii-file:active {
   transform: translateY(1px) scale(.96); transition-duration: 70ms;
   box-shadow: 0 2px 5px rgba(26, 110, 168, .26), inset 0 3px 8px rgba(26, 110, 168, .35);
 }
 .mii-creator .mii-actions button:disabled, .mii-creator .mii-file:has(input:disabled) { cursor: wait; opacity: .55; }
+/* Both capture buttons share one row inside the 260px column. */
+.mii-creator .mii-capture-controls .mii-actions button, .mii-creator .mii-capture-controls .mii-file { padding-inline: 14px; }
+/* Open side panels must not stretch the preview, which would crop the character. */
+@media (min-width: 901px) { .mii-creator .mii-character-center { align-self: start; height: 446px; } }
 
-.mii-creator .mii-field input:not([type="range"]), .mii-creator .mii-field select {
-  width: 100%; min-height: 36px; border: 1.5px solid #1a8fc4; border-radius: 999px; padding: 0 12px; color: var(--ink); font: 600 14px var(--sans);
-  background: linear-gradient(180deg, var(--paper), color-mix(in srgb, #ade4f8 28%, var(--paper)));
-  box-shadow: 0 3px 9px rgba(26, 110, 168, .14), inset 0 1px rgba(255, 255, 255, .5);
-  transition: box-shadow 200ms ease;
+/* Horizontal style pickers keep every original option one button press away. */
+.mii-creator .mii-stepper {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; width: 100%; max-width: 280px; height: 44px; min-width: 0; min-height: 44px;
+  margin: 0; padding: 0; min-inline-size: 0; border: 1.5px solid rgba(52, 190, 237, .55); border-radius: 999px; background: var(--aero-glass);
+  box-shadow: 0 4px 12px rgba(26, 110, 168, .12), inset 0 1px #fff, inset 0 -3px 7px rgba(52, 190, 237, .12);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-.mii-creator .mii-field select { cursor: pointer; }
-.mii-creator .mii-field input:not([type="range"]):hover, .mii-creator .mii-field select:hover { box-shadow: 0 5px 13px rgba(26, 110, 168, .22), 0 0 0 3px rgba(52, 190, 237, .24); }
-.mii-creator .mii-field input[type="range"] { min-height: 32px; accent-color: #1a8fc4; cursor: pointer; }
+.mii-creator .mii-stepper:focus-within { border-color: #34beed; box-shadow: 0 0 0 3px rgba(52, 190, 237, .18), 0 5px 13px rgba(26, 110, 168, .15), inset 0 1px #fff; }
+.mii-creator .mii-stepper button {
+  position: relative; display: grid; width: 44px; min-width: 44px; height: 44px; margin-block: -1.5px; place-items: center; overflow: hidden; border: 0; border-radius: 50%;
+  color: #0b6f9e; font: 400 27px/1 var(--sans); cursor: pointer; background: transparent; transition: color 180ms ease;
+}
+.mii-creator .mii-stepper button:focus-visible { z-index: 1; outline: 2px solid #1a8fc4; outline-offset: -4px; }
+.mii-creator .mii-stepper button span { z-index: 1; }
+.mii-creator .mii-stepper button:hover, .mii-creator .mii-stepper button:focus-visible,
+.mii-creator .mii-stepper button:active, .mii-creator .mii-stepper button[data-hand-hover="true"] { color: #064d70; }
+.mii-creator .mii-stepper-current { display: flex; min-width: 0; align-items: center; justify-content: center; }
+.mii-creator .mii-stepper-value { min-width: 0; overflow: hidden; color: var(--ink); font: 600 13px/1.2 var(--sans); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.mii-creator .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+/* Sliders: a glass channel with a blue bead. */
+.mii-creator .mii-field input[type="range"] { appearance: none; width: 100%; min-height: 44px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+.mii-creator .mii-field input[type="range"]::-webkit-slider-runnable-track { height: 10px; border: 1px solid rgba(52, 190, 237, .55); border-radius: 999px; background: linear-gradient(180deg, #d3eefa, #fff); box-shadow: inset 0 2px 4px rgba(26, 110, 168, .2); }
+.mii-creator .mii-field input[type="range"]::-moz-range-track { height: 8px; border: 1px solid rgba(52, 190, 237, .55); border-radius: 999px; background: linear-gradient(180deg, #d3eefa, #fff); box-shadow: inset 0 2px 4px rgba(26, 110, 168, .2); }
+.mii-creator .mii-field input[type="range"]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -6px; border: 2px solid #fff; border-radius: 50%; background: radial-gradient(circle at 50% 25%, #fff 0 8%, #ade4f8 28%, #34beed 55%, #1a8fc4); box-shadow: 0 0 0 1px #34beed, 0 3px 8px rgba(26, 110, 168, .4); }
+.mii-creator .mii-field input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%; background: radial-gradient(circle at 50% 25%, #fff 0 8%, #ade4f8 28%, #34beed 55%, #1a8fc4); box-shadow: 0 0 0 1px #34beed, 0 3px 8px rgba(26, 110, 168, .4); }
 .mii-creator .mii-field :focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
 
 /* Color samples styled as glass beads. */
 .mii-creator .mii-swatches button {
-  width: 30px; height: 30px; border: 2px solid #fff; border-radius: 50%; cursor: pointer;
+  width: 40px; height: 40px; border: 2.5px solid #fff; border-radius: 50%; cursor: pointer;
   background-image: radial-gradient(ellipse 70% 45% at 50% 20%, rgba(255, 255, 255, .8), transparent 100%);
-  box-shadow: 0 0 0 1px #1a8fc4, 0 4px 9px rgba(26, 110, 168, .3), inset 0 -3px 6px rgba(5, 9, 12, .22);
+  box-shadow: 0 0 0 1.5px rgba(52, 190, 237, .55), 0 4px 9px rgba(26, 110, 168, .2), inset 0 -3px 6px rgba(5, 9, 12, .18);
   transition: transform 220ms cubic-bezier(.3, 1.5, .5, 1), box-shadow 200ms ease;
 }
-.mii-creator .mii-swatches button:hover { transform: translateY(-2px) scale(1.1); }
-.mii-creator .mii-swatches button:active { transform: scale(.92); }
-.mii-creator .mii-swatches button[aria-pressed="true"] { transform: scale(1.14); box-shadow: 0 0 0 3px #1a8fc4, 0 0 0 6px rgba(52, 190, 237, .4), inset 0 -3px 6px rgba(5, 9, 12, .22); }
+.mii-creator .mii-swatches button:hover, .mii-creator .mii-swatches button[data-hand-hover="true"] { box-shadow: 0 0 0 2px rgba(52, 190, 237, .8), 0 4px 9px rgba(26, 110, 168, .22), inset 0 -3px 6px rgba(5, 9, 12, .18); }
+.mii-creator .mii-swatches button:active { box-shadow: 0 0 0 3px #34beed, inset 0 2px 6px rgba(5, 9, 12, .24); }
+.mii-creator .mii-swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2.5px #34beed, 0 0 0 5.5px rgba(52, 190, 237, .3), inset 0 -3px 6px rgba(5, 9, 12, .18); }
 
 @media (prefers-reduced-motion: reduce) {
   .mii-creator .mii-actions button, .mii-creator .mii-file, .mii-creator .mii-swatches button { transition: none; }
-  .mii-creator .mii-actions button::after, .mii-creator .mii-file::after { display: none; }
 }
 
-@media (max-width: 720px) {
-  .mii-creator { grid-template-columns: minmax(0, 1fr); padding-inline: 16px; }
-  .mii-creator .mii-preview { height: 280px; }
+@media (max-width: 900px) {
+  .mii-creator .mii-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 260px));
+    grid-template-rows: auto;
+    grid-template-areas: "center center" "face appearance" "capture capture";
+    gap: 20px 28px;
+  }
+  .mii-creator .mii-stage { min-height: 360px; }
+  .mii-creator .mii-preview { min-height: 360px; }
+  .mii-creator .mii-capture-controls .mii-actions { justify-content: center; }
+  .mii-creator .mii-camera { margin-inline: auto; }
 }
 
-.mii-creator .mii-fine summary { margin-bottom: 8px; cursor: pointer; font: 400 12px var(--mono); color: var(--muted); }
+@media (max-width: 540px) {
+  .mii-creator { width: calc(100% - 16px); padding: 36px 8px 48px; }
+  .mii-creator .mii-editor-heading { margin-bottom: 18px; }
+  .mii-creator .mii-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "center" "capture" "face" "appearance";
+    gap: 22px;
+  }
+  /* Keep stacked controls clear of the site's fixed page scrollbar while centered. */
+  .mii-creator .mii-editor-grid > .mii-feature-controls,
+  .mii-creator fieldset.mii-appearance-controls { width: calc(100% - 64px); max-width: 260px; margin-inline: 32px; justify-self: center; }
+  .mii-creator .mii-stage { min-height: 300px; }
+  .mii-creator .mii-preview { min-height: 300px; }
+  .mii-creator .mii-appearance-controls { gap: 14px; }
+  .mii-creator .mii-extra-controls { max-width: 100%; }
+  .mii-creator .mii-fine-grid { grid-template-columns: minmax(0, 1fr); }
+  .mii-creator .mii-palettes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; padding: 10px; }
+}
+
+.mii-creator .mii-fine summary { position: relative; display: flex; align-items: center; gap: 8px; list-style: none; width: fit-content; padding: 7px 16px; border: 1.5px solid rgba(52, 190, 237, .55); border-radius: 999px; background: var(--mii-control-glass); box-shadow: 0 4px 12px rgba(26, 110, 168, .16), inset 0 1px #fff; cursor: pointer; font: 500 12px var(--mono); color: #0b6f9e; }
+.mii-creator .mii-fine summary::-webkit-details-marker { display: none; }
+.mii-creator .mii-fine summary::after { content: ""; width: 7px; height: 7px; margin-top: -3px; border-right: 2px solid #1a8fc4; border-bottom: 2px solid #1a8fc4; transform: rotate(45deg); transition: transform .2s ease, margin .2s ease; }
+.mii-creator .mii-fine[open] summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.mii-creator .mii-fine summary:focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
+.mii-creator .mii-fine summary > span, .mii-creator .mii-fine summary::after { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .mii-creator .mii-fine summary::after { transition: none; } }
+.mii-creator .mii-fine-grid { padding-block: 2px 6px; }
+.mii-creator .mii-palettes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 12px; border: 1px solid var(--aero-edge); border-radius: 18px; background: var(--aero-glass); box-shadow: var(--aero-shadow); }
+.mii-creator .mii-swatches { min-width: 0; }
+.mii-creator .mii-swatches button:focus-visible { outline: 2px solid #1a8fc4; outline-offset: 2px; }
+.mii-creator .mii-actions button:focus-visible, .mii-creator .mii-file:focus-within { outline: 2px solid #1a8fc4; outline-offset: 3px; }
+.mii-creator .mii-appearance-controls summary[data-hand-hover="true"] { outline: 2px solid rgba(26, 143, 196, .6); outline-offset: 2px; }
+.mii-creator .mii-stepper button::before, .mii-creator .mii-fine > summary::before {
+  position: absolute; z-index: 0; inset: 0; content: ''; pointer-events: none;
+  background: linear-gradient(to top, rgba(52, 190, 237, .24), transparent 85%);
+  opacity: 0; transform: translateY(45%); transition: opacity 200ms ease, transform 200ms ease;
+}
+.mii-creator .mii-stepper button, .mii-creator .mii-fine > summary { isolation: isolate; }
+.mii-creator .mii-stepper button:hover::before, .mii-creator .mii-stepper button[data-hand-hover="true"]::before,
+.mii-creator .mii-stepper button:focus-visible::before, .mii-creator .mii-stepper button:active::before,
+.mii-creator .mii-fine > summary:hover::before, .mii-creator .mii-fine > summary[data-hand-hover="true"]::before { opacity: 1; transform: none; }
+.mii-creator :is(.mii-actions button, .mii-file)::after {
+  position: absolute; z-index: 0; inset: 0; content: ''; pointer-events: none;
+  background: linear-gradient(to top, rgba(52, 190, 237, .24), transparent 85%);
+  opacity: 0; transform: translateY(45%); transition: opacity 260ms ease, transform 260ms ease;
+}
+.mii-creator .mii-actions .mii-save::after {
+  background: linear-gradient(to top, rgba(145, 226, 255, .33), transparent 85%);
+}
+@media (hover: hover) {
+  .mii-creator :is(.mii-actions button:enabled, .mii-file:not(:has(input:disabled))):hover::after { opacity: 1; transform: none; }
+}
+.mii-creator :is(.mii-actions button:enabled, .mii-file:not(:has(input:disabled))):focus-visible::after { opacity: 1; transform: none; }
+.mii-creator .mii-file:focus-within::after { opacity: 1; transform: none; }
+.mii-creator .mii-fine > summary:focus-visible::before { opacity: 1; transform: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mii-creator :is(.mii-actions button:enabled, .mii-file:not(:has(input:disabled))):hover:not(:active) { transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mii-creator :is(.mii-actions button, .mii-file)::after,
+  .mii-creator :is(.mii-stepper button, .mii-fine > summary)::before { transition: none; transform: none; }
+}
 
 /* Frutiger Aero / Nevergear Sports: one finish for site buttons and panels (docs/website-design.md). */
 :root {
@@ -972,14 +1071,27 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 }
 :is(.article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta):focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
 /* Primary action: solid blue. */
-.games-showcase .vision-cta, .games-showcase .vision-cta:hover, .article-language button[aria-pressed="true"], .article-language button[aria-pressed="true"]:enabled:hover {
+.article-language button[aria-pressed="true"], .article-language button[aria-pressed="true"]:enabled:hover {
   border-color: #0b6f9e; background: linear-gradient(180deg, #35a9d3 0%, #1384b3 48%, #08719f 52%, #08648f 100%); color: #fff; text-shadow: 0 1px 2px #0b6f9e;
 }
-.games-showcase .vision-cta { padding: 12px 34px; font-weight: 700; }
+.games-showcase .vision-cta, .games-showcase .vision-cta:hover, .games-showcase .vision-cta[data-hand-hover="true"] {
+  gap: 14px; min-height: 52px; padding: 7px 8px 7px 28px; border: 2px solid #ade4f8; color: #fff;
+  background: linear-gradient(180deg, #1b7fae 0 48%, #08648f 52%, #0a76a6 100%);
+  box-shadow: 0 0 0 1px #0b6f9e, 0 8px 20px rgba(26, 143, 196, .32), inset 0 1px rgba(255, 255, 255, .75), inset 0 -4px 10px rgba(106, 214, 247, .45);
+  font: 500 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(5, 52, 76, .6);
+}
+.games-showcase .vision-cta .play-arrow {
+  display: grid; width: 32px; height: 32px; place-items: center; border-radius: 999px; color: #0b6f9e; text-shadow: none;
+  background: linear-gradient(#fff 0 48%, #e6f1f7 52%, #f4fafd); box-shadow: 0 2px 5px rgba(5, 52, 76, .35), inset 0 1px #fff;
+  font-size: 16px; transition: transform 300ms ease;
+}
+.games-showcase .vision-cta:is(:hover, [data-hand-hover="true"]) { transform: translateY(-2px); }
+.games-showcase .vision-cta:is(:hover, [data-hand-hover="true"]) .play-arrow { transform: translate(2px, -2px); }
+.games-showcase .vision-cta:active { transform: translateY(1px) scale(.98); box-shadow: 0 0 0 1px #0b6f9e, 0 2px 8px rgba(26, 143, 196, .3), inset 0 3px 8px rgba(5, 52, 76, .45); }
 .archive-art-surface { border-color: var(--aero-edge); }
 .archive-caption { border-radius: 0 0 12px 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta { transition: none; }
+  .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta, .games-showcase .vision-cta .play-arrow { transition: none; }
 }
 
 /* Nevergear brand: always use the logo (public/images/nevergear-logo.webp), never retype the name in a font. */
@@ -992,17 +1104,14 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 .archive-art-surface { border-radius: 18px; background: var(--aero-glass); box-shadow: var(--aero-shadow), inset 0 -3px 8px rgba(26, 110, 168, .06); }
 .archive-trace rect { rx: 18px; }
 .archive-art-surface img { border-radius: 11px; }
-.archive-art-surface::after, .games-showcase li::before, .mii-creator::before {
+.archive-art-surface::after {
   position: absolute; top: 3px; right: 8px; left: 8px; content: ''; pointer-events: none;
   border-radius: 16px 16px 50% 50%; background: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .05));
 }
 .archive-art-surface::after { height: 32%; }
 .archive-caption { margin-top: 0; border-color: var(--aero-edge); border-radius: 999px; padding-inline: 14px; background: var(--aero-glass); box-shadow: var(--aero-shadow); }
-.games-showcase { background: linear-gradient(180deg, #fff 0%, #f8fcfe 40%, #e6f4fb 100%); }
-.games-showcase li { isolation: isolate; padding: clamp(14px, 2.4vw, 30px); border: 1.5px solid var(--aero-edge); border-radius: 30px; background: linear-gradient(180deg, rgba(255, 255, 255, .94), rgba(248, 252, 254, .88)); box-shadow: 0 18px 44px rgba(26, 110, 168, .09), inset 0 2px #fff, inset 0 -6px 14px rgba(26, 110, 168, .05); }
-.games-showcase li::before, .mii-creator::before { z-index: -1; height: 56px; }
 .gameplay-video-frame { border: 3px solid #fff; border-radius: 20px; box-shadow: 0 0 0 1.5px var(--aero-edge), 0 10px 26px rgba(26, 110, 168, .11); }
-.mii-creator { isolation: isolate; width: calc(100% - 32px); margin-block: 56px 80px; padding-block: 40px; border: 1.5px solid var(--aero-edge); border-radius: 30px; background: linear-gradient(180deg, rgba(255, 255, 255, .93), rgba(248, 252, 254, .88)); box-shadow: 0 18px 44px rgba(26, 110, 168, .09), inset 0 2px #fff, inset 0 -6px 14px rgba(26, 110, 168, .05); }
+.mii-creator { margin-block: 56px 80px; padding-block: 40px; }
 .intro-skip, .intro-quality { border: 1px solid var(--aero-edge); border-radius: 999px; padding: 10px 16px; background: var(--aero-glass); box-shadow: var(--aero-shadow); text-shadow: none; }
 .games-showcase li :is(h3, p), .mii-creator :is(h2, p) { text-shadow: none; }
 .archive-card, .games-showcase .gameplay-video-frame { filter: drop-shadow(0 8px 12px rgba(26, 110, 168, .08)); }
@@ -1011,6 +1120,124 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 .archive-card:is(:hover, :focus-visible, .is-active, [data-hand-hover="true"]) .archive-caption { opacity: 1; }
 /* Reduced motion has no cycle, so every name stays visible. */
 @media (prefers-reduced-motion: reduce) { .archive-caption { opacity: 1; } }
+
+/* Mii HUD: closed by default. Hidden groups keep their space on desktop, so the character never moves. */
+.mii-creator .mii-name-input > button { cursor: pointer; }
+.mii-creator .mii-name-caption { min-height: 24px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mii-creator[data-open="false"] .mii-name-caption { cursor: default; }
+.mii-creator[data-open="false"] .mii-name-caption span { visibility: hidden; }
+.mii-creator :is(.mii-editor-heading h2, .mii-editor-grid > .mii-feature-controls, .mii-appearance-controls, .mii-capture-controls, .mii-center-actions) {
+  transition: opacity 300ms ease, translate 300ms ease, visibility 0s;
+}
+.mii-creator[data-open="false"] :is(.mii-editor-heading h2, .mii-editor-grid > .mii-feature-controls, .mii-appearance-controls, .mii-capture-controls, .mii-center-actions) {
+  opacity: 0; visibility: hidden; transition: opacity 300ms ease, translate 300ms ease, visibility 0s 300ms;
+}
+.mii-creator[data-open="false"] .mii-editor-grid > .mii-feature-controls { translate: -32px 0; }
+.mii-creator[data-open="false"] .mii-appearance-controls { translate: 32px 0; }
+/* Stacked layouts collapse the closed groups instead of leaving a long blank area below the character. */
+@media (max-width: 900px) {
+  .mii-creator[data-open="false"] :is(.mii-editor-grid > .mii-feature-controls, .mii-appearance-controls, .mii-capture-controls) { display: none; }
+  @starting-style {
+    .mii-creator[data-open="true"] :is(.mii-editor-grid > .mii-feature-controls, .mii-appearance-controls, .mii-capture-controls) { opacity: 0; }
+    .mii-creator[data-open="true"] .mii-editor-grid > .mii-feature-controls { translate: -32px 0; }
+    .mii-creator[data-open="true"] .mii-appearance-controls { translate: 32px 0; }
+  }
+}
+
+/* Mii arrival: descend through the clouds, meet the character, then read the welcome. */
+.mii-creator .mii-editor-grid { grid-template-rows: minmax(474px, auto) auto; }
+.mii-creator .mii-preview { min-height: 424px; }
+@media (min-width: 901px) { .mii-creator .mii-character-center { height: 530px; } }
+@media (max-width: 900px) { .mii-creator .mii-editor-grid { grid-template-rows: auto; } .mii-creator .mii-stage, .mii-creator .mii-preview { min-height: 440px; } }
+@media (max-width: 540px) { .mii-creator .mii-stage, .mii-creator .mii-preview { min-height: 368px; } }
+.mii-creator .mii-titles { display: grid; align-items: end; justify-items: center; }
+.mii-creator .mii-titles > * { grid-area: 1 / 1; }
+.mii-creator .mii-greeting { transition: opacity 300ms ease; text-align: center; }
+.mii-creator .mii-greeting p { margin: 0; color: var(--ink); font: 500 clamp(19px, 2.4vw, 30px)/1.3 var(--sans); text-shadow: 0 0 10px #fff, 0 0 3px #fff; }
+.mii-creator .mii-greeting p + p { margin-top: 6px; color: var(--muted); font: 600 clamp(13px, 1.3vw, 16px)/1.5 var(--sans); }
+.mii-creator .mii-untyped { visibility: hidden; }
+/* Zero-width caret, so it never moves the letters. */
+.mii-creator .mii-caret { display: inline-block; width: 2px; height: 1em; margin-right: -2px; background: #1a8fc4; vertical-align: -.12em; }
+.mii-creator[data-open="true"] .mii-greeting { opacity: 0; pointer-events: none; }
+.mii-creator .mii-name-input::after { position: absolute; inset: -2px; content: ''; border-radius: 999px; box-shadow: 0 0 18px 4px rgba(52, 190, 237, .55); opacity: 0; pointer-events: none; }
+.mii-creator[data-presented="true"][data-open="false"] .mii-name-input::after { animation: mii-name-glow 2.2s ease-in-out 3; opacity: .35; }
+@keyframes mii-name-glow { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.mii-creator[data-staged="true"] .mii-name-field { transition: opacity 600ms ease, translate 600ms ease; }
+.mii-creator[data-staged="true"][data-presented="false"][data-open="false"] .mii-name-field:not(:hover, :focus-within) { opacity: 0; translate: 0 10px; }
+.mii-creator[data-staged="true"][data-arrived="false"] :is(.mii-titles, .mii-stage) { opacity: 0; }
+.mii-creator[data-staged="true"][data-arrived="true"] .mii-titles { animation: mii-descend 800ms ease-out both; }
+.mii-creator[data-staged="true"][data-arrived="true"] .mii-stage { animation: mii-descend 800ms ease-out 300ms both; }
+@keyframes mii-descend { from { opacity: 0; transform: translateY(-28px); } }
+/* Full viewport width and no vertical clipping, so the clouds never show an edge. */
+.mii-clouds { position: absolute; z-index: 3; inset: 0 calc(50% - 50vw) auto; height: min(640px, 100%); overflow-x: clip; pointer-events: none; }
+.mii-clouds span { position: absolute; width: 75%; height: 55%; opacity: 0; background: radial-gradient(closest-side, #fff 0%, rgba(255, 255, 255, .8) 40%, rgba(255, 255, 255, 0) 100%); }
+.mii-clouds span:nth-child(1) { top: 4%; left: -12%; --drift: -22%; }
+.mii-clouds span:nth-child(2) { top: 22%; right: -14%; --drift: 24%; }
+.mii-clouds span:nth-child(3) { top: 42%; left: 14%; --drift: -10%; }
+.mii-creator[data-staged="true"][data-arrived="false"] .mii-clouds span { opacity: .9; }
+.mii-creator[data-staged="true"][data-arrived="true"] .mii-clouds span { animation: mii-cloud 900ms ease-out both; }
+@keyframes mii-cloud { from { opacity: .9; transform: none; } to { opacity: 0; transform: translate(var(--drift), -18%) scale(1.15); } }
+@media (prefers-reduced-motion: reduce) {
+  .mii-clouds { display: none; }
+  .mii-creator[data-presented="true"][data-open="false"] .mii-name-input::after { animation: none; }
+}
+
+
+/* Closing scene: no box, border, or divider; the veil softens the scanlines gradually into flat ice blue. */
+.site-footer { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding-top: 12px; text-align: center; }
+.site-footer::before { position: absolute; z-index: -1; inset: -160px 0 0; content: ''; pointer-events: none; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--paper) 55%, transparent) 35%, color-mix(in srgb, var(--paper) 92%, transparent) 70%, var(--paper)); }
+.site-footer-content { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-inline: 16px; pointer-events: none; }
+.site-footer-content p { margin: 0; }
+.footer-kicker { color: #0b6f9e; font: 800 clamp(17px, 2.2vw, 26px)/1.25 var(--sans); letter-spacing: -.01em; text-shadow: 0 1px 0 #fff, 0 0 14px #fff; }
+.footer-line { color: var(--muted); font: 600 clamp(13px, 1.3vw, 16px)/1.5 var(--sans); text-shadow: 0 0 8px #fff; }
+.footer-logo { position: relative; display: block; width: min(500px, 84vw); pointer-events: auto; filter: drop-shadow(0 12px 14px rgba(26, 110, 168, .22)); }
+.footer-logo .brand-logo { width: 100%; }
+.footer-letter { position: absolute; top: 0; bottom: 0; }
+.footer-letter img { position: absolute; top: 0; height: 100%; max-width: none; pointer-events: none; transition: translate 260ms cubic-bezier(.3, 1.4, .5, 1), filter 260ms ease; }
+.footer-letter:hover img { translate: 0 -6px; filter: brightness(1.1) drop-shadow(0 6px 4px rgba(26, 110, 168, .35)); }
+/* A glint that crosses only the letters: the logo masks it. */
+.footer-logo::after { position: absolute; inset: 0; content: ''; pointer-events: none; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .95) 50%, transparent 60%) 120% 0 / 260% 100% no-repeat; mask: url('/images/nevergear-logo.webp') center / 100% 100% no-repeat; }
+.footer-logo:hover::after { background-position: -20% 0; transition: background-position 900ms ease; }
+.site-footer-stage { position: relative; z-index: 1; width: 100%; height: 162px; margin-top: -14px; }
+.site-footer-scene { width: 100%; height: 100%; -webkit-mask-image: linear-gradient(transparent, #000 38%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 38%, #000 84%, transparent); }
+.site-footer-scene canvas { display: block; width: 100%; height: 100%; }
+.site-footer-bar { position: relative; z-index: 2; display: flex; width: 100%; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 28px; padding: 2px 16px 6px; font: 400 12px var(--mono); color: var(--muted); }
+.site-footer-bar nav { display: flex; gap: 20px; }
+.site-footer-bar :is(a, button) { display: inline-flex; min-height: 44px; align-items: center; gap: 6px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+.site-footer-bar :is(a, button):is(:hover, :focus-visible, [data-hand-hover="true"]) { color: #0b6f9e; text-decoration: underline; text-underline-offset: 4px; }
+.site-footer-bar :is(a, button):focus-visible { outline: 2px solid #1a8fc4; outline-offset: -2px; }
+/* Bubbles: thin iridescent film, a window-shaped glint, and a bounce of light underneath. */
+.footer-bubble { position: absolute; z-index: 1; width: var(--size); height: var(--size); padding: 0; border: 0; background: none; cursor: pointer; transition: translate 600ms ease-out; }
+.footer-bubble span { position: relative; display: block; width: 100%; height: 100%; border: 1.5px solid rgba(26, 143, 196, .55); border-radius: 50%;
+  background: radial-gradient(ellipse 34% 22% at 32% 23%, #fff 0 55%, transparent 100%), radial-gradient(circle at 23% 44%, #fff 0 3%, transparent 8%), radial-gradient(ellipse 52% 20% at 56% 86%, rgba(255, 255, 255, .95), transparent 100%), radial-gradient(circle at 45% 40%, rgba(255, 255, 255, .3) 0 30%, rgba(96, 205, 245, .3) 62%, rgba(150, 130, 245, .36) 78%, rgba(90, 220, 190, .4) 87%, rgba(14, 126, 190, .55) 100%);
+  box-shadow: inset 0 0 calc(var(--size) / 7) rgba(255, 255, 255, .95), inset calc(var(--size) / -10) calc(var(--size) / -8) calc(var(--size) / 4) rgba(20, 150, 215, .42), inset calc(var(--size) / 14) calc(var(--size) / 12) calc(var(--size) / 6) rgba(255, 255, 255, .85), 0 calc(var(--size) / 7) calc(var(--size) / 3.5) rgba(16, 90, 140, .26);
+  animation: footer-float 7s ease-in-out infinite alternate; transition: opacity 1.4s ease, scale 1.4s ease; }
+@keyframes footer-float { to { transform: translate(6px, -14px); } }
+.footer-bubble:hover span { scale: 1.08; transition-duration: 250ms; }
+.footer-bubble.is-popped { pointer-events: none; }
+.footer-bubble.is-popped span { opacity: 0; scale: 1.7; transition-duration: 220ms; }
+.footer-bubble-1 { --size: 58px; top: 34px; left: 7%; }
+.footer-bubble-2 { --size: 26px; top: 128px; left: 17%; }
+.footer-bubble-3 { --size: 34px; top: 4px; left: 22%; }
+.footer-bubble-4 { --size: 24px; top: 14px; right: 24%; }
+.footer-bubble-5 { --size: 72px; top: 52px; right: 8%; }
+.footer-bubble-6 { --size: 20px; top: 150px; right: 20%; }
+.footer-bubble-7 { --size: 28px; top: 178px; left: 4%; }
+.footer-bubble:nth-of-type(even) span { animation-duration: 9s; animation-delay: -4s; }
+.site-footer[data-active="false"] .footer-bubble span { animation-play-state: paused; }
+.site-footer :is(.site-footer-content, .site-footer-stage, .footer-bubble) { transition: opacity 900ms ease, transform 900ms ease, translate 600ms ease-out; }
+.site-footer[data-seen="false"] :is(.site-footer-content, .site-footer-stage, .footer-bubble) { opacity: 0; transform: translateY(22px); }
+@media (max-width: 640px) {
+  .site-footer-stage { height: 150px; }
+  .footer-bubble-2, .footer-bubble-3, .footer-bubble-4, .footer-bubble-6, .footer-bubble-7 { display: none; }
+  .footer-bubble-1 { --size: 34px; top: -26px; left: 4%; }
+  .footer-bubble-5 { --size: 42px; top: -34px; right: 6%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .footer-bubble span { animation: none; }
+  .footer-logo:hover::after { background-position: 120% 0; }
+  .site-footer[data-seen="false"] :is(.site-footer-content, .site-footer-stage, .footer-bubble) { opacity: 1; transform: none; }
+}
 
 /* /product: a pixel digger on each side of the "under construction" pill. */
 .uc-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
