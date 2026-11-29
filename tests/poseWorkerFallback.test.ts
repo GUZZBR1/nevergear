@@ -366,4 +366,29 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     expect(activeTask.close).not.toHaveBeenCalled();
     expect(replies.filter((reply) => reply.type === 'READY')).toHaveLength(1);
   });
+
+  it('closes a late pose landmarker when DISPOSE is delivered to an initializing worker without termination', async () => {
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let resolveCreate!: (task: MockTask) => void;
+    const lateTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
+    mediaPipe.createFromOptions.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const initPromise = worker.onmessage!({
+      data: { type: 'INIT', delegate: 'CPU', wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/pose.task' },
+    } as MessageEvent<WorkerRequest>);
+    await vi.waitFor(() => expect(resolveCreate).toBeTypeOf('function'));
+
+    await worker.onmessage!({ data: { type: 'DISPOSE' } } as MessageEvent<WorkerRequest>);
+    resolveCreate(lateTask);
+    await initPromise;
+
+    expect(lateTask.close).toHaveBeenCalledOnce();
+    expect(worker.postMessage).not.toHaveBeenCalled();
+  });
 });
