@@ -1,4 +1,4 @@
-import type { SwingMeasurement } from '@nevergear/spatial-core';
+import type { Hand, SwingMeasurement } from '@nevergear/spatial-core';
 import { solveOverNet, type BallState } from './ballistics';
 import { quantizedSwingPower, type SwingPowerBand } from './swingPower';
 
@@ -107,6 +107,35 @@ export type ContactOutcome =
       smash: boolean;
       height: 'high' | 'normal' | 'low';
     };
+
+export interface SwingAdjudicationRecord {
+  readonly id: number;
+  /** Connects this result to the confirmed swing emitted by ActionPipeline. */
+  readonly eventId?: number;
+  readonly source: 'pose-event' | 'arm-motion-assist' | 'tutorial';
+  readonly peakTimestampMs: number;
+  readonly phase: string;
+  readonly hand?: Hand;
+  readonly side: 'forehand' | 'backhand';
+  readonly power01: number;
+  readonly result: 'contact' | 'whiff' | 'ignored' | 'tutorial';
+  readonly reason?: string;
+  readonly timingErrorMs?: number;
+  readonly aimX?: number;
+  readonly direction?: 'cross' | 'center' | 'line';
+  readonly quality01?: number;
+  readonly powerBand?: SwingPowerBand;
+  readonly spin?: number;
+}
+
+export interface SwingAdjudicationDiagnostics {
+  readonly received: number;
+  readonly contacts: number;
+  readonly whiffs: number;
+  readonly ignored: number;
+  readonly tutorials: number;
+  readonly recent: readonly SwingAdjudicationRecord[];
+}
 
 export interface AdjudicationQuery {
   /** Ball state resolved back at the swing's physical peak instant (the rewind). */

@@ -17,6 +17,7 @@ import { type BoxingSetup, DEFAULT_BOXING_SETUP } from './games/boxing/boxingSet
 import { GameLobby, IronManLobby } from './ui/GameLobby';
 import { useScreenFade } from './ui/useScreenFade';
 import type { Goal } from './games/athletics/race';
+import type { SwingAdjudicationDiagnostics } from './games/tennis/contactAdjudicator';
 import { HandCursor } from './ui/HandCursor';
 import { HandDebugOverlay } from './ui/HandDebugOverlay';
 import { SwingDebugOverlay } from './ui/SwingDebugOverlay';
@@ -36,6 +37,14 @@ type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
 
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
+const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
+  received: 0,
+  contacts: 0,
+  whiffs: 0,
+  ignored: 0,
+  tutorials: 0,
+  recent: [],
+};
 
 interface SwingDebugSession {
   startedAtIso: string;
@@ -139,6 +148,10 @@ export default function App({ exit }: { exit?: ReactNode }) {
   });
   const perceive = useCallback((raw: PoseSnapshot) => perceptionRef.current.update(raw, sportRef.current, intakeRef.current), []);
   const readSwingDiagnostics = useCallback(() => perceptionRef.current.swingDiagnostics, []);
+  const readTennisSwingDiagnostics = useCallback(
+    () => engineRef.current?.getTennisSwingDiagnostics?.() ?? EMPTY_TENNIS_SWING_DIAGNOSTICS,
+    [],
+  );
   const dispatchEvent = useCallback((event: SportActionEvent) => {
     engineRef.current?.onAction(event);
     if (sportRef.current === 'track' || sportRef.current === 'athletics') {
@@ -619,6 +632,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       key={swingDebugSession?.startedAtPerformanceMs ?? 'unstarted'}
       active={cameraOn}
       readDiagnostics={readSwingDiagnostics}
+      readAdjudications={readTennisSwingDiagnostics}
       session={swingDebugSession}
     />}
 

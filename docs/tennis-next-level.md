@@ -80,7 +80,7 @@ Adicionar ao `BallState` um spin assinado, com eixo simplificado no plano vertic
 - O pace do rally usa três bandas de intensidade. O saque também usa essas bandas para escolher duração de voo; o timing continua controlando a direção fina, a qualidade e o visual de saque forte.
 - `BallState` carrega spin assinado. Topspin e slice mudam a aceleração vertical, o avanço e a altura do quique; o integrador analítico continua determinístico.
 - A janela do saque usa o ápice observado do punho da mão livre, interpola o instante entre frames e aprende a duração mediana do toss para fallback na sessão. O proxy observa a mão, não a bola depois de solta; tracking insuficiente conserva o fallback.
-- `ActionPipeline.swingDiagnostics` e `Perception.swingDiagnostics` contam confirmações, eventos enviados ao jogo, supressões por refractory/arbitragem, perdas por tracking e janelas abortadas. A tela opcional `?swingDebug=1` mostra os seis últimos candidatos e permite exportar os contadores completos e os últimos 100 registros como JSON. O diagnóstico reseta ao começar uma partida de tênis e não inclui vídeo nem landmarks brutos. Ainda não correlaciona cada evento entregue com o resultado de contato/whiff no adjudicador.
+- `ActionPipeline.swingDiagnostics` e `Perception.swingDiagnostics` contam confirmações, eventos enviados ao jogo, supressões por refractory/arbitragem, perdas por tracking e janelas abortadas. `TennisGame` correlaciona eventos recebidos por `eventId` com contato, whiff ou a razão por que o evento foi ignorado. A tela opcional `?swingDebug=1` mostra ambos os lados e exporta contadores, resultados e até os últimos 100 registros como JSON. O diagnóstico reseta ao começar uma partida e não inclui vídeo nem landmarks brutos.
 
 Verificação: `npm test` — 1.307 aprovados e 8 ignorados; `npm run build` concluído; `npm run lint` sem erros. O lint mantém 16 avisos de estilo em `src/site.css`. O playtest ainda precisa confirmar a sensação e o sinal da direção gestual.
 
@@ -90,9 +90,9 @@ Verificação: `npm test` — 1.307 aprovados e 8 ignorados; `npm run build` con
 2. **Força no saque:** manter o timing e variar a intensidade; confirmar que o pace cresce em ordem entre bandas e que timing ruim ainda reduz qualidade.
 3. **Spin:** comparar a curva e o quique de dois sinais opostos no mesmo ponto e pace, confirmando que são distinguíveis e legíveis.
 4. **Toss individual:** comparar toss lento, rápido, alto e baixo dentro da mesma sessão; tracking fraco deve preservar o fallback, sem produzir falta.
-5. **Diagnóstico do adjudicador:** correlacionar cada evento entregue com o resultado de contato ou whiff e seu motivo. Isso separa gesto perdido no detector, descartado pela arbitragem e rejeitado pelo estado da bola.
+5. **Recall do detector:** swings que nunca passam da confirmação ainda não têm um registro individual. Comparar os movimentos que o jogador diz ter tentado com candidatos confirmados para localizar se a perda vem de cobertura, limiar de deslocamento ou janela temporal.
 
-Para validar em câmera real, abrir o jogo com `?swingDebug=1`, escolher tênis, ativar a câmera e baixar o relatório no painel inferior esquerdo. `directionConfidence` é uma pontuação derivada de `visibility` e `presence` dos landmarks no MediaPipe; não é uma probabilidade calibrada de direção correta nem uma estimativa de erro físico. As definições de saída do Pose Landmarker estão na [documentação oficial do MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?hl=en).
+Para validar em câmera real, abrir o jogo com `?swingDebug=1`, escolher tênis, ativar a câmera e baixar o relatório no painel inferior esquerdo. Os `eventId`s ligam a decisão do detector ao resultado no jogo. `directionConfidence` é uma pontuação derivada de `visibility` e `presence` dos landmarks no MediaPipe; não é uma probabilidade calibrada de direção correta nem uma estimativa de erro físico. As definições de saída do Pose Landmarker estão na [documentação oficial do MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?hl=en).
 
 ### Experimento mínimo para cada etapa
 

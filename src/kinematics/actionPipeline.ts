@@ -44,6 +44,8 @@ export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'track
 
 export interface SwingDiagnosticRecord {
   readonly id: number;
+  /** The SportActionEvent id, present only when the confirmed swing reached the game. */
+  readonly eventId?: number;
   readonly hand: Hand;
   readonly side: SwingSignal['side'];
   readonly peakTimestampMs: number;
@@ -329,11 +331,12 @@ export class ActionPipeline {
         this.heldSwing = undefined;
         this.lastSwingAt = snapshot.timestampMs;
         this.swingDiagnosticCounts.emitted += 1;
-        this.recordSwing(best, 'emitted');
+        const eventId = this.nextId++;
+        this.recordSwing(best, 'emitted', eventId);
         const { confidence, peakTimestampMs, ...action } = best.swing;
         delete (action as { kind?: unknown }).kind; // runtime-only detector discriminant, not protocol
         const bestState = results.find((result) => result.hand === best.hand)?.state ?? 'tracked';
-        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: this.nextId++, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
+        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: eventId, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
       }
     }
 
@@ -415,11 +418,12 @@ export class ActionPipeline {
     return Object.fromEntries(this.punches.map(({ hand, detector }) => [hand, detector.diagnostics])) as Record<Hand, PunchDiagnostics>;
   }
 
-  private recordSwing(candidate: SwingCandidate, disposition: SwingDisposition): void {
+  private recordSwing(candidate: SwingCandidate, disposition: SwingDisposition, eventId?: number): void {
     if (disposition === 'tracking-loss') this.swingDiagnosticCounts.droppedByTrackingLoss += 1;
     if (disposition === 'calibration-loss') this.swingDiagnosticCounts.droppedByCalibration += 1;
     this.recentSwingDiagnostics.push({
       id: this.nextSwingDiagnosticId++,
+      ...(eventId === undefined ? {} : { eventId }),
       hand: candidate.hand,
       side: candidate.swing.side,
       peakTimestampMs: candidate.swing.peakTimestampMs,

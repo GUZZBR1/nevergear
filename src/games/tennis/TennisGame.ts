@@ -20,7 +20,7 @@ import { createTennisEffects } from './effects';
 import { buildTennisStadium } from './stadium';
 import { LEARNING_TRAVEL, TennisTutorial } from './tutorial';
 import { advanceBall, createBall, DEFAULT_BALLISTICS, solveOutgoing, solveOverNet, timeAtPlane, type BallState } from './ballistics';
-import { adjudicateContact, DEFAULT_GEOMETRY, strokeHeight, type ContactOutcome, type SwingContactInput } from './contactAdjudicator';
+import { adjudicateContact, DEFAULT_GEOMETRY, strokeHeight, type ContactOutcome, type SwingAdjudicationDiagnostics, type SwingAdjudicationRecord, type SwingContactInput } from './contactAdjudicator';
 import { adaptOpponentSkill, canContactBall, chooseOpponentTarget, createOpponentAi, observePlayerPlacement, opponentRecoveryX, stepOpponentMotion, type OpponentAiState } from './opponentAi';
 import { ballAtPlannedContact, resolveScheduledOpponentReturn, type OpponentHitPlan } from './opponentReturn';
 import { crossesNetBelowCord } from './rallyPhysics';
@@ -143,6 +143,14 @@ type Phase =
   | { kind: 'tutorial' }
   | { kind: 'match-over' };
 
+interface SwingEventContext {
+  eventId?: number;
+  sourcePeakTimestampMs: number;
+  swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number };
+  phase: string;
+  source: SwingAdjudicationRecord['source'];
+}
+
 interface TapeEntry {
   tMs: number;
   ball: BallState;
@@ -236,6 +244,9 @@ export class TennisGame {
   private readonly loop: GameLoop;
   private readonly effects: ReturnType<typeof createTennisEffects>;
   private readonly crowd: THREE.Object3D[];
+  private readonly swingAdjudicationCounts = { received: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0 };
+  private readonly recentSwingAdjudications: SwingAdjudicationRecord[] = [];
+  private nextSwingAdjudicationId = 1;
   private cheerS = 0;
   private readonly net: THREE.Object3D;
   private netShakeS = 0;
@@ -333,6 +344,11 @@ export class TennisGame {
     this.effects.setReducedMotion(reduced);
   }
 
+  getTennisSwingDiagnostics = (): SwingAdjudicationDiagnostics => ({
+    ...this.swingAdjudicationCounts,
+    recent: this.recentSwingAdjudications.map((record) => ({ ...record })),
+  });
+
   onAction(event: SportActionEvent): void {
     if (event.type === 'swing-start') {
       // The ball is still in the hand: nothing to strike yet.
@@ -351,14 +367,7 @@ export class TennisGame {
       return;
     }
     if (event.type !== 'swing') return;
-    if (this.tutorial) {
-      this.tutorialSwing(event);
-      return;
-    }
-    this.swingPower = event.power01;
-    const height = strokeHeight(event.contactY ?? 0, event.side);
-    this.swingLift = height === 'high' ? 1 : height === 'low' ? -1 : 0;
-    this.resolveSwing({
+    const swing = {
       hand: event.hand,
       side: event.side,
       power01: event.power01,
@@ -366,7 +375,16 @@ export class TennisGame {
       contactY: event.contactY ?? 0,
       peakTimestampMs: event.peakTimestampMs ?? event.timestampMs,
       ...(event.measurement ? { measurement: event.measurement } : {}),
-    });
+    };
+    if (this.tutorial) {
+      this.recordSwingAdjudication(swing, event.id, swing.peakTimestampMs, 'tutorial', 'tutorial', 'tutorial', undefined, 'tutorial');
+      this.tutorialSwing(event);
+      return;
+    }
+    this.swingPower = event.power01;
+    const height = strokeHeight(event.contactY ?? 0, event.side);
+    this.swingLift = height === 'high' ? 1 : height === 'low' ? -1 : 0;
+    this.resolveSwing(swing, event.id);
   }
 
   /** Played with the body only. */
@@ -511,7 +529,7 @@ export class TennisGame {
 
   private commitAssist(assist: Omit<DeferredAssist, 'flightTape'>): void {
     this.armMotion = undefined;
-    this.resolveSwing(assist.swing);
+    this.resolveSwing(assist.swing, undefined, 'arm-motion-assist');
     this.swingDirection = assist.swingDirection;
     this.swingAnimT = SWING_ANIM_START;
     this.swingLift = 0;
@@ -573,10 +591,18 @@ export class TennisGame {
 
   // ---------------------------------------------------------------- swing resolution
 
-  private resolveSwing(swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number }): void {
+  private resolveSwing(
+    swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number },
+    eventId?: number,
+    source: SwingAdjudicationRecord['source'] = 'pose-event',
+  ): void {
+    const sourcePeakTimestampMs = swing.peakTimestampMs;
     const wallNow = nowMs();
     this.notePauseBoundary(wallNow);
-    if (isBeforeOrAtPauseBoundary(swing.peakTimestampMs, this.pauseBoundaryWallTimeMs)) return;
+    if (isBeforeOrAtPauseBoundary(swing.peakTimestampMs, this.pauseBoundaryWallTimeMs)) {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, this.phase.kind, 'ignored', 'pause-boundary', undefined, source);
+      return;
+    }
     const now = Math.max(this.lastSimulationTimeMs, this.simulationTimestampAt(wallNow, wallNow));
     const simulationSwing = {
       ...swing,
@@ -584,16 +610,28 @@ export class TennisGame {
     };
 
     if (this.phase.kind === 'player-serve') {
-      this.resolveServe(simulationSwing, now, wallNow);
+      this.resolveServe(simulationSwing, now, wallNow, eventId, sourcePeakTimestampMs, source);
       return;
     }
-    if (this.phase.kind !== 'rally' || !this.ball) return;
+    if (this.phase.kind !== 'rally' || !this.ball) {
+      this.recordSwingAdjudication(simulationSwing, eventId, sourcePeakTimestampMs, this.phase.kind, 'ignored', 'rally-not-active', undefined, source);
+      return;
+    }
 
-    if (simulationSwing.peakTimestampMs <= this.lastPlayerHitMs) return;
+    if (simulationSwing.peakTimestampMs <= this.lastPlayerHitMs) {
+      this.recordSwingAdjudication(simulationSwing, eventId, sourcePeakTimestampMs, 'rally', 'ignored', 'older-than-last-hit', undefined, source);
+      return;
+    }
     const ballAtPeak = this.rewind(simulationSwing.peakTimestampMs);
-    if (!ballAtPeak || (this.servingFlight && ballAtPeak.bounces === 0)) return;
+    if (!ballAtPeak || (this.servingFlight && ballAtPeak.bounces === 0)) {
+      this.recordSwingAdjudication(simulationSwing, eventId, sourcePeakTimestampMs, 'rally', 'ignored', 'ball-not-contactable', undefined, source);
+      return;
+    }
 
-    if (this.pendingPoint && (simulationSwing.peakTimestampMs >= this.pendingPoint.deadAt || now >= this.pendingPoint.deadAt + 650)) return;
+    if (this.pendingPoint && (simulationSwing.peakTimestampMs >= this.pendingPoint.deadAt || now >= this.pendingPoint.deadAt + 650)) {
+      this.recordSwingAdjudication(simulationSwing, eventId, sourcePeakTimestampMs, 'rally', 'ignored', 'point-already-ended', undefined, source);
+      return;
+    }
     const anchor = this.tapeAt(simulationSwing.peakTimestampMs);
     const outcome = adjudicateContact({
       ballAtPeak,
@@ -606,7 +644,13 @@ export class TennisGame {
       const arc = outcome.height === 'high' ? ' ALTO ↑' : outcome.height === 'low' ? ' RASANTE ↓' : '';
       this.setFeedback(`${swing.side === 'forehand' ? 'FOREHAND' : 'BACKHAND'}${arc}`, 'good');
     }
-    this.applyPlayerOutcome(outcome, ballAtPeak, simulationSwing.peakTimestampMs, now, false, wallNow);
+    this.applyPlayerOutcome(outcome, ballAtPeak, simulationSwing.peakTimestampMs, now, {
+      eventId,
+      sourcePeakTimestampMs,
+      swing: simulationSwing,
+      phase: 'rally',
+      source,
+    }, false, wallNow, simulationSwing.peakTimestampMs);
   }
 
   /**
@@ -617,13 +661,21 @@ export class TennisGame {
     swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number },
     now: number,
     wallNow: number,
+    eventId: number | undefined,
+    sourcePeakTimestampMs: number,
+    source: SwingAdjudicationRecord['source'],
   ): void {
-    if (this.phase.kind !== 'player-serve') return;
+    if (this.phase.kind !== 'player-serve') {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, this.phase.kind, 'ignored', 'serve-not-active', undefined, source);
+      return;
+    }
     if (this.holdingServe(now)) {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'toss-not-released', undefined, source);
       this.setFeedback('LANCE A BOLA COM A MÃO LIVRE', 'neutral');
       return;
     }
     if (swing.hand && swing.hand === this.tossedWith) {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'toss-hand-used', undefined, source);
       this.setFeedback('BATA COM A RAQUETE', 'neutral');
       return;
     }
@@ -638,7 +690,13 @@ export class TennisGame {
       timingErrorOverrideMs: Math.max(-SERVE_TIMING_SPREAD_MS, Math.min(SERVE_TIMING_SPREAD_MS, swing.peakTimestampMs - this.phase.idealHitMs)),
       geometry: { playerZ: BASELINE_Z + 1 },
     });
-    this.applyPlayerOutcome(outcome, contact, hitMs, now, true, wallNow, swing.peakTimestampMs);
+    this.applyPlayerOutcome(outcome, contact, hitMs, now, {
+      eventId,
+      sourcePeakTimestampMs,
+      swing,
+      phase: 'player-serve',
+      source,
+    }, true, wallNow, swing.peakTimestampMs);
   }
 
   private applyPlayerOutcome(
@@ -646,10 +704,23 @@ export class TennisGame {
     ballAtPeak: BallState,
     peakMs: number,
     now: number,
+    swingContext: SwingEventContext,
     isServe = false,
     wallNow = nowMs(),
     struckAtMs = peakMs,
   ): void {
+    const result = outcome.kind === 'contact' ? 'contact' : outcome.kind === 'whiff' ? 'whiff' : 'ignored';
+    const reason = outcome.kind === 'whiff' ? outcome.reason : outcome.kind === 'ignore' ? 'adjudicator-ignore' : undefined;
+    this.recordSwingAdjudication(
+      swingContext.swing,
+      swingContext.eventId,
+      swingContext.sourcePeakTimestampMs,
+      swingContext.phase,
+      result,
+      reason,
+      outcome,
+      swingContext.source,
+    );
     if (outcome.kind === 'ignore') return;
     if (outcome.kind === 'whiff') {
       const labels: Record<typeof outcome.reason, string> = {
@@ -737,6 +808,45 @@ export class TennisGame {
     if (isServe && outcome.powerBand === 'strong') this.setFeedback('SAQUE FORTE!', 'good');
     const heightLabel = outcome.height === 'high' ? ' · ALTA' : outcome.height === 'low' ? ' · RASANTE' : '';
     this.status = isServe ? 'Saque diagonal' : `${dirLabel}${heightLabel}${spinLabel}`;
+  }
+
+  private recordSwingAdjudication(
+    swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number },
+    eventId: number | undefined,
+    sourcePeakTimestampMs: number,
+    phase: string,
+    result: SwingAdjudicationRecord['result'],
+    reason?: string,
+    outcome?: ContactOutcome,
+    source: SwingAdjudicationRecord['source'] = 'pose-event',
+  ): void {
+    const contactDetails = outcome?.kind === 'contact' ? {
+      timingErrorMs: outcome.timingErrorMs,
+      aimX: outcome.aimX,
+      direction: outcome.direction,
+      quality01: outcome.quality01,
+      powerBand: outcome.powerBand,
+      spin: outcome.spin,
+    } : {};
+    this.recentSwingAdjudications.push({
+      id: this.nextSwingAdjudicationId++,
+      ...(eventId === undefined ? {} : { eventId }),
+      source,
+      peakTimestampMs: sourcePeakTimestampMs,
+      phase,
+      ...(swing.hand ? { hand: swing.hand } : {}),
+      side: swing.side,
+      power01: swing.power01,
+      result,
+      ...(reason ? { reason } : {}),
+      ...contactDetails,
+    });
+    this.swingAdjudicationCounts.received += 1;
+    if (result === 'contact') this.swingAdjudicationCounts.contacts += 1;
+    else if (result === 'whiff') this.swingAdjudicationCounts.whiffs += 1;
+    else if (result === 'tutorial') this.swingAdjudicationCounts.tutorials += 1;
+    else this.swingAdjudicationCounts.ignored += 1;
+    if (this.recentSwingAdjudications.length > 100) this.recentSwingAdjudications.shift();
   }
 
   private replaceFlightTape(entries: TapeEntry[], keepBeforeMs?: number): void {
