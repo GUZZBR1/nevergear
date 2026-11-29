@@ -166,3 +166,18 @@ it('lofts a low or early contact until it clears the net and still lands on targ
     expect(advanceBall(flight, landed).position.y).toBeCloseTo(0, 1);
   }
 });
+
+it('keeps searching for a low contact close to the net instead of returning a fault', () => {
+  const from = { x: 0, y: 0.1, z: 1 };
+  const target = { x: 0, z: -8 };
+  const velocity = solveOverNet(from, target, 0.2, 1.25);
+  const flight = createBall(from, velocity, 'player');
+  const atNet = advanceBall(flight, -from.z / velocity.z);
+  const landingTime = (target.z - from.z) / velocity.z;
+  const landing = advanceBall(flight, landingTime);
+
+  expect(atNet.bounces).toBe(0);
+  expect(atNet.position.y).toBeGreaterThanOrEqual(1.25 - 1e-5);
+  expect(landing.position.z).toBeCloseTo(target.z, 8);
+  expect(landing.position.y).toBeCloseTo(0, 8);
+});

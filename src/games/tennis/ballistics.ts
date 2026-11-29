@@ -61,6 +61,11 @@ const SPIN_REFERENCE_SPEED = 18;
 const SPIN_BOUNCE_FORWARD_IMPULSE = 1.2;
 const SPIN_BOUNCE_VERTICAL_IMPULSE = 0.3;
 const SPIN_BOUNCE_RETENTION = 0.62;
+const NET_SEARCH_GROWTH = 1.2;
+const NET_SEARCH_MIN_STEP_SECONDS = 0.05;
+const NET_SEARCH_MAX_SECONDS = 8;
+const NET_SEARCH_MAX_STEPS = 32;
+const NET_CLEARANCE_REFINEMENT_STEPS = 16;
 
 /** Spin-adjusted gravity; anything predicting a flight must use the same value the integrator does. */
 export function gravityFor(vz: number, spin01: number, config: BallisticsConfig): number {
@@ -247,30 +252,44 @@ export function solveOverNet(
   const solve = (seconds: number) => solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
   const clears = (velocity: Vec3) => {
     const atNet = -from.z / velocity.z;
-    return !(atNet > 0) || advanceBall(createBall(from, velocity, 'player', spin01), atNet).position.y >= clearance;
+    if (!(atNet > 0)) return true;
+    const stateAtNet = advanceBall(createBall(from, velocity, 'player', spin01), atNet);
+    return stateAtNet.bounces === 0 && stateAtNet.position.y >= clearance;
   };
   let velocity = solve(flightSeconds);
   if (clears(velocity)) return velocity;
 
   let short = flightSeconds;
-  for (let tries = 0; tries < 20; tries += 1) {
-    let long = short * 1.08;
-    velocity = solve(long);
-    if (!clears(velocity)) {
-      short = long;
+  let long: number | undefined;
+  for (let tries = 0; tries < NET_SEARCH_MAX_STEPS && short < NET_SEARCH_MAX_SECONDS; tries += 1) {
+    const candidateSeconds = Math.min(
+      NET_SEARCH_MAX_SECONDS,
+      Math.max(short * NET_SEARCH_GROWTH, short + NET_SEARCH_MIN_STEP_SECONDS),
+    );
+    if (candidateSeconds <= short) break;
+    const candidate = solve(candidateSeconds);
+    if (!clears(candidate)) {
+      short = candidateSeconds;
+      velocity = candidate;
       continue;
     }
+    long = candidateSeconds;
+    velocity = candidate;
+    break;
+  }
+  if (long !== undefined) {
+    let low = short;
+    let high = long;
     // Take back the overshoot: stopping at the first coarse step that clears would let a harder
     // stroke leave slower than a softer one.
-    for (let step = 0; step < 16; step += 1) {
-      const middle = (short + long) / 2;
+    for (let step = 0; step < NET_CLEARANCE_REFINEMENT_STEPS; step += 1) {
+      const middle = (low + high) / 2;
       const candidate = solve(middle);
       if (clears(candidate)) {
-        long = middle;
+        high = middle;
         velocity = candidate;
-      } else short = middle;
+      } else low = middle;
     }
-    break;
   }
   return velocity;
 }
