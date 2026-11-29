@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 /** Safe off-device (tests, replays): without `matchMedia` the page is not animating because of a preference. */
 export function prefersReducedMotion(): boolean {

@@ -4,7 +4,7 @@ import { BODY_JOINTS } from './bodyFeatures';
 import { bodyLocalPoint, bodyBasis, type BodyBasis } from './bodyFrame';
 import { clamp, isFinitePoint, landmarkConfidence } from './math';
 
-export interface PunchSignal {
+interface PunchSignal {
   power01: number;
   confidence: number;
   peakTimestampMs: number;
@@ -297,7 +297,7 @@ function elbowCosine(shoulder: Point3, elbow: Point3, wrist: Point3): number | u
  * Guard stance limits, relative to each wrist's own shoulder in shoulder widths. Tunable guesses,
  * checked only against synthetic poses.
  */
-export const GUARD_THRESHOLDS = {
+const GUARD_THRESHOLDS = {
   /** Wrist height window: from just below the shoulder up to around the forehead. */
   minWristHeight: -0.35,
   maxWristHeight: 0.9,

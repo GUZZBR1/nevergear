@@ -12,7 +12,7 @@ export function swingPowerBand(power01: number): SwingPowerBand {
 }
 
 /** Representative values used by game physics after classification. */
-export function swingPowerForBand(band: SwingPowerBand): number {
+function swingPowerForBand(band: SwingPowerBand): number {
   switch (band) {
     case 'light':
       return 0.2;

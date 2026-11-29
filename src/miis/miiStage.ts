@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { disposeObjectTree } from '../games/core/GameLoop';
 
-export interface MiiStageOptions {
+interface MiiStageOptions {
   /** Camera placement; the default frames a full-body Mii. */
   camera?: {
     position: [number, number, number];

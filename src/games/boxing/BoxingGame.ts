@@ -11,7 +11,7 @@ import type { Lang } from '../../i18n';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
 import type { QualityTier } from '../core/qualityGovernor';
-import { createThrottledHudPublisher, type GameHudState, type HudBanner, type HudFeedback } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type GameHudState, type HudBanner, type HudFeedback } from '../core/hud';
 import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
 import type { BoxingDiagnosticEvent, BoxingPunchSource } from './boxingDiagnostics';
@@ -103,8 +103,6 @@ const CAMERA_BACK_M = 1.85;
 const CAMERA_DODGE_FOLLOW = 0.35;
 /** Hips out of view this long asks the player to step back. */
 const HIPS_HINT_AFTER_MS = 1500;
-/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
-const HUD_MIN_INTERVAL_MS = 80;
 const SLOW_HINT_MS = 5000;
 const SLOW_CAMERA_HINT = 'Câmera lenta: feche outros programas';
 /** Extra spark power per clean punch already in the run. */
@@ -297,7 +295,7 @@ export interface BoxingScoreboard {
   training?: BoxingTrainingScoreboard;
 }
 
-export interface BoxingTrainingScoreboard {
+interface BoxingTrainingScoreboard {
   kind: 'bag' | 'dodge';
   score: number;
   combo?: number;

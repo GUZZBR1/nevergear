@@ -1,5 +1,5 @@
 /** Footer Mii strolling in its own lane. Pure logic: x in px, no DOM or Three.js. */
-export type Trick = 'wave' | 'jump' | 'spin';
+type Trick = 'wave' | 'jump' | 'spin';
 
 export interface Stroller {
   x: number;
@@ -13,8 +13,8 @@ export interface Stroller {
 }
 
 export const TRICK_SECONDS = 1.6;
-export const GREET_COOLDOWN = 4;
-export const NOTICE_RADIUS = 90;
+const GREET_COOLDOWN = 4;
+const NOTICE_RADIUS = 90;
 const SPEED = 18;
 const AFTER_CLICK: Record<Trick, Trick> = { wave: 'jump', jump: 'spin', spin: 'wave' };
 

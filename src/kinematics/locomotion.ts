@@ -4,7 +4,7 @@ import { CadenceTracker, speedFromCadence, type CadenceResult } from './cadenceT
 import type { TorsoVerticalSample } from './torsoVertical';
 import { isFinitePoint, landmarkConfidence, visibleImagePoint } from './math';
 
-export type LocomotionGait = 'still' | 'walk' | 'run';
+type LocomotionGait = 'still' | 'walk' | 'run';
 
 export interface RunnerForm {
   /** Optional channel visibility metadata; omitted means every channel is measured. */
@@ -342,20 +342,20 @@ export class LocomotionAnalyzer {
     const movingEvidence = runEvidence || walkEvidence || spm > 0;
 
     if (runEvidence) {
-      this.setGait('run', nowMs);
+      this.setGait('run');
       this.belowRunSince = this.stillSince = undefined;
       return;
     }
     if (this.gait === 'run') {
       if (!movingEvidence || spm <= 0) {
         this.stillSince ??= nowMs;
-        if (nowMs - this.stillSince >= STILL_HOLD_MS) this.setGait('still', nowMs);
+        if (nowMs - this.stillSince >= STILL_HOLD_MS) this.setGait('still');
         return;
       }
       this.stillSince = undefined;
       if (spm < RUN_EXIT_SPM) {
         this.belowRunSince ??= nowMs;
-        if (nowMs - this.belowRunSince >= RUN_EXIT_HOLD_MS) this.setGait('walk', nowMs);
+        if (nowMs - this.belowRunSince >= RUN_EXIT_HOLD_MS) this.setGait('walk');
       } else {
         this.belowRunSince = undefined;
       }
@@ -363,15 +363,15 @@ export class LocomotionAnalyzer {
     }
     this.belowRunSince = undefined;
     if (walkEvidence) {
-      this.setGait('walk', nowMs);
+      this.setGait('walk');
       this.stillSince = undefined;
       return;
     }
     this.stillSince ??= nowMs;
-    if (nowMs - this.stillSince >= STILL_HOLD_MS) this.setGait('still', nowMs);
+    if (nowMs - this.stillSince >= STILL_HOLD_MS) this.setGait('still');
   }
 
-  private setGait(gait: LocomotionGait, _nowMs: number): void {
+  private setGait(gait: LocomotionGait): void {
     if (this.gait === gait) return;
     this.gait = gait;
   }

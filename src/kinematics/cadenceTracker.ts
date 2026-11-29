@@ -21,7 +21,7 @@ const LATERAL_MIN_SPAN_MS = 500;
 /** Between the highest arm-waving stretch (0.033) and the lowest running one (0.052). */
 const LATERAL_ACTIVE_SW = 0.042;
 
-export interface CadenceEvidence {
+interface CadenceEvidence {
   walking: boolean;
   periodic: boolean;
   knee: boolean;
@@ -34,7 +34,7 @@ export interface CadenceEvidence {
   lastStrideAtMs: number;
 }
 
-export type CadenceMeasurementSource = 'none' | 'assumed' | 'stride' | 'periodic' | 'knee' | 'walk' | 'arm' | 'fused';
+type CadenceMeasurementSource = 'none' | 'assumed' | 'stride' | 'periodic' | 'knee' | 'walk' | 'arm' | 'fused';
 
 export interface CadenceResult {
   cadenceSpm: number;
