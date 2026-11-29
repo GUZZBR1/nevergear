@@ -29,6 +29,7 @@ const COAST_HALF_LIFE_MS = 150;
 /** Below this the carried speed is indistinguishable from stopped; the coast ends in a clean zero. */
 const COAST_MIN_SPEED01 = 0.02;
 const PUNCH_ECHO_MS = 150;
+const travelOf = (punch: Extract<SportActionEvent, { type: 'punch' }>): number => punch.measurement?.netDisplacement ?? 0;
 
 /** MediaPipe extrapolates cropped hips; they anchor the body frame only while the tracker believes them. */
 function worldHipsVisible(snapshot: PoseSnapshot): boolean {
@@ -65,7 +66,7 @@ export class ActionPipeline {
   private referenceVetoAtMs: number[] = [];
   private readonly punchInFlight = new PunchInFlight();
   /** The latest punch reported, to drop its echo on the other arm. */
-  private lastPunch: { hand: Hand; peakMs: number } | undefined;
+  private lastPunch: { hand: Hand; peakMs: number; travel: number } | undefined;
   /** One detector per wrist: whichever arm swings is the racket hand. */
   private readonly swings = ([['right', 16], ['left', 15]] as const).map(([hand, wrist]) => (
     { hand, wrist, gate: new TrackingGate([], 'world'), detector: new SwingDetector(hand) }
@@ -239,6 +240,7 @@ export class ActionPipeline {
     const vetoOnset = shoulderNow !== undefined && shoulderNow >= REFERENCE_VETO_SPEED_SW_PER_S;
     if (vetoOnset) this.referenceVetoAtMs.push(snapshot.timestampMs);
     while (this.referenceVetoAtMs[0] && snapshot.timestampMs - this.referenceVetoAtMs[0] > 600) this.referenceVetoAtMs.shift();
+    const confirmed: Extract<SportActionEvent, { type: 'punch' }>[] = [];
     for (const { hand, elbow, wrist, gate, detector } of this.punches) {
       const tracking = gate.evaluate(snapshot, worldHipsVisible(snapshot) ? [11, 12, 23, 24, elbow, wrist] : [11, 12, elbow, wrist], 'world');
       if (tracking.state === 'lost' || !swingScaleReady) detector.reset();
@@ -254,13 +256,9 @@ export class ActionPipeline {
         this.punchInFlight.end(hand);
         // The shoulder speed lags a drop by about a frame, so the onset race is judged here too.
         if (this.referenceVetoAtMs.some((at) => at >= onsetTimestampMs - 100 && at <= onsetTimestampMs + 150)) continue;
-        // A punch twists the trunk, which the other arm reads as its own punch at the same instant.
-        // A real one-two is further apart than this.
-        if (this.lastPunch && this.lastPunch.hand !== hand && Math.abs(peakTimestampMs - this.lastPunch.peakMs) < PUNCH_ECHO_MS) continue;
-        this.lastPunch = { hand, peakMs: peakTimestampMs };
-        events.push({
+        confirmed.push({
           ...this.eventBase(snapshot, confidence, tracking.state),
-          id: this.nextId++,
+          id: 0,
           type: 'punch',
           hand,
           power01,
@@ -271,6 +269,17 @@ export class ActionPipeline {
           measurement,
         });
       }
+    }
+    // A punch twists the trunk, which the other arm reads as its own punch at the same instant; a
+    // real one-two is further apart than this. The arm that travelled farther is the one punching.
+    confirmed.sort((a, b) => travelOf(b) - travelOf(a));
+    for (const punch of confirmed) {
+      const { hand, peakTimestampMs } = punch;
+      const travel = travelOf(punch);
+      const last = this.lastPunch;
+      if (last && last.hand !== hand && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS && travel <= last.travel) continue;
+      this.lastPunch = { hand, peakMs: peakTimestampMs, travel };
+      events.push({ ...punch, id: this.nextId++ });
     }
 
     // Read after the punch detectors, so the frame of a punch onset is already frozen.
