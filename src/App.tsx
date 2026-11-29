@@ -527,6 +527,13 @@ export default function App({ exit }: { exit?: ReactNode }) {
 
   const onStrokeTravel = useCallback((travel: number) => { perceptionRef.current.setStrokeTravel(travel); }, []);
   const onPunchTravel = useCallback((travel: number) => { perceptionRef.current.setPunchTravel(travel); }, []);
+  const beginTennisDiagnosticsSession = useCallback(() => {
+    perceptionRef.current.resetSwingDiagnostics();
+    setSwingDebugSession({
+      startedAtIso: new Date().toISOString(),
+      startedAtPerformanceMs: performance.now(),
+    });
+  }, []);
 
   const play = (next: Sport, distance: Goal = 100, show = true) => {
     setGoal(distance);
@@ -536,11 +543,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     perceptionRef.current.setPunchTravel(PUNCH_THRESHOLDS.confirmForwardTravel);
     perceptionRef.current.resetSwings();
     if (next === 'tennis') {
-      perceptionRef.current.resetSwingDiagnostics();
-      setSwingDebugSession({
-        startedAtIso: new Date().toISOString(),
-        startedAtPerformanceMs: performance.now(),
-      });
+      beginTennisDiagnosticsSession();
     } else {
       setSwingDebugSession(undefined);
     }
@@ -585,7 +588,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const menu = inHandMenu(screen);
 
   return <div className="stage">
-    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} />}
+    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} />}
     {screen === 'home' && (
       <HomeMenu
         exit={exit}

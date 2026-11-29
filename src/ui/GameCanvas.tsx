@@ -99,6 +99,7 @@ interface Props {
   /** Receives the stroke length the tennis warm-up settles on. */
   onStrokeTravel?: (travel: number) => void;
   onPunchTravel?: (travel: number) => void;
+  onRunRestart?: () => void;
   initialRacketHand?: Hand;
   onRacketHand?: (hand: Hand) => void;
 }
@@ -122,7 +123,10 @@ export function GameCanvas(props: Props) {
     tutorial={run === 0}
     initialRacketHand={racketHandRef.current}
     onRacketHand={rememberRacketHand}
-    onRestart={() => setRun((value) => value + 1)}
+    onRestart={() => {
+      if (props.sport === 'tennis') props.onRunRestart?.();
+      setRun((value) => value + 1);
+    }}
   />;
 }
 
