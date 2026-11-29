@@ -80,6 +80,8 @@ export const PUNCH_THRESHOLDS = {
   /** Minimum one-direction shoulder-width reach for lateral hooks and rising uppercuts. */
   confirmLateralReach: 0.3,
   confirmVerticalRise: 0.3,
+  /** An uppercut never ends this straight; a raised or reaching arm does. */
+  uppercutMaxElbowCosine: 0.9,
   /** Hooks keep the elbow bent; an almost straight arm is adjudicated as a straight punch. */
   hookMaxElbowCosine: 0.72,
   confirmForwardTravel: 0.25,
@@ -216,8 +218,8 @@ function radialSpeed(samples: readonly PunchTrajectorySample[], dt: number): num
 }
 
 /**
- * `closing` says the trajectory is complete. A hook is only judged then: any arm opening passes
- * through a bent elbow on the way, and one that ends straight was never a hook.
+ * `closing` says the trajectory is complete. Hooks and uppercuts are only judged then: any arm
+ * opening passes through a bent elbow on the way, and one that ends straight was neither.
  */
 function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number, closing: boolean): boolean {
   const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
@@ -229,8 +231,9 @@ function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number
     && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.hookMaxElbowCosine;
   const uppercut = metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmVerticalRise
-    && metrics.maxElbowCosine >= 0.05;
-  return straight || uppercut || (closing && hook);
+    && metrics.maxElbowCosine >= 0.05
+    && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.uppercutMaxElbowCosine;
+  return straight || (closing && (uppercut || hook));
 }
 
 /** Wrist position projected onto the frozen onset basis, in shoulder widths; forward toward camera. */

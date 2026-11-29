@@ -330,6 +330,19 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
   });
 
+  it('confirms an uppercut that rises with the elbow bent', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const high: Arm = { elbow: { x: 0, y: 0.2, z: -0.2 }, wrist: { x: 0, y: 0.02, z: -0.46 } };
+    const outputs = run(new PunchDetector('right'), [[0, low], [300, low], [450, high], [900, high]]);
+    expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
+  });
+
+  it('does not read raising a straightening arm as an uppercut', () => {
+    const raised: Arm = { elbow: { x: 0, y: -0.28, z: 0 }, wrist: { x: 0, y: -0.58, z: 0 } };
+    const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [550, raised], [1100, raised]]);
+    expect(kinds(outputs)).not.toContain('confirmed');
+  });
+
   it('confirms a compact punch whose extension peak coincides with the retraction', () => {
     // Shadow-boxing punches retract as soon as they extend: at 15 fps the filtered extension
     // peak only appears in the first retracting frames, and the window must not close before it.
