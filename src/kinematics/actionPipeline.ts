@@ -44,6 +44,48 @@ export interface SwingTracking {
   wrists: readonly { hand: Hand; tracked: boolean; pending: boolean; arbitrating: boolean }[];
 }
 
+export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
+
+export interface SwingDiagnosticRecord {
+  readonly id: number;
+  /** The SportActionEvent id, present only when the confirmed swing reached the game. */
+  readonly eventId?: number;
+  readonly hand: Hand;
+  readonly side: SwingSignal['side'];
+  readonly peakTimestampMs: number;
+  readonly power01: number;
+  readonly measurement: SwingSignal['measurement'];
+  readonly disposition: SwingDisposition;
+}
+
+export interface SwingDiagnostics {
+  readonly confirmed: number;
+  readonly emitted: number;
+  readonly suppressedByRefractory: number;
+  readonly suppressedByArbitration: number;
+  readonly droppedByTrackingLoss: number;
+  readonly droppedByCalibration: number;
+  readonly pendingAbortedByTrackingLoss: number;
+  readonly pendingAbortedByCalibration: number;
+  readonly recent: readonly SwingDiagnosticRecord[];
+}
+
+interface MutableSwingDiagnostics {
+  confirmed: number;
+  emitted: number;
+  suppressedByRefractory: number;
+  suppressedByArbitration: number;
+  droppedByTrackingLoss: number;
+  droppedByCalibration: number;
+  pendingAbortedByTrackingLoss: number;
+  pendingAbortedByCalibration: number;
+}
+
+interface SwingCandidate {
+  swing: SwingSignal;
+  hand: Hand;
+}
+
 export class ActionPipeline {
   /** Shoulder-anchored: hips sit at the bottom edge of a laptop webcam frame or behind the swinging arms. */
   private readonly bodyGate = new TrackingGate(UPPER_BODY_ANCHOR);
@@ -82,7 +124,19 @@ export class ActionPipeline {
   private lastSwingAt = Number.NEGATIVE_INFINITY;
   private readonly arms = [new ArmMotionDetector('right'), new ArmMotionDetector('left')];
   /** Confirmed swing held back while the other wrist still has one in flight, so the stronger wins. */
-  private heldSwing?: { swing: SwingSignal; hand: Hand; heldSince: number };
+  private heldSwing?: SwingCandidate & { heldSince: number };
+  private readonly swingDiagnosticCounts: MutableSwingDiagnostics = {
+    confirmed: 0,
+    emitted: 0,
+    suppressedByRefractory: 0,
+    suppressedByArbitration: 0,
+    droppedByTrackingLoss: 0,
+    droppedByCalibration: 0,
+    pendingAbortedByTrackingLoss: 0,
+    pendingAbortedByCalibration: 0,
+  };
+  private readonly recentSwingDiagnostics: SwingDiagnosticRecord[] = [];
+  private nextSwingDiagnosticId = 1;
   private nextId = 1;
   /** True while the last emitted sprint event left the game moving. */
   private sprinting = false;
@@ -112,6 +166,31 @@ export class ActionPipeline {
     }
     this.lastSwingAt = Number.NEGATIVE_INFINITY;
     this.heldSwing = undefined;
+  }
+
+  /** Per-session swing outcomes, including candidates the cross-hand arbiter discarded. */
+  get swingDiagnostics(): SwingDiagnostics {
+    return {
+      ...this.swingDiagnosticCounts,
+      recent: this.recentSwingDiagnostics.map((record) => ({
+        ...record,
+        measurement: { ...record.measurement, direction: { ...record.measurement.direction } },
+      })),
+    };
+  }
+
+  /** Starts a clean tennis diagnostics session without changing the detector or its calibration. */
+  resetSwingDiagnostics(): void {
+    this.swingDiagnosticCounts.confirmed = 0;
+    this.swingDiagnosticCounts.emitted = 0;
+    this.swingDiagnosticCounts.suppressedByRefractory = 0;
+    this.swingDiagnosticCounts.suppressedByArbitration = 0;
+    this.swingDiagnosticCounts.droppedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.droppedByCalibration = 0;
+    this.swingDiagnosticCounts.pendingAbortedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.pendingAbortedByCalibration = 0;
+    this.recentSwingDiagnostics.length = 0;
+    this.nextSwingDiagnosticId = 1;
   }
 
   update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; locomotion: LocomotionReading; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
@@ -201,37 +280,66 @@ export class ActionPipeline {
     }
 
     const swingScaleReady = calibration !== undefined && (calibration.readiness?.scale01 ?? 1) >= 0.5;
-    if (!swingScaleReady) this.heldSwing = undefined;
+    if (!swingScaleReady && this.heldSwing) {
+      this.recordSwing(this.heldSwing, 'calibration-loss');
+      this.heldSwing = undefined;
+    }
     const results = this.swings.map(({ wrist, gate, detector, hand }) => {
       const swingLandmarks = worldHipsVisible(snapshot) ? [11, 12, 23, 24, wrist] : [11, 12, wrist];
       const tracking = gate.evaluate(snapshot, swingLandmarks, 'world');
-      if (tracking.state === 'lost' || !swingScaleReady) detector.reset();
+      const wasPending = detector.hasPending();
+      if (tracking.state === 'lost' || !swingScaleReady) {
+        if (wasPending && tracking.state === 'lost') this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += 1;
+        else if (wasPending) this.swingDiagnosticCounts.pendingAbortedByCalibration += 1;
+        detector.reset();
+      }
       // A degraded gate still feeds the detector, which skips weak frames itself: the gate stays degraded
       // for a good half second after one blurred frame, which is a whole stroke.
+      const pendingBeforeUpdate = detector.hasPending();
       const output = swingScaleReady && tracking.state !== 'lost' ? detector.update(current) : undefined;
+      // The detector also drops a swing in flight on its own, across a hole in the samples.
+      if (pendingBeforeUpdate && !detector.hasPending() && output?.kind !== 'confirmed') {
+        this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += 1;
+      }
       // The onset bypasses arbitration and the refractory on purpose: it is the real-time,
       // unconfirmed channel — the game's cue to start the stroke animation now, not proof of a hit.
       if (output?.kind === 'onset') {
         events.push({ ...this.eventBase(snapshot, tracking.confidence, tracking.state), id: this.nextId++, type: 'swing-start', hand, side: output.side });
       }
       const swing = output?.kind === 'confirmed' ? output : undefined;
+      if (swing) this.swingDiagnosticCounts.confirmed += 1;
       return { hand, tracked: tracking.state === 'tracked', state: tracking.state, pending: detector.hasPending(), swing };
     });
     // A held swing whose own wrist is no longer tracked is stale: discard it rather than
     // release a "tracked" hit into a dead pose. Losing only the rival is different — it
     // resolves the arbitration and the held swing goes out.
     const held = this.heldSwing;
-    if (held && results.some((result) => result.hand === held.hand && !result.tracked)) this.heldSwing = undefined;
+    if (held && results.some((result) => result.hand === held.hand && !result.tracked)) {
+      this.recordSwing(held, 'tracking-loss');
+      this.heldSwing = undefined;
+    }
     // The strongest swing wins, not the first to confirm: confirmations inside the 400 ms
     // refractory are discarded at admission, and while a wrist still has a swing in flight
     // the rival's confirmation waits for it — bounded by the rival's own max duration.
     const eligible = snapshot.timestampMs - this.lastSwingAt >= 400;
+    for (const result of results) {
+      if (result.swing && !eligible) {
+        this.swingDiagnosticCounts.suppressedByRefractory += 1;
+        this.recordSwing({ hand: result.hand, swing: result.swing }, 'refractory');
+      }
+    }
     const pool = [
       ...(this.heldSwing ? [{ swing: this.heldSwing.swing, hand: this.heldSwing.hand }] : []),
       ...results.flatMap((result) => (result.swing && eligible ? [{ swing: result.swing, hand: result.hand }] : [])),
     ];
     const [best] = pool.sort((a, b) => b.swing.power01 - a.swing.power01);
     if (best) {
+      for (const candidate of pool) {
+        if (candidate !== best) {
+          this.swingDiagnosticCounts.suppressedByArbitration += 1;
+          this.recordSwing(candidate, 'arbitration');
+        }
+      }
       const rivalInFlight = this.swings.some(({ detector }) => detector.hasPending());
       const holdExpired = this.heldSwing !== undefined && snapshot.timestampMs - this.heldSwing.heldSince >= SWING_MAX_DURATION_MS;
       if (rivalInFlight && !holdExpired) {
@@ -239,10 +347,13 @@ export class ActionPipeline {
       } else {
         this.heldSwing = undefined;
         this.lastSwingAt = snapshot.timestampMs;
+        this.swingDiagnosticCounts.emitted += 1;
+        const eventId = this.nextId++;
+        this.recordSwing(best, 'emitted', eventId);
         const { confidence, peakTimestampMs, ...action } = best.swing;
         delete (action as { kind?: unknown }).kind; // runtime-only detector discriminant, not protocol
         const bestState = results.find((result) => result.hand === best.hand)?.state ?? 'tracked';
-        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: this.nextId++, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
+        events.push({ ...this.eventBase(snapshot, confidence, bestState), id: eventId, type: 'swing', hand: best.hand, ...action, peakTimestampMs });
       }
     }
 
@@ -356,6 +467,22 @@ export class ActionPipeline {
     return Object.fromEntries(this.punches.map(({ hand, detector }) => [hand, detector.diagnostics])) as Record<Hand, PunchDiagnostics>;
   }
 
+  private recordSwing(candidate: SwingCandidate, disposition: SwingDisposition, eventId?: number): void {
+    if (disposition === 'tracking-loss') this.swingDiagnosticCounts.droppedByTrackingLoss += 1;
+    if (disposition === 'calibration-loss') this.swingDiagnosticCounts.droppedByCalibration += 1;
+    this.recentSwingDiagnostics.push({
+      id: this.nextSwingDiagnosticId++,
+      ...(eventId === undefined ? {} : { eventId }),
+      hand: candidate.hand,
+      side: candidate.swing.side,
+      peakTimestampMs: candidate.swing.peakTimestampMs,
+      power01: candidate.swing.power01,
+      measurement: candidate.swing.measurement,
+      disposition,
+    });
+    if (this.recentSwingDiagnostics.length > 100) this.recentSwingDiagnostics.shift();
+  }
+
   get laneZone(): -1 | 0 | 1 { return this.lanePosition.currentZone; }
 
   get dodgeZone(): -1 | 0 | 1 { return this.dodge.currentZone; }
@@ -389,6 +516,10 @@ export class ActionPipeline {
   /** Returns the events the game still needs, such as stopping a sprint in progress. */
   reset(timestampMs: number): SportActionEvent[] {
     const stopped = this.stopSprint(timestampMs, 0, 'lost');
+    if (this.heldSwing) this.recordSwing(this.heldSwing, 'tracking-loss');
+    this.swingDiagnosticCounts.pendingAbortedByTrackingLoss += this.swings
+      .filter(({ detector }) => detector.hasPending())
+      .length;
     this.bodyGate.reset(); this.torsoGate.reset(); this.swings.forEach(({ gate }) => { gate.reset(); }); this.punches.forEach(({ gate }) => { gate.reset(); });
     this.resetDetectors();
     this.coast = undefined;

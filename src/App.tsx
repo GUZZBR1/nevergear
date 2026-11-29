@@ -18,8 +18,10 @@ import { type BoxingSetup, DEFAULT_BOXING_SETUP } from './games/boxing/boxingSet
 import { GameLobby, IronManLobby } from './ui/GameLobby';
 import { useScreenFade } from './ui/useScreenFade';
 import type { Goal } from './games/athletics/race';
+import type { SwingAdjudicationDiagnostics } from './games/tennis/contactAdjudicator';
 import { HandCursor } from './ui/HandCursor';
 import { HandDebugOverlay } from './ui/HandDebugOverlay';
+import { SwingDebugOverlay } from './ui/SwingDebugOverlay';
 import { PerfMeter } from './ui/PerfMeter';
 import { HAND_IDLE } from './ui/handCursorTypes';
 import { createHandInputStore } from './ui/handInputStore';
@@ -36,6 +38,24 @@ type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
 
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
+const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
+  received: 0,
+  handledPipelineEvents: 0,
+  armAssists: 0,
+  contacts: 0,
+  whiffs: 0,
+  ignored: 0,
+  armAssistContacts: 0,
+  armAssistWhiffs: 0,
+  armAssistIgnored: 0,
+  tutorials: 0,
+  recent: [],
+};
+
+interface SwingDebugSession {
+  startedAtIso: string;
+  startedAtPerformanceMs: number;
+}
 
 const inHandMenu = (screen: Screen) => screen !== 'play';
 const modeForScreen = (screen: Screen): VisionMode => (inHandMenu(screen) ? 'hand' : 'pose');
@@ -87,6 +107,8 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const photoTrailRef = useRef(new PhotoTrail());
   const [keepPhotos] = useState(() => new URLSearchParams(window.location.search).has('fotos'));
   const [showPerf] = useState(() => new URLSearchParams(window.location.search).has('fps'));
+  const [showSwingDebug] = useState(() => new URLSearchParams(window.location.search).get('swingDebug') === '1');
+  const [swingDebugSession, setSwingDebugSession] = useState<SwingDebugSession>();
   /** Diagnostic recording: owned here, fed by onPose, ended by the script, G or the camera stopping. */
   const recorderRef = useRef<PoseRecorder | undefined>(undefined);
   const [recordingPrompt, setRecordingPrompt] = useState<string>();
@@ -131,6 +153,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     overlay: () => ({ canvas: overlayRef.current, video: videoRef.current }),
   });
   const perceive = useCallback((raw: PoseSnapshot) => perceptionRef.current.update(raw, sportRef.current, intakeRef.current), []);
+  const readSwingDiagnostics = useCallback(() => perceptionRef.current.swingDiagnostics, []);
+  const readTennisSwingDiagnostics = useCallback(
+    () => engineRef.current?.getTennisSwingDiagnostics?.() ?? EMPTY_TENNIS_SWING_DIAGNOSTICS,
+    [],
+  );
   const dispatchEvent = useCallback((event: SportActionEvent) => {
     engineRef.current?.onAction(event);
     if (sportRef.current === 'track' || sportRef.current === 'athletics') {
@@ -515,6 +542,14 @@ export default function App({ exit }: { exit?: ReactNode }) {
 
   const onStrokeTravel = useCallback((travel: number) => { perceptionRef.current.setStrokeTravel(travel); }, []);
   const onPunchTravel = useCallback((travel: number, hand?: Hand) => { perceptionRef.current.setPunchTravel(travel, hand); }, []);
+  const beginTennisDiagnosticsSession = useCallback(() => {
+    perceptionRef.current.resetSwings();
+    perceptionRef.current.resetSwingDiagnostics();
+    setSwingDebugSession({
+      startedAtIso: new Date().toISOString(),
+      startedAtPerformanceMs: performance.now(),
+    });
+  }, []);
 
   const play = (next: Sport, distance: Goal = 100, show = true) => {
     setGoal(distance);
@@ -523,6 +558,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     perceptionRef.current.setStrokeTravel(1.9);
     perceptionRef.current.setPunchTravel(PUNCH_THRESHOLDS.confirmForwardTravel);
     perceptionRef.current.resetSwings();
+    if (next === 'tennis') {
+      beginTennisDiagnosticsSession();
+    } else {
+      setSwingDebugSession(undefined);
+    }
     setSport(next);
     sportRef.current = next;
     if (show) setScreen('play');
@@ -564,7 +604,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const menu = inHandMenu(screen);
 
   return <div className="stage">
-    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} />}
+    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} />}
     {screen === 'home' && (
       <HomeMenu
         exit={exit}
@@ -607,6 +647,13 @@ export default function App({ exit }: { exit?: ReactNode }) {
 
     <HandCursor store={handStore} active={menu && cameraOn} onBack={handBack} />
     {menu && cameraOn && <HandDebugOverlay store={handStore} carouselRef={carouselDebugRef} />}
+    {screen === 'play' && sport === 'tennis' && showSwingDebug && <SwingDebugOverlay
+      key={swingDebugSession?.startedAtPerformanceMs ?? 'unstarted'}
+      active={cameraOn}
+      readDiagnostics={readSwingDiagnostics}
+      readAdjudications={readTennisSwingDiagnostics}
+      session={swingDebugSession}
+    />}
 
     <CameraPip
       videoRef={videoRef} canvasRef={overlayRef} cameraOn={cameraOn} status={cameraStatus} tracking={tracking}

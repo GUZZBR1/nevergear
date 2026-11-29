@@ -6,6 +6,7 @@
 | --- | --- |
 | [jogos-pelo-corpo.md](jogos-pelo-corpo.md) | **Start here.** Current menu sports and the Iron Man challenge: camera framing, gameplay, measured evidence, diagnostic tools and remaining work. |
 | [design-tenis.md](design-tenis.md) | Nevergear Sports-style tennis rules and decisions: direction from swing timing and retrospective contact adjudication. |
+| [tennis-next-level.md](tennis-next-level.md) | Research and plan for advancing tennis motion tracking: intensity, direction, spin, serve, toss, and validation. |
 | [plano-boxe.md](plano-boxe.md) | Boxing plan: punch type and target tracking, defense, validation on external datasets and adaptive tutorial. |
 | [pesquisa-pipeline-cv.md](pesquisa-pipeline-cv.md) and [auditoria-mediapipe.md](auditoria-mediapipe.md) | How MediaPipe is used in the browser. Read before changing the pose worker. |
 | [monocular-pose-cadence.md](monocular-pose-cadence.md) | Primary-source cadence/depth analysis for monocular pose: what `worldLandmarks.z` can and cannot measure. |
