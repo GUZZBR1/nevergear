@@ -182,8 +182,9 @@ export class Race {
   private effortWarmupEligible = true;
   private effortNormalized01 = false;
   private inputClockMs = 0;
+  private effortRevision = 0;
   private effortDeliveredAtMs?: number;
-  private effortDeliveredSampleAtMs?: number;
+  private effortDeliveryKey?: string;
   private effortDeliveryIntervalS = DEFAULT_INPUT_INTERVAL_S;
 
   constructor(readonly goal: Goal = 100, rng: () => number = () => 0.5, language: Lang = 'pt') {
@@ -211,6 +212,7 @@ export class Race {
     options: { warmupEligible?: boolean; normalized01?: boolean } = {},
   ): void {
     this.effort = Number.isFinite(effort) ? Math.max(0, effort) : 0;
+    this.effortRevision += 1;
     this.effortWarmupEligible = options.warmupEligible ?? true;
     this.effortNormalized01 = options.normalized01 ?? false;
     if (sampleAtMs === null || (sampleAtMs !== undefined && !Number.isFinite(sampleAtMs))) this.effortAgeS = Infinity;
@@ -338,10 +340,19 @@ export class Race {
     }
   }
 
-  /** A repeated coasting estimate is not a new measurement; only a new capture timestamp is. */
+  /**
+   * A repeated coasting estimate is not a new measurement; only a new capture timestamp is.
+   * Untimestamped input has no capture identity, so each producer update is its measurement evidence.
+   */
   private observeEffortDelivery(): void {
+    if (this.effortRevision === 0) return;
     const sampleAtMs = this.effortSampleAtMs;
-    if (typeof sampleAtMs !== 'number' || !Number.isFinite(sampleAtMs) || sampleAtMs === this.effortDeliveredSampleAtMs) return;
+    const key = typeof sampleAtMs === 'number' && Number.isFinite(sampleAtMs)
+      ? `capture:${sampleAtMs}`
+      : sampleAtMs === undefined
+        ? `untimestamped:${this.effortRevision}`
+        : undefined;
+    if (key === undefined || key === this.effortDeliveryKey) return;
     if (this.effortDeliveredAtMs !== undefined) {
       const intervalS = (this.inputClockMs - this.effortDeliveredAtMs) / 1000;
       if (intervalS > 0.02 && intervalS < EFFORT_EXPIRES_S) {
@@ -350,7 +361,7 @@ export class Race {
       }
     }
     this.effortDeliveredAtMs = this.inputClockMs;
-    this.effortDeliveredSampleAtMs = sampleAtMs;
+    this.effortDeliveryKey = key;
   }
 
   private sampleWarmup(): void {

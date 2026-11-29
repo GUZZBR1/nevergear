@@ -239,6 +239,18 @@ describe('review robustness: race calibration input semantics', () => {
     expect(race.effort01).toBe(0);
   });
 
+
+  it('also fades untimestamped effort when producer updates stop', () => {
+    const race = new Race(100);
+    race.phase = 'racing';
+    race.reference = 0.8;
+    race.setEffort(0.8);
+    race.step(1 / 60, 1000);
+    const initial = race.effort01;
+    race.step(1 / 60, 1450);
+    expect(race.effort01).toBeLessThan(initial * 0.4);
+  });
+
   it('keeps top speed reachable after a strong normalized warm-up', () => {
     const race = driveWarmup(0.99, { warmupEligible: true, normalized01: true });
     expect(race.reference).toBeLessThanOrEqual(1 / HEADROOM + 1e-9);

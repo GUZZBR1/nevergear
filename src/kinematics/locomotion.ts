@@ -106,6 +106,7 @@ export class LocomotionAnalyzer {
   private readonly cadenceTracker = new CadenceTracker();
   private readonly armCadenceTracker = new ArmCadenceTracker();
   private cadenceMeasurement?: { spm: number; confidence01: number; measuredAtMs: number; updatedAtMs: number; source: CadenceResult['measurementSource'] };
+  private supportedPace?: { spm: number; measuredAtMs: number };
   private gait: LocomotionGait = 'still';
   private belowRunSince?: number;
   private stillSince?: number;
@@ -209,7 +210,9 @@ export class LocomotionAnalyzer {
       const torsoHasMeasurement = torso.cadenceSpm > 0 && torso.measurementConfidence01 >= 0.55;
       if (!torsoHasMeasurement) {
         const bridgingWithoutCurrentBodyEvidence = !currentSomaticEvidence && recentRunEvidence;
-        const supportedSpm = this.cadenceMeasurement?.spm;
+        const supportedSpm = this.supportedPace && nowMs - this.supportedPace.measuredAtMs <= RUN_EVIDENCE_BRIDGE_MS
+          ? this.supportedPace.spm
+          : undefined;
         // Once only the bounded post-stride bridge remains, arm rhythm may sustain or lower the
         // supported pace, but never raise it. Otherwise faster arm pumping becomes acceleration
         // precisely when the legs have stopped supplying evidence.
@@ -237,6 +240,9 @@ export class LocomotionAnalyzer {
     let cadenceSpm = 0;
     let confidence01 = 0;
     let outputSource: CadenceResult['measurementSource'] = 'none';
+    if (measuredSpm > 0 && currentSomaticEvidence) {
+      this.supportedPace = { spm: measuredSpm, measuredAtMs: nowMs };
+    }
     if (measuredSpm > 0) {
       const previous = this.cadenceMeasurement;
       const dtMs = previous ? Math.max(0, nowMs - previous.updatedAtMs) : 0;
