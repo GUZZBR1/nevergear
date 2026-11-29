@@ -11,9 +11,9 @@ import { HandClient } from '../cv/handClient';
 import { HandCursorDetector } from '../kinematics/handCursor';
 import { HAND_IDLE, type HandCursorInput } from '../ui/handCursorTypes';
 
-export type SiteCameraState = 'off' | 'starting' | 'on';
+type SiteCameraState = 'off' | 'starting' | 'on';
 export type SiteCameraError = 'unsupported' | 'denied' | 'missing' | 'busy' | 'failed';
-export type HandFrameListener = (snapshot: HandSnapshot, aspectY: number) => void;
+type HandFrameListener = (snapshot: HandSnapshot, aspectY: number) => void;
 
 type SiteHand = {
   camera: SiteCameraState;

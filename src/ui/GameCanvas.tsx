@@ -60,7 +60,6 @@ export interface GameEngineHandle {
   setTracking?(tracking: string): void;
   setPoseTracking?(tracking: string, atMs: number): void;
   setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
-  setEffort?(effort: number, sampleAtMs?: number | null): void;
   setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;

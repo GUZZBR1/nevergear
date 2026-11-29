@@ -11,12 +11,12 @@
  */
 
 export type PlayerSide = 'player' | 'opponent';
-export type PointLabel = '0' | '15' | '30' | '40' | 'AD';
-export type GameStatus = 'in-progress' | 'deuce' | 'advantage-player' | 'advantage-opponent';
+type PointLabel = '0' | '15' | '30' | '40' | 'AD';
+type GameStatus = 'in-progress' | 'deuce' | 'advantage-player' | 'advantage-opponent';
 
-export const POINTS_TO_WIN_GAME = 4;
-export const GAME_POINT_MARGIN = 2;
-export const GAMES_TO_WIN_MATCH = 2;
+const POINTS_TO_WIN_GAME = 4;
+const GAME_POINT_MARGIN = 2;
+const GAMES_TO_WIN_MATCH = 2;
 
 export interface TennisScoreState {
   /** Raw point counts of the current game; 3-3 is deuce, ahead by one from there is advantage. */
@@ -27,7 +27,7 @@ export interface TennisScoreState {
   readonly matchWinner: PlayerSide | null;
 }
 
-export interface PointResult {
+interface PointResult {
   readonly state: TennisScoreState;
   /** Set on the exact point that closed a game, null otherwise. */
   readonly gameWonBy: PlayerSide | null;

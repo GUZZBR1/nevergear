@@ -36,7 +36,7 @@ export const LADDER: ReadonlyArray<{ tier: Tier; scale: number }> = [
 const HOME: Record<Tier, number> = { lite: 1, medium: 3, ultra: 5 };
 export const levelOf = (tier: Tier) => HOME[tier];
 
-export interface Hardware {
+interface Hardware {
   cores?: number;
   memory?: number;
   renderer: string;

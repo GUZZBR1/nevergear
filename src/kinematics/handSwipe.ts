@@ -1,4 +1,4 @@
-export interface HandSwipeSample {
+interface HandSwipeSample {
   timestampMs: number;
   /** Anchor position in the mirrored image, both axes in units of image width. */
   x: number;
@@ -7,14 +7,14 @@ export interface HandSwipeSample {
   blocked: boolean;
 }
 
-export interface HandSwipeState {
+interface HandSwipeState {
   /** One-sample pulse, as a wheel step: a hand sent left brings the next slot (+1), right the previous. */
   direction: -1 | 0 | 1;
   /** The hand is moving sideways fast enough to be swiping; clicks should not start now. */
   moving: boolean;
 }
 
-export interface HandSwipeOptions {
+interface HandSwipeOptions {
   /** Horizontal speed, in image widths per second, measured over a short sliding window. */
   minSpeed?: number;
   /** Shortest window evaluated for a swipe. */

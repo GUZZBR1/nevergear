@@ -21,7 +21,7 @@ import type { GestureSample } from './games/core/restartGesture';
 import type { GameEngineHandle, Sport } from './ui/GameCanvas';
 import { drawPose } from './ui/PoseOverlay';
 
-export interface PerceptionFrame {
+interface PerceptionFrame {
   atMs: number;
   /** The exact visual pose derived from this input frame, before render-time prediction. */
   avatarPose?: AvatarPose;
@@ -120,8 +120,7 @@ export class Perception {
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
     engine?.setLaneZone?.(result.controls.laneZone);
-    if (engine?.setLocomotion) engine.setLocomotion(result.locomotion);
-    else engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
+    engine?.setLocomotion?.(result.locomotion);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
     engine?.setTossHand?.(raisedTossHand(snapshot), atMs);

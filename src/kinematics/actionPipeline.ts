@@ -44,7 +44,7 @@ export interface SwingTracking {
   wrists: readonly { hand: Hand; tracked: boolean; pending: boolean; arbitrating: boolean }[];
 }
 
-export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
+type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
 
 export interface SwingDiagnosticRecord {
   readonly id: number;

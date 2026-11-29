@@ -3,13 +3,13 @@ import { type BodyBasis, bodyBasis } from './bodyFrame';
 import { OneEuroFilter } from '@nevergear/spatial-core';
 import { distance3, landmarkConfidence, midpoint } from './math';
 
-export interface Vec3 {
+interface Vec3 {
   x: number;
   y: number;
   z: number;
 }
 
-export const BODY_LANDMARK_COUNT = 33;
+const BODY_LANDMARK_COUNT = 33;
 
 /**
  * Articulation cosines in this fixed order; each is the cosine between the two bones meeting at

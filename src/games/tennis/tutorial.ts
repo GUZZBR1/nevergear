@@ -9,7 +9,7 @@ export const LEARNING_TRAVEL = 1.6;
 const DEFAULT_TRAVEL = 1.9;
 
 type Side = 'forehand' | 'backhand';
-export type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
+type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
 
 const STEPS: readonly { kind: StepKind; needed: number; title: { pt: string; en: string }; hint: { pt: string; en: string } }[] = [
   { kind: 'swings', needed: 3, title: { pt: 'Dê 3 raquetadas', en: 'Swing the racket 3 times' }, hint: { pt: 'Mostre o braço inteiro e bata de um lado ao outro', en: 'Show your whole arm and swing from side to side' } },

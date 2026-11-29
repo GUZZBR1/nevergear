@@ -6,7 +6,6 @@ dist/
 .vite/
 .vercel/
 public/mediapipe/wasm*/
-.vercel
 
 # Partidas à espera da IA (npm run auto-upgrade)
 .auto-upgrade/

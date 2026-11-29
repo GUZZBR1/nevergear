@@ -1,5 +1,4 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Markdown is parsed in fixed source order; positional keys preserve document positions.
-// biome-ignore-all lint/a11y/useSemanticElements: Matrix cells are an interactive button group, not form fields.
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: Article tables are focusable for keyboard scrolling when they overflow.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
@@ -105,23 +104,12 @@ function GlossaryText({ text, lang }: { text: string; lang: Lang }) {
   })}</>;
 }
 
-// Matrix factors and levels in Portuguese and English.
-const MATRIX_FACTORS: [string, string][] = [['Luz', 'Light'], ['Oclusão', 'Occlusion'], ['Enquadramento', 'Framing']];
-const MATRIX_LEVELS: [string, string][] = [['menor', 'lower'], ['médio', 'medium'], ['maior', 'higher']];
-
-function matrixCellText(lang: Lang, factor: [string, string], level: [string, string]) {
-  return `${t(lang, factor[0], factor[1])}: ${t(lang, 'nível ', 'level ')}${t(lang, level[0], level[1])}. ${t(lang, 'Combinação prevista para avaliação, sem dados medidos.', 'Planned combination for evaluation, with no measured data.')}`;
-}
-
-function Figure({ src, description, matrix, left, number, lang }: { src: string; description: string; matrix: boolean; left: boolean; number: string | undefined; lang: Lang }) {
-  const [cell, setCell] = useState('');
-  const show = (factor: [string, string], level: [string, string]) => setCell(matrixCellText(lang, factor, level));
+function Figure({ src, description, left, number, lang }: { src: string; description: string; left: boolean; number: string | undefined; lang: Lang }) {
   return <div id={number ? `figura-${number}` : undefined} className={`article-figure-wrap${left ? ' article-figure-wrap--left' : ''}`}>
     <div className="article-figure-image"><img className="article-figure" src={src} alt={description} loading="lazy" />
-      {matrix && <div className="article-matrix" role="group" aria-label={t(lang, 'Explorar condições da matriz', 'Explore the matrix conditions')}>{MATRIX_FACTORS.flatMap((factor) => MATRIX_LEVELS.map((level) => <button type="button" key={`${factor[1]}-${level[1]}`} aria-label={matrixCellText(lang, factor, level).split('. ')[0]} onMouseEnter={() => show(factor, level)} onFocus={() => show(factor, level)} onClick={() => show(factor, level)} />))}</div>}
     </div>
-    <div className="article-figure-hover" aria-hidden="true">{cell || description}</div>
-    <details className="article-figure-info"><summary>{t(lang, 'Entenda esta figura', 'Understand this figure')}</summary><p>{cell || description}</p></details>
+    <div className="article-figure-hover" aria-hidden="true">{description}</div>
+    <details className="article-figure-info"><summary>{t(lang, 'Entenda esta figura', 'Understand this figure')}</summary><p>{description}</p></details>
   </div>;
 }
 
@@ -186,7 +174,7 @@ function render(md: string, refs: Map<number, string>, english: boolean, ctx: Ar
           || (match && figuresPt[`../data/articles-pt/figures/${match[2]}`]);
         if (src) {
           const description = blocks[i + 1]?.replace(/^\*\*(?:Figura|Figure) \d+\.\*\*\s*/, '').trim() || t(ctx.lang, 'Figura ilustrativa do artigo.', 'Illustrative figure from the article.');
-          out.push(<Figure key={`${i}-${j}`} number={blocks[i + 1]?.match(/^\*\*(?:Figura|Figure) (\d+)\./)?.[1]} src={src} description={description} matrix={match?.[2] === '02-matriz-fatores.svg'} left={(match?.[2]?.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) ?? 0) % 2 === 0} lang={ctx.lang} />);
+          out.push(<Figure key={`${i}-${j}`} number={blocks[i + 1]?.match(/^\*\*(?:Figura|Figure) (\d+)\./)?.[1]} src={src} description={description} left={(match?.[2]?.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) ?? 0) % 2 === 0} lang={ctx.lang} />);
         }
       });
     }
