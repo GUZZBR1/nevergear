@@ -8,6 +8,7 @@ import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
+import type { LocomotionReading } from '../kinematics/locomotion';
 import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
 import type { TossPoseFrame } from '../kinematics/serveToss';
@@ -58,6 +59,7 @@ export interface GameEngineHandle {
   setPoseTracking?(tracking: string, atMs: number): void;
   setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
   setEffort?(effort: number, sampleAtMs?: number | null): void;
+  setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
   setTossObservation?(frame: TossPoseFrame): void;
