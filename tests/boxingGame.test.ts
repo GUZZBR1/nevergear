@@ -2,12 +2,11 @@
 
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AvatarPose, SportActionEvent } from '../src/cv/protocol';
+import type { SportActionEvent } from '../src/cv/protocol';
 import { ProceduralAudio } from '../src/games/audio';
 import type { BoxingGameOptions, BoxingHudState } from '../src/games/boxing/BoxingGame';
 import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { BoxingState } from '../src/games/boxing/boxingRules';
-import type { MiiBoxer } from '../src/games/boxing/miiBoxer';
 
 type UpdateFn = (dt: number) => void;
 const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined }));
@@ -63,6 +62,12 @@ function punch(peakTimestampMs: number): Extract<SportActionEvent, { type: 'punc
     id: 1, timestampMs: peakTimestampMs, confidence: 1, trackingState: 'tracked', source: 'cv',
     type: 'punch', hand: 'right', power01: 1, peakTimestampMs, onsetTimestampMs: peakTimestampMs - 100,
   };
+}
+
+let jabId = 100;
+function jab(): SportActionEvent {
+  jabId += 1;
+  return { ...punch(wallMs), id: jabId, power01: 0.65 };
 }
 
 describe('BoxingGame', () => {
@@ -151,55 +156,6 @@ describe('BoxingGame', () => {
     read(); // the player is back
     game.onAction(punch(thrownWhilePaused));
     expect(read().label).toBe('100 × 100');
-  });
-
-  it('alternates hands on the punch key and rate-limits each one', () => {
-    const { game, run, read } = start();
-    run(1);
-    game.onKey('e');
-    expect(read().label).toBe('100 × 91');
-    for (let press = 0; press < 5; press += 1) game.onKey('E'); // the other hand, then both cooling down
-    expect(read().label).toBe('100 × 82');
-    run(0.3);
-    game.onKey('e');
-    expect(read().label).toBe('100 × 73');
-  });
-
-  it('takes the keyboard for dodging and punching', () => {
-    const { game, run, read } = start();
-    run(1);
-    game.onKey('e');
-    expect(read().label).toBe('100 × 91');
-    game.onKey('ArrowLeft');
-    run(0.8);
-    expect(read().label).toBe('100 × 91');
-  });
-
-  it('lets the keyboard punch animation own its glove while the other arm still follows the camera', () => {
-    const { game } = start();
-    const avatar: AvatarPose = {
-      lean: 0,
-      drop01: 0,
-      left: { raise: 1, side: 0.4, extend01: 0.2 },
-      right: { raise: -1.5, side: -0.6, extend01: 0.1 },
-    };
-    game.setAvatarPose(avatar, wallMs);
-    const internals = game as unknown as { playerBoxer: MiiBoxer; poseBoxers(): void };
-    const setArms = vi.spyOn(internals.playerBoxer, 'setArms');
-
-    game.onKey('e');
-    internals.poseBoxers();
-    const keyboardArms = setArms.mock.calls.at(-1)?.[0];
-    expect(keyboardArms?.left).toBeDefined();
-    expect(keyboardArms?.right).toBeUndefined();
-
-    game.onAction({
-      id: 22, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv',
-      type: 'punch-start', hand: 'right',
-    });
-    internals.poseBoxers();
-    expect(setArms.mock.calls.at(-1)?.[0]?.right).toMatchObject({ raise: -1.5 });
-    game.dispose();
   });
 
   it('keeps the slow camera warning visible during the tutorial warm-up', () => {
@@ -358,16 +314,6 @@ describe('BoxingGame counter window', () => {
 });
 
 describe('BoxingGame guard', () => {
-  it.each(['ArrowDown', 'q'])('holds the guard while %s is down and drops it on release', (key) => {
-    const { game, run, read } = start();
-    run(1);
-    game.onKey(key);
-    run(0.95);
-    expect(read()).toMatchObject({ label: '99 × 100', feedback: { text: 'DEFENDEU' } });
-    game.onKeyUp(key);
-    run(2.45);
-    expect(read().label).toBe('89 × 100');
-  });
 
   it('takes the camera guard and forgets it when the camera has no opinion', () => {
     const { game, run, read } = start();
@@ -402,32 +348,26 @@ describe('BoxingGame footwork', () => {
     const { playerPos, opponentPos } = spots(game);
     return Math.hypot(playerPos.x - opponentPos.x, playerPos.z - opponentPos.z);
   };
-  const hold = (fight: ReturnType<typeof start>, key: string, seconds: number) => {
-    fight.game.onKey(key);
+  const walk = (fight: ReturnType<typeof start>, speed: number, seconds: number) => {
+    fight.game.setDepthSpeed(speed);
     fight.run(seconds);
-    fight.game.onKeyUp(key);
+    fight.game.setDepthSpeed(undefined);
   };
 
-  it('walks in with W and back with S while the key is held', () => {
+  it('walks in and back while the body keeps stepping', () => {
     const fight = start();
-    hold(fight, 'w', 0.5);
+    walk(fight, 1, 1);
     expect(gap(fight.game)).toBeLessThan(2.1);
     const close = gap(fight.game);
-    hold(fight, 'S', 0.3);
+    walk(fight, -1, 0.6);
     expect(gap(fight.game)).toBeGreaterThan(close + 0.3);
-  });
-
-  it.each([['a', -1], ['d', 1],
-  ])('circles with %s', (key, side) => {
-    const fight = start();
-    hold(fight, key, 0.5);
-    expect(Math.sign(spots(fight.game).playerPos.x)).toBe(side);
   });
 
   it('stays inside the ropes and off the opponent', () => {
     const fight = start();
-    for (const key of ['s', 'a', 'd', 'w']) {
-      hold(fight, key, 4);
+    for (const [depth, lean] of [[-1, 0], [0, -1], [0, 1], [1, 0]] as const) {
+      fight.game.setDodgeZone(lean);
+      walk(fight, depth, 8);
       const { playerPos, opponentPos } = spots(fight.game);
       for (const value of [playerPos.x, playerPos.z, opponentPos.x, opponentPos.z]) {
         expect(Math.abs(value)).toBeLessThanOrEqual(2.55);
@@ -443,7 +383,7 @@ describe('BoxingGame footwork', () => {
     state.opponentMotion.position = { x: 0, z: -2 };
     fight.run(0.1);
     expect(gap(fight.game)).toBeGreaterThan(2.95);
-    fight.game.onKey('e');
+    fight.game.onAction(jab());
     expect(fight.read()).toMatchObject({ label: '100 × 100', feedback: { text: 'LONGE DEMAIS' } });
     fight.run(2);
     expect(gap(fight.game)).toBeLessThanOrEqual(2.95);
@@ -452,7 +392,7 @@ describe('BoxingGame footwork', () => {
   it('lets the player step out of an opponent punch', () => {
     const fight = start();
     fight.run(0.8); // first windup has begun
-    fight.game.onKey('s');
+    fight.game.setDepthSpeed(-1);
     fight.run(1);
     expect(fight.read()).toMatchObject({ label: '100 × 100', feedback: { text: 'LONGE DEMAIS' } });
   });
@@ -479,7 +419,10 @@ describe('BoxingGame footwork', () => {
 
   it('recenters both fighters for the next round', () => {
     const fight = start();
-    hold(fight, 'd', 0.5);
+    fight.game.setDodgeZone(1);
+    fight.run(0.8);
+    expect(spots(fight.game).playerPos.x).toBeGreaterThan(0.1);
+    fight.game.setDodgeZone(0);
     fight.setMatch({ roundMsLeft: 100 });
     fight.run(3.2); // bell and break
     expect(spots(fight.game)).toMatchObject({ playerPos: { x: 0, z: 1.85 } });
@@ -625,7 +568,7 @@ describe('BoxingGame body controls and animation', () => {
     const state = game as unknown as { fightMs: number; animTimeS: number };
     run(1);
     const { fightMs, animTimeS } = state;
-    game.onKey('e'); // lands during the windup
+    game.onAction(jab()); // lands during the windup
     run(0.2);
     expect(state.fightMs - fightMs).toBeCloseTo(200, 5);
     expect(state.animTimeS - animTimeS).toBeCloseTo(0.2 - 0.06, 5);
@@ -643,7 +586,7 @@ describe('BoxingGame body controls and animation', () => {
     const audio = new ProceduralAudio(); // never unlocked, so silent
     Object.assign(game, { audio });
     const sound = vi.spyOn(audio, 'punchImpact');
-    game.onKey('e'); // the glove needs PUNCH_OUT_S to reach the face
+    game.onAction(jab()); // the glove needs PUNCH_OUT_S to reach the face
     run(0.02);
     expect(spark).not.toHaveBeenCalled();
     expect(flash).not.toHaveBeenCalled();
@@ -662,7 +605,7 @@ describe('BoxingGame body controls and animation', () => {
       feelImpact(kind: string, struck: string): void;
     };
     const spark = vi.spyOn(internals.sparks, 'spawn');
-    game.onKey('e');
+    game.onAction(jab());
     internals.feelImpact('taken', 'player'); // a punch taken while the glove is still on its way
     expect(spark).toHaveBeenCalledTimes(1);
   });
@@ -702,10 +645,8 @@ describe('BoxingGame training modes', () => {
 
   it('lets ring displacement count as the safe lane in the dodge challenge', () => {
     const fight = start({ mode: 'dodge' });
-    fight.game.onKey('a');
-    fight.run(0.5);
-    fight.game.onKeyUp('a');
-    fight.run(0.7);
+    fight.game.setLateralDash(-1);
+    fight.run(1.2);
 
     expect(fight.read().boxing.training).toMatchObject({
       kind: 'dodge',
@@ -811,19 +752,6 @@ describe('BoxingGame tutorial mode', () => {
     expect(doing.read().feedback?.text).toBe('APRENDI!');
   });
 
-  it('lets a keyboard player punch through the warm-up', () => {
-    const { game, run, read } = warmup();
-    game.onKey('q');
-    run(5);
-    game.onKeyUp('q');
-    expect(read().learn).toMatchObject({ step: 2 });
-    for (let i = 0; i < 12 && read().learn?.step === 2; i += 1) {
-      game.onKey('e');
-      run(1);
-    }
-    expect(read().learn).toMatchObject({ step: 3 });
-  });
-
   it('says why nothing counts while the hips are out of view', () => {
     const { game, run, read } = warmup();
     run(5);
@@ -919,7 +847,6 @@ it('does not accept a pose sample from before tracking was lost after reacquisit
   expect(state.cameraZoneValid).toBe(true);
   expect(state.cameraZone).toBe(-1);
 });
-
 
 it.each([[30, 'player'], [70, 'opponent'],
 ] as const)(
@@ -1031,7 +958,7 @@ describe('BoxingGame counter signal and trail', () => {
 
   it('trails the glove of a counter only while it travels', () => {
     const { game, run } = dodgeFirst();
-    game.onKey('e');
+    game.onAction(jab());
     run(0.02);
     expect(trailShown(game)).toBe(true);
     run(0.3);
@@ -1041,7 +968,7 @@ describe('BoxingGame counter signal and trail', () => {
   it('leaves no trail behind an ordinary punch', () => {
     const { game, run } = start();
     run(1);
-    game.onKey('e'); // below the heavy power, no counter window
+    game.onAction(jab()); // below the heavy power, no counter window
     run(0.02);
     expect(trailShown(game)).toBe(false);
   });
@@ -1076,7 +1003,7 @@ describe('BoxingGame final polish', () => {
     const audio = new ProceduralAudio(); // never unlocked, so silent
     Object.assign(game, { audio });
     const whoosh = vi.spyOn(audio, 'whoosh');
-    game.onKey('e');
+    game.onAction(jab());
     expect(whoosh).toHaveBeenCalledWith(0.45);
   });
 
@@ -1084,7 +1011,7 @@ describe('BoxingGame final polish', () => {
   ] as const)('keeps a %s trail after the glove arrives: %s', (tone, shown) => {
     const { game, run } = start();
     run(1);
-    game.onKey('e');
+    game.onAction(jab());
     const internals = internalsOf(game);
     internals.trail = { hand: 'right', tone };
     run(0.2); // past PUNCH_OUT_S, hitstop included, but before the arm is back
@@ -1099,7 +1026,7 @@ describe('BoxingGame final polish', () => {
     const pitch = () => internalsOf(game).camera.getWorldDirection(new THREE.Vector3()).y;
     const standing = pitch();
     setMatch({ opponentHp: 1 });
-    game.onKey('e'); // knocks out during the windup
+    game.onAction(jab()); // knocks out during the windup
     run(2);
     expect((game as unknown as { match: BoxingState }).match.winner).toBe('player');
     expect(pitch()).toBeLessThan(standing - 0.05);
@@ -1245,16 +1172,4 @@ describe('BoxingGame punch feedback', () => {
     game.dispose();
   });
 
-  it('lets a keyboard player duck', () => {
-    const { game, run } = start();
-    run(1);
-    game.onKey('c');
-    const internals = game as unknown as { zoneHistory: { ducked: boolean }[] };
-    run(0.1);
-    expect(internals.zoneHistory.at(-1)!.ducked).toBe(true);
-    game.onKeyUp('c');
-    run(0.1);
-    expect(internals.zoneHistory.at(-1)!.ducked).toBe(false);
-    game.dispose();
-  });
 });

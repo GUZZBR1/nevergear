@@ -23,21 +23,17 @@ const games = vi.hoisted(() => [] as {
   onLeadHand?: (hand: Hand) => void;
   onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   updateHud?: (state: BoxingTestHud) => void;
-  onKey: (key: string) => void;
   disposed: boolean;
 }[]);
-const released = vi.hoisted(() => [] as string[]);
 
 vi.mock('../src/games/boxing/BoxingGame', () => ({
   BoxingGame: class {
     private readonly record: (typeof games)[number];
     constructor(_canvas: unknown, updateHud: (state: BoxingTestHud) => void, _audio: unknown, _rng: unknown, options: { mode?: BoxingMode; opponent?: string; onLeadHand?: (hand: Hand) => void; onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void }) {
-      this.record = { mode: options.mode, opponent: options.opponent, onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, onKey: vi.fn(), disposed: false };
+      this.record = { mode: options.mode, opponent: options.opponent, onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, disposed: false };
       games.push(this.record);
     }
     dispose(): void { this.record.disposed = true; }
-    onKey(key: string): void { this.record.onKey(key); }
-    onKeyUp(key: string): void { released.push(key); }
   },
 }));
 
@@ -110,17 +106,6 @@ it('mounts the slow-camera live region in the document before its warning arrive
     await act(async () => root.unmount());
     container.remove();
   }
-});
-
-it('releases the held duck key when the window loses focus', async () => {
-  games.length = 0;
-  const root = createRoot(document.createElement('div'));
-  await act(async () => { root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>); });
-  await vi.waitFor(() => expect(games).toHaveLength(1));
-  released.length = 0;
-  window.dispatchEvent(new Event('blur'));
-  expect(released).toContain('c');
-  await act(async () => { root.unmount(); });
 });
 
 it('opens boxing directly in bag or dodge mode when selected and exits tutorial on opponent switch', async () => {
@@ -345,29 +330,5 @@ it('launches boxing directly in fight mode when Fight is explicitly chosen in th
   } finally {
     await act(async () => root.unmount());
     container.remove();
-  }
-});
-
-it('forwards boxing keys when focus returns to the play surface', async () => {
-  games.length = 0;
-  const stage = document.createElement('section');
-  stage.className = 'stage';
-  stage.tabIndex = -1;
-  document.body.appendChild(stage);
-  const root = createRoot(stage);
-
-  try {
-    await act(async () => {
-      root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>);
-    });
-    await vi.waitFor(() => expect(games).toHaveLength(1));
-    stage.focus();
-    await act(async () => {
-      stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', bubbles: true }));
-    });
-    expect(games[0]!.onKey).toHaveBeenCalledWith('E');
-  } finally {
-    await act(async () => root.unmount());
-    stage.remove();
   }
 });

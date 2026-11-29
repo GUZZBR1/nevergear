@@ -2,7 +2,7 @@
 
 Date: November 28, 2026. **Status: playable; validation across people and real-world setups remains incomplete.**
 
-The menu offers **Athletics** (100, 200, or 400 m), **Tennis**, and **Boxing**, plus the three-sport **Iron Man** challenge. Athletics and Tennis use body input; Boxing also supports keyboard controls. The legacy obstacle course remains in the code, outside the menu.
+The menu offers **Athletics** (100, 200, or 400 m), **Tennis**, and **Boxing**, plus the three-sport **Iron Man** challenge. Athletics, Tennis, and Boxing use body input only. The legacy obstacle course remains in the code, outside the menu.
 
 > **Main caveat.** Evidence varies by sport. Athletics and Tennis thresholds come from a small number of webcam recordings, including one early running recording with 42% detection. Boxing has offline dataset results and an initial real recording, but punch type and target still need validation on frontal webcam recordings, and all three sports need broader player testing. These results do not establish performance for other people or setups.
 
@@ -16,7 +16,7 @@ The menu offers **Athletics** (100, 200, or 400 m), **Tennis**, and **Boxing**, 
 3. Play.
 4. At the end, **raise both hands** for 1.5 seconds to play again.
 
-To return to the menu from the results screen, **cross your forearms into an X** in front of your chest for 1.5 seconds (`armsCrossed` in `framing.ts`). During a match, use the “‹ Games” control. Boxing can also be played with the keyboard; see its controls on the lobby screen.
+To return to the menu from the results screen, **cross your forearms into an X** in front of your chest for 1.5 seconds (`armsCrossed` in `framing.ts`). During a match, use the “‹ Games” control.
 
 ## 2. From camera frame to game
 
@@ -109,7 +109,7 @@ People who swing shorter or more slowly may still not be detected.
 
 The lobby offers a mode (tutorial, fight, punching bag, or dodge challenge) and, except for the punching bag, an opponent profile; the same choices appear in the ring before a round starts. Tutorial is selected by default and goes on to the fight when it ends. Iron Man always runs the fight. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Each step waits for the movement (explaining it after 9 s); the raise-both-hands gesture or the skip button skips the warm-up. Training modes and the fight use the same pose pipeline.
 
-Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. Boxing also accepts keyboard input: **E** punches, **Q** blocks while held, **C** ducks while held, **← / →** dodge, and **W / A / S / D** move. The lobby displays mode-specific controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
+Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. The lobby displays mode-specific body controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
 
 The offline UTD-MHAD replay floor reports a confirmed punch in **23 of 32** frontal-boxing clips, with at least three of four clips accepted for **6 of 8** participants. Its negative-control set reports no confirmed punches in six non-boxing action classes across 56 clips, although jumping jacks produced two readings in one clip. These are offline dataset measurements, not a guarantee of webcam performance. Punch type and target still need validation with frontal recordings that label known punches; testing with more people in the actual game is also outstanding. Recordings are ignored by Git and must not be committed.
 
@@ -170,10 +170,10 @@ Tools live in `src/cv/diagnostics/` and are enabled only in development or with 
 
 ## 10. Remaining work
 
-1. Complete an Athletics race and Tennis match using the camera without keyboard or mouse, then complete a Boxing bout with body controls.
+1. Complete an Athletics race and Tennis match using the camera without keyboard or mouse, then do the same for a Boxing bout.
 2. Record more tennis examples (another person, soft swings, and a left-handed player).
 3. Validate boxing punch types and targets with labelled frontal recordings, then test the current build with more people.
 4. Test all three sports with at least three other people using criteria defined in advance: the effort bar fills while running and stays empty while standing still; hard running is clearly faster than light running; tennis swings are recognized; and boxing punches and defensive movements are legible.
-5. Exit an in-progress match without a mouse in Athletics and Tennis; separately evaluate the keyboard and body-control flows in Boxing.
+5. Exit an in-progress match without a mouse in Athletics, Tennis, and Boxing.
 6. Tune rival pace and the Athletics speed scale, which are currently first estimates.
 7. Diagnose camera stutters with `?fps`.

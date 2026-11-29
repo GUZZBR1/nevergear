@@ -6,7 +6,7 @@
 
 **A Nevergear experiment: your body is the controller.**
 
-Run, swing, punch, and dodge directly in the browser with a webcam; Boxing also offers keyboard controls. Nevergear Web Sports Arena turns real-time pose and hand tracking into arcade sports — no dedicated motion controller, no wearable, no backend, and no installation.
+Run, swing, punch, and dodge directly in the browser with a webcam. Nevergear Web Sports Arena turns real-time pose and hand tracking into arcade sports — no dedicated motion controller, no wearable, no backend, and no installation.
 
 <img src="assets/caution-tape.svg" alt="Nevergear Web Sports Arena under active construction" width="680" />
 

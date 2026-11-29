@@ -55,7 +55,8 @@ function gameErrorMessage(error: unknown, language: Lang): string {
 export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
 export interface GameEngineHandle {
   onAction(event: SportActionEvent): void;
-  onKey(key: string): void;
+  /** Only the legacy obstacle course takes keys. */
+  onKey?(key: string): void;
   getTennisSwingDiagnostics?(): SwingAdjudicationDiagnostics;
   setLanguage?(lang: Lang): void;
   setTracking?(tracking: string): void;
@@ -79,7 +80,6 @@ export interface GameEngineHandle {
   setLateralDash?(dash: -1 | 0 | 1 | undefined): void;
   setReducedMotion?(reduced: boolean): void;
   skipTutorial?(): void;
-  onKeyUp?(key: string): void;
   dispose(): void;
 }
 
@@ -281,7 +281,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     return () => window.clearTimeout(timeout);
   }, [feedbackId]);
   // The running warm-up is itself shown framed large, so framing alone does not mean it lost the player.
-  // Only a pose that was there can be lost: a keyboard player starts, and stays, without one.
+  // Only a pose that was there can be lost.
   const trackedRef = useRef(false);
   if (tracking.startsWith('TRACKING')) trackedRef.current = true;
   const cueLost = Boolean(hud.banner?.lost) || (tracking === 'SEM POSE' && trackedRef.current) || (Boolean(hud.framing) && hud.banner?.cue !== 'run');
@@ -301,14 +301,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.preventDefault();
       if (!forwardKeyDown(event.key, event.repeat)) return;
       void audio?.unlock();
-      game?.onKey(event.key);
+      game?.onKey?.(event.key);
     };
-    const keyup = (event: KeyboardEvent) => game?.onKeyUp?.(event.key);
-    // A key released while the window is unfocused never reports it.
-    const blur = () => { for (const key of ['ArrowDown', 'q', 'c', 'w', 'a', 's', 'd']) game?.onKeyUp?.(key); };
     window.addEventListener('keydown', keydown);
-    window.addEventListener('keyup', keyup);
-    window.addEventListener('blur', blur);
     const mount = async () => {
       try {
         const canvas = canvasRef.current;
@@ -356,8 +351,6 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     return () => {
       disposed = true;
       window.removeEventListener('keydown', keydown);
-      window.removeEventListener('keyup', keyup);
-      window.removeEventListener('blur', blur);
       game?.dispose();
       engineRef.current = null;
       onEngine(null);

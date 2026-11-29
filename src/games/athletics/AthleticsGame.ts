@@ -165,9 +165,6 @@ export class AthleticsGame {
     this.publishHud(true);
   }
 
-  /** Played with the body only. */
-  onKey(): void {}
-
   setLocomotion(reading: LocomotionReading): void {
     if (this.latestLocomotion && reading.measuredAtMs < this.latestLocomotion.measuredAtMs) return;
     this.latestLocomotion = reading;
