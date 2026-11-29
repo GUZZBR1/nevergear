@@ -4,7 +4,7 @@ import { BODY_JOINTS } from './bodyFeatures';
 import { bodyLocalPoint, bodyBasis, type BodyBasis } from './bodyFrame';
 import { clamp, isFinitePoint, landmarkConfidence } from './math';
 
-export interface PunchSignal {
+interface PunchSignal {
   power01: number;
   confidence: number;
   peakTimestampMs: number;
@@ -33,6 +33,10 @@ export interface PunchDiagnostics {
   readonly missingTravel: number;
   readonly sampleGaps: number;
   readonly invalidSamples: number;
+  /** Effective resets that discarded the detector's sampled history. */
+  readonly resets: number;
+  /** Resets that discarded a punch which had already entered confirmation. */
+  readonly resetsWithPendingPunch: number;
   /** Last per-axis body-relative wrist velocity evaluated while the detector was ready. */
   readonly lastOnsetSignal?: {
     readonly atMs: number;
@@ -293,7 +297,7 @@ function elbowCosine(shoulder: Point3, elbow: Point3, wrist: Point3): number | u
  * Guard stance limits, relative to each wrist's own shoulder in shoulder widths. Tunable guesses,
  * checked only against synthetic poses.
  */
-export const GUARD_THRESHOLDS = {
+const GUARD_THRESHOLDS = {
   /** Wrist height window: from just below the shoulder up to around the forehead. */
   minWristHeight: -0.35,
   maxWristHeight: 0.9,
@@ -358,6 +362,8 @@ export class PunchDetector {
   private missingTravel = 0;
   private sampleGaps = 0;
   private invalidSamples = 0;
+  private resets = 0;
+  private resetsWithPendingPunch = 0;
   private retractedSince?: number;
   /** Forward wrist positions over the longer hesitation look-back. */
   private slow: { forward: number; time: number }[] = [];
@@ -609,6 +615,8 @@ export class PunchDetector {
       missingTravel: this.missingTravel,
       sampleGaps: this.sampleGaps,
       invalidSamples: this.invalidSamples,
+      resets: this.resets,
+      resetsWithPendingPunch: this.resetsWithPendingPunch,
       lastOnsetSignal: this.lastOnsetSignal,
     };
   }
@@ -616,6 +624,7 @@ export class PunchDetector {
   resetDiagnostics(): void {
     this.onsets = 0; this.onsetSpeedOnly = 0; this.onsetElbowOnly = 0; this.onsetBothCues = 0; this.onsetTemporalMatches = 0; this.onsetSuppressed = 0; this.onsetRefractory = 0;
     this.confirmed = 0; this.timedOut = 0; this.missingExtension = 0; this.missingTravel = 0; this.sampleGaps = 0; this.invalidSamples = 0;
+    this.resets = 0; this.resetsWithPendingPunch = 0;
     this.lastOnsetSignal = undefined;
   }
 
@@ -629,5 +638,24 @@ export class PunchDetector {
     this.elbowCueActive = false;
   }
 
-  reset(): void { this.lateralFilter.reset(); this.verticalFilter.reset(); this.forwardFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.slow = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.clearOnsetCues(); this.interruptRearm(); }
+  reset(): void {
+    // ActionPipeline can reset every frame while tracking is lost; count only resets that clear
+    // history so one dropout produces one trace increment, not one event per camera frame.
+    if (this.previous !== undefined) {
+      this.resets += 1;
+      if (this.pending !== undefined) this.resetsWithPendingPunch += 1;
+    }
+    this.lateralFilter.reset();
+    this.verticalFilter.reset();
+    this.forwardFilter.reset();
+    this.elbowFilter.reset();
+    this.previous = undefined;
+    this.recent = [];
+    this.slow = [];
+    this.mode = 'return';
+    this.pending = undefined;
+    this.lastPunchAt = Number.NEGATIVE_INFINITY;
+    this.clearOnsetCues();
+    this.interruptRearm();
+  }
 }

@@ -7,11 +7,10 @@ import type { Hand } from '../../cv/protocol';
 
 /** The glove arrives fast and returns slower; together they are one punch animation. */
 export const PUNCH_OUT_S = 0.08;
-export const PUNCH_RETURN_S = 0.18;
+const PUNCH_RETURN_S = 0.18;
 export const PUNCH_ANIM_S = PUNCH_OUT_S + PUNCH_RETURN_S;
 /** Longest an extended glove waits for its confirmation. */
 export const PUNCH_HOLD_MAX_S = 0.45;
-const REPLACED_WITHIN_S = 0.2;
 
 interface Glove {
   /** Position along the animation; `PUNCH_ANIM_S` is at rest. */
@@ -29,9 +28,6 @@ export class PunchVisual {
   private latest: Hand = 'right';
 
   throw(hand: Hand, awaitsConfirmation: boolean): void {
-    // A second announcement right on the heels of the other arm's replaces it: that one was an echo.
-    const other: Hand = hand === 'left' ? 'right' : 'left';
-    if (awaitsConfirmation && this.held(other) && this.gloves[other].sinceThrownS < REPLACED_WITHIN_S) this.gloves[other] = resting();
     this.gloves[hand] = { ageS: 0, sinceThrownS: 0, waitS: awaitsConfirmation ? PUNCH_HOLD_MAX_S : undefined };
     this.latest = hand;
   }

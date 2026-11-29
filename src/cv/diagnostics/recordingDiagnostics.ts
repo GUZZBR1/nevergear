@@ -17,14 +17,14 @@ export interface RecordedPoseFrame {
   avatarPose: AvatarPose | null;
 }
 
-export interface RecordedAvatarSample {
+interface RecordedAvatarSample {
   sequence: number;
   captureAtMs: number;
   receivedAtMs: number | null;
   avatarPose: AvatarPose | null;
 }
 
-export interface RecordingDiagnostics {
+interface RecordingDiagnostics {
   schemaVersion: typeof RECORDING_DIAGNOSTICS_VERSION;
   captureMode: RecordingCaptureMode;
   script?: RecordingScriptIdentity;
@@ -32,14 +32,14 @@ export interface RecordingDiagnostics {
   avatarSamples?: readonly RecordedAvatarSample[];
 }
 
-export interface UnknownRecordingDiagnostics {
+interface UnknownRecordingDiagnostics {
   captureMode: 'unknown';
   script?: undefined;
   buildRevision?: undefined;
   avatarSamples?: undefined;
 }
 
-export type ParsedRecordingDiagnostics = RecordingDiagnostics | UnknownRecordingDiagnostics;
+type ParsedRecordingDiagnostics = RecordingDiagnostics | UnknownRecordingDiagnostics;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

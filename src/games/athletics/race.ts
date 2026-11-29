@@ -11,7 +11,7 @@ export { RESTART_AFTER_S, RESTART_HOLD_S } from '../core/restartGesture';
 /** Distances on offer: 800 m is too long to show anyone at a demo. */
 export const GOALS = [100, 200, 400] as const;
 export type Goal = (typeof GOALS)[number];
-export const SPLIT_METRES = 100;
+const SPLIT_METRES = 100;
 /** Best time in seconds, keyed by distance in metres. */
 export type Records = Record<string, number>;
 export const COUNTDOWN_S = 3;

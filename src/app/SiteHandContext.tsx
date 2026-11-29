@@ -11,9 +11,9 @@ import { HandClient } from '../cv/handClient';
 import { HandCursorDetector } from '../kinematics/handCursor';
 import { HAND_IDLE, type HandCursorInput } from '../ui/handCursorTypes';
 
-export type SiteCameraState = 'off' | 'starting' | 'on';
+type SiteCameraState = 'off' | 'starting' | 'on';
 export type SiteCameraError = 'unsupported' | 'denied' | 'missing' | 'busy' | 'failed';
-export type HandFrameListener = (snapshot: HandSnapshot, aspectY: number) => void;
+type HandFrameListener = (snapshot: HandSnapshot, aspectY: number) => void;
 
 type SiteHand = {
   camera: SiteCameraState;
@@ -30,6 +30,10 @@ type SiteHand = {
 const SiteHandContext = createContext<SiteHand | null>(null);
 // Separate so that only the cursor re-renders at camera frame rate.
 const SiteHandInputContext = createContext<HandCursorInput>(HAND_IDLE);
+
+export function useOptionalSiteHand(): SiteHand | null {
+  return useContext(SiteHandContext);
+}
 
 export function useSiteHand(): SiteHand {
   const value = useContext(SiteHandContext);

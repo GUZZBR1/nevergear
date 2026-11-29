@@ -35,13 +35,14 @@ describe('PunchVisual', () => {
     expect(visual.age('left')).toBe(0);
   });
 
-  it('drops, silently, a glove the other arm replaced at once', () => {
+  it('keeps both gloves while a fast one-two awaits its confirmations', () => {
     const visual = new PunchVisual();
     visual.throw('left', true);
     run(visual, 0.1);
     visual.throw('right', true);
-    expect(visual.held('left')).toBe(false);
-    expect(run(visual, 1)).toBe(1);
+    expect(visual.held('left')).toBe(true);
+    expect(visual.held('right')).toBe(true);
+    expect(run(visual, 1)).toBe(2);
   });
 
   it('shows the hand that landed over a later unconfirmed one', () => {

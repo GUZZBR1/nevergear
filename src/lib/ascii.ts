@@ -101,7 +101,7 @@ export function interpolateInto(output: number[], pixels: Uint8ClampedArray, wid
  * it has readable contrast, and boost saturation so the page does not wash out
  * the colors as simple proportional darkening would.
  */
-export function inkOnLight(red: number, green: number, blue: number, maxLuminance = 0.2, saturation = 1.3) {
+function inkOnLight(red: number, green: number, blue: number, maxLuminance = 0.2, saturation = 1.3) {
   const lum = luminance([red, green, blue]);
   const scale = lum > maxLuminance ? (maxLuminance / lum) ** (1 / 2.2) : 1;
   const darkened = [red, green, blue].map((value) => value * scale);

@@ -28,6 +28,7 @@ export class OneEuroFilter {
       this.previousTimeMs = timestampMs;
       return value;
     }
+    if (timestampMs < this.previousTimeMs) return this.previousFiltered;
     const dt = Math.max((timestampMs - this.previousTimeMs) / 1000, 1 / 120);
     const derivative = (value - this.previousFiltered) / dt;
     const filteredDerivative = this.lowPass(derivative, this.previousDerivative, this.derivativeCutoff, dt);

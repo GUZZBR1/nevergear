@@ -138,4 +138,43 @@ describe('CameraPip', () => {
       container.remove();
     }
   });
+
+  it('localizes MediaPipe client statuses and diagnostic rate suffixes in both languages', async () => {
+    localStorage.setItem('nevergear-lang', 'en');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const props = {
+      videoRef: createRef<HTMLVideoElement>(),
+      canvasRef: createRef<HTMLCanvasElement>(),
+      cameraOn: true,
+      status: 'MediaPipe pronto · CPU · capturando',
+      tracking: 'TRACKING · CORRIDA · 15 q/s CPU',
+      onStart: () => {},
+      onStop: () => {},
+    };
+
+    try {
+      await act(async () => root.render(<LangProvider><LanguageToggle /><CameraPip {...props} /></LangProvider>));
+      expect(container.querySelector('.cam-status')?.textContent).toBe('MediaPipe ready · CPU · capturing');
+      expect(container.querySelector('.tracking-chip')?.textContent).toBe('TRACKING · RUNNING · 15 fps CPU');
+
+      await act(async () => { container.querySelector('button')?.click(); });
+      expect(container.querySelector('.cam-status')?.textContent).toBe('MediaPipe pronto · CPU · capturando');
+      expect(container.querySelector('.tracking-chip')?.textContent).toBe('RASTREANDO · CORRIDA · 15 q/s CPU');
+
+      await act(async () => {
+        root.render(
+          <LangProvider>
+            <LanguageToggle />
+            <CameraPip {...props} status="Auto-upgrade: the segment could not be sent." />
+          </LangProvider>,
+        );
+      });
+      expect(container.querySelector('.cam-status')?.textContent).toBe('Autoaprimoramento: não foi possível enviar o trecho.');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

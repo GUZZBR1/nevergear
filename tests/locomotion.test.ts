@@ -92,4 +92,18 @@ describe('locomotion analyzer', () => {
     expect(reading.gait).toBe('still');
   });
 
+  it('clears supportedPace on reset so prior pace does not cap a subsequent session', () => {
+    const channel = new TorsoVerticalChannel();
+    const analyzer = new LocomotionAnalyzer();
+    for (let t = 0; t <= 4000; t += 33) {
+      const snap = runningFrame(t, 125);
+      analyzer.update(channel.update(snap), snap, snap.timestampMs);
+    }
+    expect((analyzer as unknown as { supportedPace?: unknown }).supportedPace).toBeDefined();
+
+    analyzer.reset();
+    channel.reset();
+    expect((analyzer as unknown as { supportedPace?: unknown }).supportedPace).toBeUndefined();
+  });
+
 });

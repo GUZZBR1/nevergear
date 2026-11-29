@@ -33,7 +33,7 @@ export interface CalibrationProfile {
 
 export type PunchKind = 'unknown' | 'straight' | 'hook' | 'uppercut';
 export type PunchTargetZone = 'unknown' | 'head' | 'body';
-export type PunchRejectionReason = 'reach' | 'extension';
+export type PunchRejectionReason = 'reach' | 'extension' | 'torso-motion';
 
 /** Confirmed racket-arm trajectory from the start of its measured window to the speed peak. */
 export interface SwingMeasurement {

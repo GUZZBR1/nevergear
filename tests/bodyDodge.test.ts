@@ -67,4 +67,44 @@ describe('BodyDodgeDetector', () => {
     hold(detector, {});
     expect(detector.update(body({ lean: 0.6 }))).toMatchObject({ zone: 0 });
   });
+
+  it('requires consecutive frames on the same side rather than accumulating across sign flips', () => {
+    const detector = rested();
+    expect(detector.update(body({ lean: 0.6 }))).toEqual({ zone: 0, duck: false });
+    expect(detector.update(body({ lean: -0.6 }))).toEqual({ zone: 0, duck: false });
+    expect(detector.update(body({ lean: -0.6 }))).toEqual({ zone: 1, duck: false });
+  });
+
+  it('scales vertical shoulder tilt and head drop by frame aspect ratio', () => {
+    const detector = new BodyDodgeDetector();
+    const widescreen = (opts: Parameters<typeof body>[0] = {}, tiltDeg = 0) => {
+      const snap = body(opts);
+      const frameWidth = 1280;
+      const frameHeight = 720;
+      const aspect = frameHeight / frameWidth;
+      const cx = (snap.landmarks[11]!.x + snap.landmarks[12]!.x) / 2;
+      const cy = (snap.landmarks[11]!.y + snap.landmarks[12]!.y) / 2;
+      const rad = (tiltDeg * Math.PI) / 180;
+      const landmarks = snap.landmarks.map((pt, index) => {
+        if (index === 0) return { ...pt, y: 0.3 + ((opts.drop ?? 0) * WIDTH) / aspect };
+        if (index === 11 || index === 12) {
+          const dx = pt.x - cx;
+          return {
+            ...pt,
+            x: cx + dx * Math.cos(rad),
+            y: cy + (dx * Math.sin(rad)) / aspect,
+          };
+        }
+        return pt;
+      });
+      return { ...snap, frameWidth, frameHeight, landmarks } as PoseSnapshot;
+    };
+
+    for (let i = 0; i < 16; i += 1) detector.update(widescreen());
+    // A pure 30 deg tilt in 16:9 image space keeps shoulder width constant and does not duck.
+    expect(detector.update(widescreen({}, 30))).toEqual({ zone: 0, duck: false });
+    // True vertical drop of 0.9 shoulder widths triggers duck on 16:9.
+    expect(detector.update(widescreen({ drop: 0.9 }))).toEqual({ zone: 0, duck: false });
+    expect(detector.update(widescreen({ drop: 0.9 }))).toEqual({ zone: 0, duck: true });
+  });
 });

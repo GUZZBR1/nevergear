@@ -1,7 +1,7 @@
 import type { PunchKind, PunchMeasurement, PunchTargetZone, PunchTrajectorySample } from '@nevergear/spatial-core';
 import { clamp } from './math';
 
-export interface PunchClassification {
+interface PunchClassification {
   readonly punchKind: PunchKind;
   readonly targetZone: PunchTargetZone;
   /** Distance to the nearest decision boundary mapped to 0..1; intentionally conservative. */

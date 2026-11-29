@@ -11,7 +11,7 @@ import { GameLoop } from '../core/GameLoop';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createSkyDome } from '../core/scenery';
 import { type BiomeSpec, biomeAt } from './biomes';
-import { createThrottledHudPublisher, type HudFeedback } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type HudFeedback } from '../core/hud';
 import { awardText, SHAKE_DURATION_S, shakeOffset } from './feedback';
 import { applySprint, applyStep, easeSpeed, type Gait, gaitFor, inputFreshness, nextPace, type Pace, stumble } from './gait';
 import { HurdleFlow, type ItemKind, RUNNER_Z } from './hurdleFlow';
@@ -30,8 +30,6 @@ export interface GameHudState { score: number; label: string; speed01: number; s
 type Item = { group: THREE.Group; kind: ItemKind; lane: number; z: number; passed: boolean };
 type BiomeColor = Exclude<keyof BiomeSpec, 'id' | 'endDistance' | 'props'>;
 const RANKING_KEY = 'nevergear-track-ranking';
-/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
-const HUD_MIN_INTERVAL_MS = 80;
 const GAIT_STATUS: Record<Gait, { pt: string; en: string }> = {
   idle: { pt: 'Parado', en: 'Standing' },
   walk: { pt: 'Andando', en: 'Walking' },
@@ -405,7 +403,8 @@ export class TrackGame {
     const label = String(score).padStart(5, '0');
     this.hudPublisher.publish(
       { score, label, speed01: speed, status: this.status, feedback: this.feedback, combo, banner, result: this.result },
-      immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs,
+      this.loop.simulationClockMs,
+      immediate ? { immediate: true } : undefined,
     );
   }
 

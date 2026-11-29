@@ -212,8 +212,16 @@ export class HandClient {
     this.activeDelegate = undefined;
     this.lastTimestamp = undefined;
     this.finishInitialization(new Error('Hand Landmarker foi descartado durante a inicialização.'));
-    worker?.postMessage({ type: 'DISPOSE' } satisfies HandWorkerRequest);
-    worker?.terminate();
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      try {
+        worker.postMessage({ type: 'DISPOSE' } satisfies HandWorkerRequest);
+      } catch {
+        // Ignore postMessage failure if the worker already terminated.
+      }
+      worker.terminate();
+    }
     this.releaseFrame(this.inFlight?.requestId);
     this.initPromise = undefined;
     this.callbacks = undefined;
@@ -245,6 +253,8 @@ export class HandClient {
     this.ready = false;
     this.activeDelegate = undefined;
     this.initPromise = undefined;
+    worker.onmessage = null;
+    worker.onerror = null;
     worker.terminate();
   }
 }

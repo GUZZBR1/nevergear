@@ -5,7 +5,7 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createThrottledHudPublisher, type HudBanner, type HudFeedback, type HudLearn } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type HudBanner, type HudFeedback, type HudLearn } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
 import { COUNTDOWN_S, formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED, WARMUP_S } from './race';
@@ -36,8 +36,6 @@ export interface AthleticsHudState {
 const INTRO_S = 2.2;
 const CHASE_RATE = 6;
 const RECORDS_KEY = 'nevergear-athletics-records';
-/** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
-const HUD_MIN_INTERVAL_MS = 80;
 /** The player runs in lane 1; the rivals, in this order, in lanes 2 to 4. */
 const RIVAL_STYLES = [
   { shirt: 0xe8604c, accent: 0x8b2c31, shoes: 0xffd1a1, stride: 0.92 },
@@ -79,7 +77,7 @@ export function measuredPhaseAt(reading: Pick<LocomotionReading, 'stepPhaseRad' 
 
 /**
  * The athletics race: the Athletics HD stadium, Mii and chase camera, driven only by how hard the
- * player runs in front of the camera (`setEffort`). Rules live in `Race`; this class draws them.
+ * player runs in front of the camera (`setLocomotion`). Rules live in `Race`; this class draws them.
  */
 export class AthleticsGame {
   private language: Lang;
@@ -169,8 +167,6 @@ export class AthleticsGame {
 
   /** Played with the body only. */
   onKey(): void {}
-
-  setEffort(effort: number, sampleAtMs?: number | null): void { this.race.setEffort(effort, sampleAtMs); }
 
   setLocomotion(reading: LocomotionReading): void {
     if (this.latestLocomotion && reading.measuredAtMs < this.latestLocomotion.measuredAtMs) return;
@@ -349,7 +345,7 @@ export class AthleticsGame {
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',
     };
-    this.hudPublisher.publish(state, immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs);
+    this.hudPublisher.publish(state, this.loop.simulationClockMs, immediate ? { immediate: true } : undefined);
   }
 
   dispose(): void {
