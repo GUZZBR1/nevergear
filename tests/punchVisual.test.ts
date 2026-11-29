@@ -61,3 +61,15 @@ describe('PunchVisual', () => {
     expect(visual.held('left')).toBe(true);
   });
 });
+
+describe('PunchVisual rejection', () => {
+  it('releases a waiting glove at once, and says whether one was waiting', () => {
+    const visual = new PunchVisual();
+    visual.throw('left', true);
+    run(visual, 0.2);
+    expect(visual.miss('left')).toBe(true);
+    expect(visual.miss('left')).toBe(false);
+    expect(run(visual, PUNCH_ANIM_S)).toBe(0);
+    expect(visual.active).toBeUndefined();
+  });
+});

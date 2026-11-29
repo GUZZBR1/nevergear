@@ -10,6 +10,7 @@ const GUARD_GIVE_UP_S = 8;
 export const SETTLE_S = 1.2;
 const GUARD_S = 0.8;
 export const PUNCHES_NEEDED = 5;
+const WRONG_HANDS_ACCEPTED_AT = 3;
 export const DODGE_HOLD_S = 0.4;
 /** The closing test: warned attacks, each answered by any dodge inside its window. */
 export const PROOF_ATTACKS = 3;
@@ -56,6 +57,7 @@ export class BoxingTutorial {
   private stepS = 0;
   private heldS = 0;
   private punches = 0;
+  private wrongHands = 0;
   private leadHand: Hand | undefined;
   private proofDodged = 0;
   private proofJudged = 0;
@@ -142,7 +144,9 @@ export class BoxingTutorial {
   /** A confirmed punch trains the reach on its own hand; one seen during a defense step is a negative sample. */
   punch(hand?: Hand, measurement?: PunchMeasurement): TutorialPunchResult {
     if (this.step === 'punch') {
-      if (hand && this.leadHand && hand !== this.nextPunchHand) return 'wrong-hand';
+      // An arm the camera reads badly must not hold the player here: insistence has a limit.
+      if (hand && this.leadHand && hand !== this.nextPunchHand && ++this.wrongHands < WRONG_HANDS_ACCEPTED_AT) return 'wrong-hand';
+      this.wrongHands = 0;
       if (hand && this.punches === 0) this.leadHand = hand;
       this.punches += 1;
       const travel = measurement?.forwardTravel;
@@ -218,7 +222,7 @@ export class BoxingTutorial {
 
   private resetStep(): void {
     this.stepS = this.heldS = 0;
-    this.proofDodged = this.proofJudged = this.punches = 0;
+    this.proofDodged = this.proofJudged = this.punches = this.wrongHands = 0;
     this.dodgedThisAttack = false;
   }
 }

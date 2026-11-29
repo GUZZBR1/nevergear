@@ -54,6 +54,13 @@ export class PunchVisual {
     return true;
   }
 
+  /** The punch was ruled out: a waiting glove starts back now. True when one was waiting. */
+  miss(hand: Hand): boolean {
+    if (!this.held(hand)) return false;
+    this.gloves[hand].waitS = undefined;
+    return true;
+  }
+
   /** True when a glove gave up waiting during this step: the punch was never confirmed. */
   advance(dtS: number): boolean {
     let missed = false;

@@ -433,6 +433,7 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
+  private readonly rejections: Record<Hand, number> = { left: 0, right: 0 };
   private avatar: AvatarPose | undefined;
   private avatarAtMs = Number.NEGATIVE_INFINITY;
   private opponentHitS = 0;
@@ -677,6 +678,10 @@ export class BoxingGame {
     }
 
     if (event.type === 'punch-rejected') {
+      if (this.mode === 'fight' || this.mode === 'bag') {
+        this.rejectPunch(event.hand, event.reason);
+        return;
+      }
       const tutorial = this.tutorial;
       if (this.mode !== 'tutorial' || !tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
       const attempt = tutorial.punchAttempt(event.hand, event.reason, event.measurement);
@@ -755,6 +760,17 @@ export class BoxingGame {
     } else {
       this.landPunch(event.hand, event.power01, atMs, applyLatePunch, kind, target, onsetMs, role);
     }
+  }
+
+  /** Air for a punch ruled out; a second one in a row from the same arm also says why. */
+  private rejectPunch(hand: Hand, reason: 'reach' | 'extension'): void {
+    if (!this.punchingActive() || !this.punchVisual.miss(hand)) return;
+    this.audio?.whoosh(0.2);
+    this.rejections[hand] += 1;
+    if (this.rejections[hand] < 2) return;
+    this.rejections[hand] = 0;
+    this.setFeedback(reason === 'reach' ? 'LEVE O PUNHO MAIS LONGE' : 'ESTIQUE MAIS O BRAÇO', 'neutral');
+    this.publishHud(true);
   }
 
   onKey(key: string): void {
@@ -906,6 +922,7 @@ export class BoxingGame {
 
   /** A verdict on this hand: the waiting glove is released, or thrown again if it is already back. */
   private landGlove(hand: Hand): void {
+    this.rejections[hand] = 0;
     if (this.punchVisual.land(hand)) this.playerBoxer.setState('ready');
   }
 

@@ -1008,3 +1008,24 @@ describe('BoxingGame defense by attack', () => {
     game.dispose();
   });
 });
+
+describe('BoxingGame rejected punches in a fight', () => {
+  const onset = (id: number): SportActionEvent => ({ id, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'right' });
+  const rejected = (): SportActionEvent => ({
+    id: 90, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-rejected',
+    hand: 'right', reason: 'reach', onsetTimestampMs: wallMs, measurement: {} as never,
+  });
+
+  it('drops the glove at once and explains after the second miss in a row', () => {
+    const { game, run, read } = start();
+    run(0.1);
+    game.onAction(onset(1));
+    game.onAction(rejected());
+    expect(read().feedback?.text).toBeUndefined();
+    run(0.4);
+    game.onAction(onset(2));
+    game.onAction(rejected());
+    expect(read().feedback?.text).toBe('LEVE O PUNHO MAIS LONGE');
+    game.dispose();
+  });
+});
