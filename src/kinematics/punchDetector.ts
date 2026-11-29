@@ -215,7 +215,11 @@ function radialSpeed(samples: readonly PunchTrajectorySample[], dt: number): num
   return (offset.lateral * velocity.lateral + offset.vertical * velocity.vertical + offset.forward * velocity.forward) / radius;
 }
 
-function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number): boolean {
+/**
+ * `closing` says the trajectory is complete. A hook is only judged then: any arm opening passes
+ * through a bent elbow on the way, and one that ends straight was never a hook.
+ */
+function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number, closing: boolean): boolean {
   const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
   const straight = metrics.forwardTravel >= minForwardTravel && extended;
   const hook = metrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
@@ -226,7 +230,7 @@ function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number
   const uppercut = metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.maxElbowCosine >= 0.05;
-  return straight || hook || uppercut;
+  return straight || uppercut || (closing && hook);
 }
 
 /** Wrist position projected onto the frozen onset basis, in shoulder widths; forward toward camera. */
@@ -497,7 +501,7 @@ export class PunchDetector {
         || metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise;
       pending.sawExtension ||= extended;
       pending.sawTravel ||= travelled;
-      if (ageMs <= PUNCH_THRESHOLDS.maxDurationMs && confirmsTrajectory(metrics, this.minTravel)) pending.reached = true;
+      if (ageMs <= PUNCH_THRESHOLDS.maxDurationMs && confirmsTrajectory(metrics, this.minTravel, false)) pending.reached = true;
       const radialVelocity = radialSpeed(pending.samples, dt);
       const retracting = radialVelocity <= PUNCH_THRESHOLDS.retractingRadialSpeed;
       if (retracting) pending.retractingSinceMs ??= time;
@@ -510,7 +514,7 @@ export class PunchDetector {
 
       if (!pending.reached) {
         // The same axis-aware trajectory gate is evaluated at closure to admit peaks between frames.
-        pending.reached = confirmsTrajectory(metrics, this.minTravel);
+        pending.reached = confirmsTrajectory(metrics, this.minTravel, true);
       }
       if (ageMs >= PUNCH_THRESHOLDS.maxDurationMs && !pending.reached) this.timedOut += 1;
       if (!pending.sawExtension) this.missingExtension += 1;

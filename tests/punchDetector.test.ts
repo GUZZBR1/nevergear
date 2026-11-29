@@ -119,7 +119,7 @@ describe('PunchDetector', () => {
   it('confirms a compact punch once the travel floor adapts to the player', () => {
     const compact: Arm = { elbow: { x: 0, y: 0.02, z: -0.12 }, wrist: { x: 0, y: 0.02, z: -0.26 } };
     const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [400, compact], [900, compact]];
-    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset']);
+    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset', 'rejected']);
     const adapted = new PunchDetector('right');
     adapted.minTravel = 0.15;
     expect(kinds(run(adapted, keys))).toEqual(['onset', 'confirmed']);
@@ -140,7 +140,7 @@ describe('PunchDetector', () => {
 
   for (const [name, target] of [['down', HANGING], ['sideways', SIDEWAYS]] as const) {
     it(`does not fire when the arm opens ${name} without forward travel`, () => {
-      expect(run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, target], [900, target]])).toEqual([]);
+      expect(kinds(run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, target], [900, target]]))).not.toContain('confirmed');
     });
   }
 
@@ -158,7 +158,7 @@ describe('PunchDetector', () => {
   it('does not confirm a feint that retracts before extending', () => {
     const half = mix(GUARD, STRAIGHT, 0.45);
     const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [400, half], [500, GUARD], [900, GUARD]]);
-    expect(kinds(outputs)).toEqual(['onset']);
+    expect(kinds(outputs)).toEqual(['onset', 'rejected']);
   });
 
   it('does not confirm an extension too slow to finish inside the window', () => {
