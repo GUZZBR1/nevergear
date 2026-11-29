@@ -128,6 +128,7 @@ export default function GameplayVideo({ sport, name }: GameplayVideoProps) {
                 : tr(`Pausar vídeo de ${title}`, `Pause the ${title} video`)
             }
             className="gameplay-video-control"
+            data-paused={pausedByUser}
             type="button"
             onClick={togglePlayback}
           >
