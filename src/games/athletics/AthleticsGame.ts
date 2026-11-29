@@ -5,10 +5,10 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createThrottledHudPublisher, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type HudBanner, type HudFeedback, type HudLearn } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
-import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED } from './race';
+import { COUNTDOWN_S, formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED, WARMUP_S } from './race';
 import { buildStadium, type Stadium } from './stadiumScene';
 import { RaceEffects } from './raceEffects';
 import { LANE_WIDTH, R_RUN, sampleTrack, type TrackSample } from './trackCurve';
@@ -21,7 +21,9 @@ export interface AthleticsHudState {
   label: string;
   speed01: number;
   status: string;
-  banner?: { title: string; detail?: string };
+  banner?: HudBanner;
+  /** Warm-up progress. */
+  learn?: HudLearn;
   feedback?: HudFeedback;
   finished?: { title: string; detail: string; standings: { name: string; time: string; you: boolean; status: 'confirmed' | 'estimated'; place: number }[]; standingsFinal: boolean; restart01: number };
   energy?: { value01: number; label: string; coaching?: string };
@@ -44,6 +46,8 @@ const RIVAL_STYLES = [
 ] as const;
 /** Arms and legs keep moving during the warm-up, so the player sees the Mii copy them on the spot. */
 const WARMUP_STRIDE_SPEED = 7;
+/** How long the praise for a good warm-up stays over the start of the countdown. */
+const PRAISE_S = 0.9;
 
 /** What it takes to draw one athlete; the player and the rivals share it. */
 interface Athlete {
@@ -287,19 +291,35 @@ export class AthleticsGame {
     this.record = { best: result.best, isNew: result.isNew };
   }
 
+  /** One instruction at a time; the running guide stays from framing to the end of the warm-up. */
+  private banner(): HudBanner | undefined {
+    const { race } = this;
+    const text = (portuguese: string, english: string) => gameText(this.language, portuguese, english);
+    const guide = { cue: 'run', tone: 'rhythm' } as const;
+    if (race.phase === 'framing') {
+      // Not the success colour nor its words: nothing has been learned yet.
+      const framing = { cue: 'run', tone: 'defense', lost: true } as const;
+      return race.advice === undefined
+        ? { ...framing, title: text('Boa posição', 'Good position'), detail: text('Fique aí', 'Stay there') }
+        : { ...framing, title: text('Ajuste a câmera', 'Adjust the camera'), detail: race.displayAdvice ?? text('Ligue a câmera para correr', 'Turn on the camera to race') };
+    }
+    if (race.phase === 'warmup') {
+      // The race's clock keeps going while the player is out of view: only the guide stops.
+      const reframe = race.advice === NO_BODY_ADVICE ? race.displayAdvice! : race.handsOutOfView ? text('Mostre as mãos na câmera', 'Keep your hands in view') : undefined;
+      return { ...guide, title: text('Corra no lugar!', 'Run in place!'), detail: reframe ?? text('Repita o movimento.', 'Copy the movement.'), lost: reframe !== undefined };
+    }
+    if (this.introTime < INTRO_S || race.phase !== 'countdown') return undefined;
+    const count = { title: String(Math.ceil(race.countdown)), detail: text('Pare. Corra quando zerar', 'Stop. Run when the countdown ends') };
+    return race.calibrated && race.countdown > COUNTDOWN_S - PRAISE_S
+      ? { cue: 'run', tone: 'ready', title: text('Muito bem!', 'Great!'), detail: count.detail, done: true }
+      : count;
+  }
+
   /** `immediate` skips the rate limit for a moment the player must see at once. */
   private publishHud(immediate = false): void {
     const { race } = this;
     const metres = Math.min(race.goal, Math.floor(race.distance));
-    const banner = this.introTime < INTRO_S && race.phase !== 'framing' && race.phase !== 'warmup'
-      ? undefined
-      : race.phase === 'framing'
-        ? race.advice === undefined
-          ? { title: gameText(this.language, 'Ótimo!', 'Great!'), detail: gameText(this.language, 'Fique aí', 'Stay there') }
-          : { title: gameText(this.language, 'Ajuste a câmera', 'Adjust the camera'), detail: race.displayAdvice ?? gameText(this.language, 'Ligue a câmera para correr', 'Turn on the camera to race') }
-        : race.phase === 'warmup'
-          ? { title: gameText(this.language, 'CORRA COM TUDO!', 'RUN YOUR BEST!'), detail: `${race.retries ? gameText(this.language, 'Não senti você correr. De novo', 'I did not detect your run. Try again') : gameText(this.language, 'Aquecimento: mantenha o ritmo até o fim', 'Warm-up: keep your pace until the end')} · ${Math.ceil(race.warmupLeft)}` }
-          : race.phase === 'countdown' ? { title: String(Math.ceil(race.countdown)), detail: gameText(this.language, 'Pare. Corra quando zerar', 'Stop. Run when the countdown ends') } : undefined;
+    const banner = this.banner();
     const record = this.record?.isNew
       ? gameText(this.language, 'Novo recorde pessoal!', 'New personal record!')
       : this.record ? `${gameText(this.language, 'Recorde pessoal', 'Personal record')}: ${formatTime(this.record.best)}` : '';
@@ -324,6 +344,7 @@ export class AthleticsGame {
       ] : undefined,
       status: race.phase === 'racing' ? `${placeLabel(race.place, this.language)} · ${metres} / ${race.goal} m` : race.phase === 'finished' ? gameText(this.language, 'Chegada!', 'Finish!') : gameText(this.language, 'Corra no lugar, mexendo os braços', 'Run in place and swing your arms'),
       banner,
+      learn: race.phase === 'warmup' ? { progress01: Math.round(Math.max(0, Math.min(1, 1 - race.warmupLeft / WARMUP_S)) * 50) / 50, step: 1, steps: 1, matching: race.energy01 >= 1 } : undefined,
       feedback: this.feedback,
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',

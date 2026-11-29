@@ -1,14 +1,13 @@
 import { GOALS, type Goal } from '../games/athletics/race';
-import { BOXING_MODES } from '../games/boxing/boxingModes';
 import { OPPONENT_PROFILES } from '../games/boxing/opponentProfiles';
 import type { BoxingSetup } from '../games/boxing/boxingSetup';
 import type { Sport } from './GameCanvas';
-import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
+import { HUD_TEXT } from './hudText';
 import { useLang, type Bilingual } from '../i18n';
 
 const GAMES: Record<Sport, { name: Bilingual; tagline: Bilingual; howTo: Bilingual }> = {
   track: { name: { pt: 'Corrida', en: 'Track' }, tagline: { pt: 'Arena de corrida', en: 'Track arena' }, howTo: { pt: 'Corra no lugar, pule e incline o corpo para trocar de raia', en: 'Run in place, jump, and lean to change lanes' } },
-  athletics: { name: { pt: 'Atletismo', en: 'Athletics' }, tagline: { pt: 'Estádio Resort', en: 'Resort Stadium' }, howTo: { pt: 'Corra no lugar: quanto mais intensa a corrida, mais rápido o seu Mii', en: 'Run in place. The faster you run, the faster your Mii moves' } },
+  athletics: { name: { pt: 'Atletismo', en: 'Athletics' }, tagline: { pt: 'Estádio Resort', en: 'Resort Stadium' }, howTo: { pt: 'Corra no lugar: quanto mais intensa a corrida, mais rápido o seu Kwi', en: 'Run in place. The faster you run, the faster your Kwi moves' } },
   tennis: { name: { pt: 'Tênis', en: 'Tennis' }, tagline: { pt: 'Quadra central', en: 'Center court' }, howTo: { pt: 'Balance o braço como uma raquete para rebater', en: 'Swing your arm like a racket to hit the ball' } },
   boxing: { name: { pt: 'Boxe', en: 'Boxing' }, tagline: { pt: 'Noite de luta', en: 'Fight night' }, howTo: { pt: 'Soque para a frente, levante a guarda e incline o corpo para esquivar', en: 'Punch forward, raise your guard, and lean to dodge' } },
 };
@@ -27,9 +26,7 @@ interface Props {
 export function GameLobby({ sport, goal, onGoal, boxingSetup, onBoxingSetup, onPlay, onBack }: Props) {
   const { lang, tr } = useLang();
   const game = GAMES[sport];
-  const controls = sport === 'boxing' && (boxingSetup.mode === 'bag' || boxingSetup.mode === 'dodge')
-    ? BOXING_TRAINING_CONTROLS[boxingSetup.mode][lang]
-    : HUD_TEXT[sport].controls[lang];
+  const controls = HUD_TEXT[sport].controls[lang];
 
   const option = <T,>(label: string, choices: { value: T; text: string }[], selected: T, pick: (value: T) => void) =>
     <fieldset className="lobby-options">
@@ -50,8 +47,7 @@ export function GameLobby({ sport, goal, onGoal, boxingSetup, onBoxingSetup, onP
           <p>{game.howTo[lang]}.</p>
           <p className="lobby-keys">{tr('Controles', 'Controls')}: {controls}</p>
           {sport === 'athletics' && option(tr('Distância', 'Distance'), GOALS.map((metres) => ({ value: metres, text: `${metres} m` })), goal, onGoal)}
-          {sport === 'boxing' && option(tr('Modo', 'Mode'), BOXING_MODES.map((mode) => ({ value: mode.id, text: lang === 'pt' ? mode.label : mode.labelEn })), boxingSetup.mode, (mode) => onBoxingSetup({ ...boxingSetup, mode }))}
-          {sport === 'boxing' && boxingSetup.mode === 'fight' && option(tr('Adversário', 'Opponent'), OPPONENT_PROFILES.map((profile) => ({ value: profile.id, text: lang === 'pt' ? profile.label : profile.labelEn })), boxingSetup.opponent, (opponent) => onBoxingSetup({ ...boxingSetup, opponent }))}
+          {sport === 'boxing' && option(tr('Adversário', 'Opponent'), OPPONENT_PROFILES.map((profile) => ({ value: profile.id, text: lang === 'pt' ? profile.label : profile.labelEn })), boxingSetup.opponent, (opponent) => onBoxingSetup({ mode: 'fight', opponent }))}
         </div>
       </div>
       <LobbyActions onPlay={onPlay} onBack={onBack} />

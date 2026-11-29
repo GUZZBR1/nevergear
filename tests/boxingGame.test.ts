@@ -216,7 +216,7 @@ describe('BoxingGame', () => {
     internals.tutorial.index = 3;
     internals.loop.simulationClockMs = 20_000;
     expect(read()).toMatchObject({
-      banner: { title: 'Now to the right' },
+      banner: { title: 'LEAN RIGHT!' },
       notice: 'Slow camera: close other programs',
     });
     game.dispose();
@@ -758,9 +758,61 @@ describe('BoxingGame tutorial mode', () => {
     run(1.6);
     const hud = read();
     expect(hud.label).toBe('100 × 100');
-    expect(hud.banner?.title).toBe('Defesa: punhos no rosto');
-    expect(hud.learn).toMatchObject({ step: 1, steps: 6 });
+    expect(hud.banner).toMatchObject({ title: 'DEFENDA!', cue: 'guard', tone: 'defense' });
+    expect(hud.learn).toMatchObject({ step: 1, steps: 6, skip01: 0 });
     expect(hud.learn!.progress01).toBeGreaterThan(0);
+  });
+
+  it('holds a step until the player does it, then celebrates', () => {
+    const idle = warmup();
+    idle.run(40);
+    expect(idle.read().learn).toMatchObject({ step: 1 });
+    expect(idle.read().feedback).toBeUndefined();
+    const doing = warmup();
+    doing.game.setGuard(true);
+    doing.run(2.5);
+    expect(doing.read().feedback?.text).toBe('APRENDI!');
+  });
+
+  it('lets a keyboard player punch through the warm-up', () => {
+    const { game, run, read } = warmup();
+    game.onKey('q');
+    run(5);
+    game.onKeyUp('q');
+    expect(read().learn).toMatchObject({ step: 2 });
+    for (let i = 0; i < 12 && read().learn?.step === 2; i += 1) {
+      game.onKey('e');
+      run(1);
+    }
+    expect(read().learn).toMatchObject({ step: 3 });
+  });
+
+  it('says why nothing counts while the hips are out of view', () => {
+    const { game, run, read } = warmup();
+    run(5);
+    game.setHipsHidden(true, 0);
+    game.setHipsHidden(true, 5000);
+    run(0.5);
+    expect(read().banner).toMatchObject({ title: 'DEFENDA!', detail: 'Afaste-se um pouco: mostre os quadris', lost: true });
+  });
+
+  it('pauses the guide, keeping the step, when the camera loses the player', () => {
+    const { game, run, read } = warmup();
+    game.setTracking('TRACKING');
+    run(5);
+    game.setTracking('SEM POSE');
+    run(3);
+    expect(read('SEM POSE').banner).toMatchObject({ title: 'PAUSA', cue: 'guard', lost: true });
+    expect(read('SEM POSE').learn).toBeUndefined();
+  });
+
+  it('skips from the button with the same hand-over as the gesture', () => {
+    const { game, run, travels, finished } = warmup();
+    run(0.5);
+    game.skipTutorial();
+    run(10);
+    expect(travels).toEqual([0.15, 0.25]);
+    expect(finished()).toBeGreaterThanOrEqual(1);
   });
 
   it('hands over to the fight once, after skipping, with the untuned punch travel', () => {

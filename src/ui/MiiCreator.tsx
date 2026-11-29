@@ -134,12 +134,12 @@ function MiiPreview({ spec, lang }: { spec: MiiFaceSpec; lang: Lang }) {
 
   return (
     <>
-      <div ref={hostRef} className="mii-preview" role="img" aria-label={lang === 'pt' ? 'Prévia 3D do Mii' : '3D Mii preview'} hidden={webglError} />
+      <div ref={hostRef} className="mii-preview" role="img" aria-label={lang === 'pt' ? 'Prévia 3D do Kwi' : '3D Kwi preview'} hidden={webglError} />
       {webglError && (
         <p role="alert" style={{ maxWidth: 320, padding: '0 16px', textAlign: 'center' }}>
           {lang === 'pt'
-            ? 'Prévia 3D indisponível: o navegador não conseguiu iniciar o WebGL. Você ainda pode editar e salvar o Mii normalmente.'
-            : 'The 3D preview is unavailable because the browser could not start WebGL. You can still edit and save your Mii.'}
+            ? 'Prévia 3D indisponível: o navegador não conseguiu iniciar o WebGL. Você ainda pode editar e salvar o Kwi normalmente.'
+            : 'The 3D preview is unavailable because the browser could not start WebGL. You can still edit and save your Kwi.'}
         </p>
       )}
     </>
@@ -241,9 +241,9 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <section className="menu mii-editor" aria-label={tr('Editor de Mii', 'Mii editor')}>
+    <section className="menu mii-editor" aria-label={tr('Editor de Kwi', 'Kwi editor')}>
       <header className="menu-header">
-        <h1>{tr('Editor de Mii', 'Mii editor')}</h1>
+        <h1>{tr('Editor de Kwi', 'Kwi editor')}</h1>
         <button type="button" className="logo-btn" onClick={onClose} aria-label={tr('Voltar ao menu de jogos', 'Return to the game menu')}>
           <span className="logo">
             <img className="brand-logo" src="/images/nevergear-logo.webp" alt="Nevergear" width={1200} height={234} /> <i>Sports</i>

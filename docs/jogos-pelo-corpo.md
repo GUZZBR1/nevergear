@@ -78,11 +78,11 @@ shot direction comes from the **timing** of the swing (early crosses the court, 
 Current state:
 
 - Court with service boxes and second-serve rules, games-and-points scoreboard, best of 3 games.
-- Starts with a **court warm-up** (`tutorial.ts`): 3 swings, 2 from the other side, 2 tosses, and 2 serves. Each step advances when recognized; with no progress, it explains the step at 10 s and moves on at 22 s; raising both hands skips. It learns the player’s **racket hand** and **swing size** (between 1.6 and 1.9 shoulder widths, never stricter than the default). Only on the first game; “play again” skips the warm-up.
+- Starts with a **court warm-up** (`tutorial.ts`): 3 swings, 2 from the other side, 2 tosses, and 2 serves. Each step advances only when recognized; with no progress, it explains the step at 10 s; raising both hands or the skip button skips the whole warm-up. It learns the player’s **racket hand** and **swing size** (between 1.6 and 1.9 shoulder widths, never stricter than the default). Only on the first game; “play again” skips the warm-up.
 - Grass stadium with stands, crowd, and trees (`stadium.ts`), and a low camera behind the player.
 - Mii-style tennis players, with loose hands and oversized rackets (`athlete.ts`).
 - Generous hit window (±0.5 s) and a slow ball, with a **closing ground ring** to signal when to hit.
-- Swing arc and trail, flash and shake on impact, racket sound, a crowd that jumps and applauds, and score announcements spoken by the browser (`effects.ts`, `audio.ts`).
+- Swing arc and trail, flash and shake on impact, racket sound, and a crowd that jumps and applauds (`effects.ts`, `audio.ts`).
 - **Serves cannot be missed**: any swing during the toss lands in the correct box; timing only changes power and angle.
 - Forehand and backhand **look different**: the character stands beside the ball and draws the racket back on that side, the swing comes from the recognized side, the trail is yellow (forehand) or blue (backhand), and the shot name appears.
 - **Two-gesture serve**: raising the **free hand** tosses the ball immediately, and the racket hand serves. The racket hand is learned from returns (right-handed until evidence says otherwise) and never tosses. The ball waits 2.6 s. One recording measured a natural toss of 0.4–0.7 s, too short to require the hand to remain still.
@@ -107,7 +107,7 @@ People who swing shorter or more slowly may still not be detected.
 
 ## 5. Boxing
 
-The lobby offers four modes: **Tutorial**, **Fight**, **Punching Bag**, and **Dodge**. Fight mode also lets the player choose an opponent profile. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Its instructions can be skipped with the raise-both-hands gesture. Training modes and the fight use the same pose pipeline.
+The lobby only asks for an opponent profile. The first match opens with the tutorial and then goes to the fight; the punching bag and dodge modes remain in the code but have no entry in the menu. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Each step waits for the movement (explaining it after 9 s); the raise-both-hands gesture or the skip button skips the warm-up. Training modes and the fight use the same pose pipeline.
 
 Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. Boxing also accepts keyboard input: **E** punches, **Q** blocks while held, **C** ducks while held, **← / →** dodge, and **W / A / S / D** move. The lobby displays mode-specific controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
 

@@ -8,6 +8,35 @@ export interface HudFeedback {
   kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral';
 }
 
+/** Which movement a warm-up banner asks for; the UI draws a pictogram for it. */
+export type TutorialCueKind = 'guard' | 'punch' | 'left' | 'right' | 'duck' | 'proof' | 'swing-forehand' | 'swing-backhand' | 'toss' | 'serve' | 'run';
+export type TutorialTone = 'defense' | 'attack' | 'dodge' | 'timing' | 'rhythm' | 'ready';
+
+export interface HudBanner {
+  title: string;
+  detail?: string;
+  cue?: TutorialCueKind;
+  tone?: TutorialTone;
+  /** Show the pictogram for the other hand than its default, the right one. */
+  mirror?: boolean;
+  /** The game cannot read the player right now: the guide pauses. */
+  lost?: boolean;
+  /** The movement was learned: the guide turns green and the banner leaves. */
+  done?: boolean;
+}
+
+export interface HudLearn {
+  progress01: number;
+  step: number;
+  steps: number;
+  /** The raise-both-hands skip gesture, 0–1; absent when the warm-up cannot be skipped. */
+  skip01?: number;
+  /** Time to the instant of action, 0–1; drives the approach ring. */
+  timing01?: number;
+  /** The movement is being read this instant; absent when a game only knows its progress. */
+  matching?: boolean;
+}
+
 export interface GameHudState {
   score: number;
   label: string;
@@ -15,7 +44,8 @@ export interface GameHudState {
   status: string;
   feedback?: HudFeedback;
   /** Large instruction over the court. */
-  banner?: { title: string; detail?: string };
+  banner?: HudBanner;
+  learn?: HudLearn;
   /** Secondary, persistent context that must not replace the current instruction. */
   notice?: string;
   tennis?: {

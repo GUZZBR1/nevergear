@@ -164,7 +164,7 @@ it('learns a bounded placement tendency only from observed non-central shots', a
 
 it('replays a stroke through the opponent contact with identical seeded result and audio', () => {
   const run = (delayMs: number) => {
-    const audio = { racket: vi.fn(), bounce: vi.fn(), failure: vi.fn(), success: vi.fn(), say: vi.fn(), milestone: vi.fn(), cheer: vi.fn() };
+    const audio = { racket: vi.fn(), bounce: vi.fn(), failure: vi.fn(), success: vi.fn(), milestone: vi.fn(), cheer: vi.fn() };
     const game = new TennisGame(document.createElement('canvas'), () => {}, audio as never, { randomSeed: 1234 });
     const state = game as unknown as Internals;
     const hit = createBall({ x: 0.4, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
@@ -200,7 +200,7 @@ it('replays a stroke through the opponent contact with identical seeded result a
 
 it('commits a replayed out point once with the same score and audio', () => {
   const run = (delayMs: number) => {
-    const audio = { racket: vi.fn(), bounce: vi.fn(), failure: vi.fn(), success: vi.fn(), say: vi.fn(), milestone: vi.fn(), cheer: vi.fn() };
+    const audio = { racket: vi.fn(), bounce: vi.fn(), failure: vi.fn(), success: vi.fn(), milestone: vi.fn(), cheer: vi.fn() };
     const game = new TennisGame(document.createElement('canvas'), () => {}, audio as never, { randomSeed: 99 });
     const state = game as unknown as Internals & { score: { points: { player: number; opponent: number } } };
     const hit = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
@@ -218,7 +218,7 @@ it('commits a replayed out point once with the same score and audio', () => {
       state.stepAvatars(1 / 60, now);
       state.stepBall(1 / 60, now);
     }
-    const result = { points: state.score.points, phase: state.phase.kind, failure: audio.failure.mock.calls.length, say: audio.say.mock.calls.length };
+    const result = { points: state.score.points, phase: state.phase.kind, failure: audio.failure.mock.calls.length };
     game.dispose();
     return result;
   };
@@ -226,7 +226,6 @@ it('commits a replayed out point once with the same score and audio', () => {
   const delayed = run(1000);
   expect(immediate.points.opponent).toBe(1);
   expect(immediate.failure).toBe(1);
-  expect(immediate.say).toBe(1);
   expect(delayed).toEqual(immediate);
 });
 

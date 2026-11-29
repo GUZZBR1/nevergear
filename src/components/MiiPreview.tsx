@@ -82,7 +82,7 @@ export default function MiiPreview({ mii, greet = false }: { mii: SiteMii; greet
       ref={hostRef}
       className="mii-preview"
       role="img"
-      aria-label={tr(`Prévia 3D do Mii ${mii.name}`, `3D preview of Mii ${mii.name}`)}
+      aria-label={tr(`Prévia 3D do Kwi ${mii.name}`, `3D preview of Kwi ${mii.name}`)}
     >
       {failed && <p>{tr('Prévia 3D indisponível sem WebGL.', '3D preview needs WebGL.')}</p>}
     </div>
