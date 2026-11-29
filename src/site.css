@@ -233,7 +233,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid #1a8fc4; outline-offs
 .archive-card:hover .archive-source, .archive-card:focus-visible .archive-source { color: var(--ink); }
 .games-showcase { overflow: hidden; position: relative; width: 100%; margin: 108svh 0 0; padding: 72px clamp(18px, 5vw, 72px) 96px; text-align: center; }
 .games-showcase h2 { margin: 0 0 36px; font-size: clamp(28px, 4vw, 44px); }
-.games-showcase ul { display: grid; max-width: 1560px; gap: clamp(96px, 24vh, 240px); margin: 0 auto 64px; padding: 0; list-style: none; text-align: left; }
+.games-showcase ul { display: grid; max-width: 1560px; --showcase-gap: clamp(96px, 24vh, 240px); gap: var(--showcase-gap); margin: 0 auto 64px; padding: 0; list-style: none; text-align: left; }
 .games-showcase li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: clamp(20px, 11vw, 220px); }
 .games-showcase li:nth-child(even) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .games-showcase li:nth-child(even) .gameplay-video-frame { order: 1; }
@@ -1238,3 +1238,13 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
   .footer-logo:hover::after { background-position: 120% 0; }
   .site-footer[data-seen="false"] :is(.site-footer-content, .site-footer-stage, .footer-bubble) { opacity: 1; transform: none; }
 }
+
+/* Home: 8-bit arrows in the gap below each video card, pointing to the next one. */
+.showcase-arrow { position: absolute; top: 100%; left: 50%; width: min(420px, 80%); height: var(--showcase-gap); translate: -50% 0; overflow: visible; pointer-events: none; }
+.showcase-arrow.is-flipped { scale: -1 1; }
+.sa-body { fill: #e52521; stroke: #000; stroke-width: 1.6; paint-order: stroke; }
+.sa-shine { fill: #ff9c8a; }
+.sa-shade { fill: #8f0f0f; }
+.sa-hop { animation: sa-hop .9s steps(1, end) infinite; }
+@keyframes sa-hop { 0% { transform: translate(1px, -1px); } 34% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { .sa-hop { animation: none; } }
