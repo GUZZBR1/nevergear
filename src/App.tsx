@@ -4,7 +4,7 @@ import { HandClient } from './cv/handClient';
 import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { PhotoTrail } from './cv/diagnostics/photoTrail';
-import { BOXING_RECORDING_SCRIPT, TENNIS_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
+import { BOXING_ARMS_SCRIPT, TENNIS_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
 import { downloadRecording, noteArrival, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
 import { PUNCH_THRESHOLDS } from './kinematics/punchDetector';
 import { HandCursorDetector } from './kinematics/handCursor';
@@ -179,7 +179,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     setRecordingPrompt(undefined);
     const delegate = poseClientRef.current?.delegate;
     if (!recorder?.frameCount || !delegate) return;
-    void downloadRecording(recorder, delegate, sport === 'tennis' ? 'tenis' : sport === 'boxing' ? 'boxe' : 'corrida').catch((error: unknown) => {
+    void downloadRecording(recorder, delegate, sport === 'tennis' ? 'tenis' : sport === 'boxing' ? 'bracos' : 'corrida').catch((error: unknown) => {
       setCameraStatus(error instanceof Error ? error.message : 'Não foi possível salvar a gravação.');
     });
   }, [sport]);
@@ -218,7 +218,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (event.key.toLowerCase() !== 'g' || event.repeat) return;
       if (recorderRef.current) { finishRecording(); return; }
       resetPerception();
-      recorderRef.current = new PoseRecorder([], sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_RECORDING_SCRIPT : undefined);
+      recorderRef.current = new PoseRecorder([], sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_ARMS_SCRIPT : undefined);
       setRecordingPrompt('Gravando…');
     };
     window.addEventListener('keydown', toggle);
