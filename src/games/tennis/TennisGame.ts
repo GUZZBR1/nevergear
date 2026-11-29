@@ -704,23 +704,25 @@ export class TennisGame {
     ballAtPeak: BallState,
     peakMs: number,
     now: number,
-    swingContext: SwingEventContext,
+    swingContext?: SwingEventContext,
     isServe = false,
     wallNow = nowMs(),
     struckAtMs = peakMs,
   ): void {
-    const result = outcome.kind === 'contact' ? 'contact' : outcome.kind === 'whiff' ? 'whiff' : 'ignored';
-    const reason = outcome.kind === 'whiff' ? outcome.reason : outcome.kind === 'ignore' ? 'adjudicator-ignore' : undefined;
-    this.recordSwingAdjudication(
-      swingContext.swing,
-      swingContext.eventId,
-      swingContext.sourcePeakTimestampMs,
-      swingContext.phase,
-      result,
-      reason,
-      outcome,
-      swingContext.source,
-    );
+    if (swingContext) {
+      const result = outcome.kind === 'contact' ? 'contact' : outcome.kind === 'whiff' ? 'whiff' : 'ignored';
+      const reason = outcome.kind === 'whiff' ? outcome.reason : outcome.kind === 'ignore' ? 'adjudicator-ignore' : undefined;
+      this.recordSwingAdjudication(
+        swingContext.swing,
+        swingContext.eventId,
+        swingContext.sourcePeakTimestampMs,
+        swingContext.phase,
+        result,
+        reason,
+        outcome,
+        swingContext.source,
+      );
+    }
     if (outcome.kind === 'ignore') return;
     if (outcome.kind === 'whiff') {
       const labels: Record<typeof outcome.reason, string> = {
