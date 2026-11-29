@@ -100,12 +100,16 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
     facePatch,
     animate(stridePhase, speed01, lean, celebration01 = 0, measuredForm?: RunnerForm) {
       const effort = Math.min(1, speed01 * 1.4);
-      const kneeScale = measuredForm ? 0.45 + measuredForm.kneeLift01 * 1.1 : 1;
-      const armScale = measuredForm ? 0.45 + measuredForm.armSwing01 * 1.1 : 1;
-      const bounceScale = measuredForm ? 0.35 + measuredForm.verticalBounce01 * 1.3 : 1;
-      const swayScale = measuredForm ? 0.35 + measuredForm.lateralSway01 * 1.3 : 1;
-      const elbowBoost = measuredForm ? measuredForm.elbowBend01 * 0.65 : 0;
-      const torsoTwist = measuredForm ? measuredForm.torsoTwist * 0.28 : 0;
+      const channelVisible = (channel: 'torso01' | 'arms01' | 'legs01') => (measuredForm?.visibility?.[channel] ?? 1) >= 0.5;
+      const legsMeasured = measuredForm && channelVisible('legs01');
+      const armsMeasured = measuredForm && channelVisible('arms01');
+      const torsoMeasured = measuredForm && channelVisible('torso01');
+      const kneeScale = legsMeasured ? 0.45 + measuredForm.kneeLift01 * 1.1 : 1;
+      const armScale = armsMeasured ? 0.45 + measuredForm.armSwing01 * 1.1 : 1;
+      const bounceScale = torsoMeasured ? 0.35 + measuredForm.verticalBounce01 * 1.3 : 1;
+      const swayScale = torsoMeasured ? 0.35 + measuredForm.lateralSway01 * 1.3 : 1;
+      const elbowBoost = armsMeasured ? measuredForm.elbowBend01 * 0.65 : 0;
+      const torsoTwist = torsoMeasured ? measuredForm.torsoTwist * 0.28 : 0;
       for (const { side, hip, knee, shoulder, elbow } of limbs) {
         const phase = stridePhase + (side > 0 ? Math.PI : 0);
         hip.rotation.x = Math.sin(phase) * 0.95 * effort * style.stride * kneeScale;

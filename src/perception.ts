@@ -110,8 +110,8 @@ export class Perception {
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
     engine?.setLaneZone?.(result.controls.laneZone);
-    engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
-    engine?.setLocomotion?.(result.locomotion);
+    if (engine?.setLocomotion) engine.setLocomotion(result.locomotion);
+    else engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
     engine?.setTossHand?.(raisedTossHand(snapshot), atMs);

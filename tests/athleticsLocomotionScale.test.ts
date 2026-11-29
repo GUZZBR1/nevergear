@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Race } from '../src/games/athletics/race';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
@@ -44,4 +45,26 @@ describe('athletics locomotion intensity scale', () => {
     expect(result.gait).not.toBe('run');
     expect(result.intensity01).toBe(0);
   });
+  it('completes warm-up and finishes a short race from locomotion intensity at 15 fps', () => {
+    const pipeline = new ActionPipeline();
+    const race = new Race(100);
+    race.setFraming(undefined, false);
+    let nextPoseAt = 0;
+    let wallMs = 0;
+    for (let step = 0; step < 60 * 28; step += 1) {
+      wallMs = step * (1000 / 60);
+      if (wallMs >= nextPoseAt) {
+        nextPoseAt += 67;
+        const moving = race.phase === 'warmup' || race.phase === 'countdown' || race.phase === 'racing';
+        const out = pipeline.update(moving ? running(wallMs) : pose(wallMs));
+        race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs);
+      }
+      race.step(1 / 60, wallMs);
+      if (race.phase === 'finished') break;
+    }
+    expect(race.retries).toBe(0);
+    expect(race.phase).toBe('finished');
+    expect(race.finishS).toBeDefined();
+  });
+
 });

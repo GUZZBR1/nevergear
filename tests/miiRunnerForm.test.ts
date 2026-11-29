@@ -46,4 +46,14 @@ describe('Mii runner measured form', () => {
     disposeObjectTree(plain.root);
     disposeObjectTree(neutralRunner.root);
   });
+  it('falls back to speed-derived legs and arms when those channels are not visible', () => {
+    const hidden = compare({
+      ...neutral(),
+      kneeLift01: 0,
+      armSwing01: 0,
+      visibility: { torso01: 0, arms01: 0, legs01: 0 },
+    });
+    expect(hidden.measured).toEqual(hidden.plain);
+  });
+
 });

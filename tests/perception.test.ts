@@ -54,4 +54,14 @@ describe('Perception', () => {
     expect(setLocomotion.mock.lastCall?.[0]).toMatchObject({ measuredAtMs: 700, gait: 'still' });
   });
 
+  it('uses locomotion instead of the legacy scalar effort when the engine supports it', () => {
+    const setLocomotion = vi.fn();
+    const setEffort = vi.fn();
+    const engine = { setLocomotion, setEffort } as unknown as GameEngineHandle;
+    const intake: PoseIntake = { ...emptyIntake, engine: () => engine };
+    new Perception().update(pose(700), 'athletics', intake);
+    expect(setLocomotion).toHaveBeenCalledTimes(1);
+    expect(setEffort).not.toHaveBeenCalled();
+  });
+
 });

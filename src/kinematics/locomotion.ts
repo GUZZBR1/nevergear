@@ -6,6 +6,8 @@ import { isFinitePoint, landmarkConfidence, visibleImagePoint } from './math';
 export type LocomotionGait = 'still' | 'walk' | 'run';
 
 export interface RunnerForm {
+  /** Optional channel visibility metadata; omitted means every channel is measured. */
+  visibility?: { torso01: number; arms01: number; legs01: number };
   verticalBounce01: number;
   lateralSway01: number;
   armSwing01: number;
@@ -195,9 +197,10 @@ export class LocomotionAnalyzer {
       && visibleImagePoint(snapshot.landmarks[25], 0.6)
       && visibleImagePoint(snapshot.landmarks[26], 0.6));
 
+    const visibility = { torso01: sample ? 1 : 0, arms01, legs01: legsVisible ? 1 : 0 };
     return {
-      form: { verticalBounce01, lateralSway01, armSwing01, kneeLift01, elbowBend01, torsoTwist },
-      visibility: { torso01: sample ? 1 : 0, arms01, legs01: legsVisible ? 1 : 0 },
+      form: { verticalBounce01, lateralSway01, armSwing01, kneeLift01, elbowBend01, torsoTwist, visibility },
+      visibility,
     };
   }
 
