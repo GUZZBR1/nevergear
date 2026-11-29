@@ -68,6 +68,8 @@ export class Perception {
     return this.actions.swingDiagnostics;
   }
 
+  resetSwingDiagnostics = () => this.actions.resetSwingDiagnostics();
+
   /**
    * Forgets every detector and the calibration, releasing the inputs the old run held: used when the
    * camera stops and when a recording starts, so a replay begins from the same cold state as the run.

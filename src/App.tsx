@@ -19,6 +19,7 @@ import { useScreenFade } from './ui/useScreenFade';
 import type { Goal } from './games/athletics/race';
 import { HandCursor } from './ui/HandCursor';
 import { HandDebugOverlay } from './ui/HandDebugOverlay';
+import { SwingDebugOverlay } from './ui/SwingDebugOverlay';
 import { PerfMeter } from './ui/PerfMeter';
 import { HAND_IDLE } from './ui/handCursorTypes';
 import { createHandInputStore } from './ui/handInputStore';
@@ -35,6 +36,11 @@ type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
 
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
+
+interface SwingDebugSession {
+  startedAtIso: string;
+  startedAtPerformanceMs: number;
+}
 
 const inHandMenu = (screen: Screen) => screen !== 'play';
 const modeForScreen = (screen: Screen): VisionMode => (inHandMenu(screen) ? 'hand' : 'pose');
@@ -86,6 +92,8 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const photoTrailRef = useRef(new PhotoTrail());
   const [keepPhotos] = useState(() => new URLSearchParams(window.location.search).has('fotos'));
   const [showPerf] = useState(() => new URLSearchParams(window.location.search).has('fps'));
+  const [showSwingDebug] = useState(() => new URLSearchParams(window.location.search).get('swingDebug') === '1');
+  const [swingDebugSession, setSwingDebugSession] = useState<SwingDebugSession>();
   /** Diagnostic recording: owned here, fed by onPose, ended by the script, G or the camera stopping. */
   const recorderRef = useRef<PoseRecorder | undefined>(undefined);
   const [recordingPrompt, setRecordingPrompt] = useState<string>();
@@ -130,6 +138,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     overlay: () => ({ canvas: overlayRef.current, video: videoRef.current }),
   });
   const perceive = useCallback((raw: PoseSnapshot) => perceptionRef.current.update(raw, sportRef.current, intakeRef.current), []);
+  const readSwingDiagnostics = useCallback(() => perceptionRef.current.swingDiagnostics, []);
   const dispatchEvent = useCallback((event: SportActionEvent) => {
     engineRef.current?.onAction(event);
     if (sportRef.current === 'track' || sportRef.current === 'athletics') {
@@ -513,6 +522,15 @@ export default function App({ exit }: { exit?: ReactNode }) {
     perceptionRef.current.setStrokeTravel(1.9);
     perceptionRef.current.setPunchTravel(PUNCH_THRESHOLDS.confirmForwardTravel);
     perceptionRef.current.resetSwings();
+    if (next === 'tennis') {
+      perceptionRef.current.resetSwingDiagnostics();
+      setSwingDebugSession({
+        startedAtIso: new Date().toISOString(),
+        startedAtPerformanceMs: performance.now(),
+      });
+    } else {
+      setSwingDebugSession(undefined);
+    }
     setSport(next);
     sportRef.current = next;
     if (show) setScreen('play');
@@ -597,6 +615,12 @@ export default function App({ exit }: { exit?: ReactNode }) {
 
     <HandCursor store={handStore} active={menu && cameraOn} onBack={handBack} />
     {menu && cameraOn && <HandDebugOverlay store={handStore} carouselRef={carouselDebugRef} />}
+    {screen === 'play' && sport === 'tennis' && showSwingDebug && <SwingDebugOverlay
+      key={swingDebugSession?.startedAtPerformanceMs ?? 'unstarted'}
+      active={cameraOn}
+      readDiagnostics={readSwingDiagnostics}
+      session={swingDebugSession}
+    />}
 
     <CameraPip
       videoRef={videoRef} canvasRef={overlayRef} cameraOn={cameraOn} status={cameraStatus} tracking={tracking}

@@ -80,17 +80,19 @@ Adicionar ao `BallState` um spin assinado, com eixo simplificado no plano vertic
 - O pace do rally usa três bandas de intensidade. O saque também usa essas bandas para escolher duração de voo; o timing continua controlando a direção fina, a qualidade e o visual de saque forte.
 - `BallState` carrega spin assinado. Topspin e slice mudam a aceleração vertical, o avanço e a altura do quique; o integrador analítico continua determinístico.
 - A janela do saque usa o ápice observado do punho da mão livre, interpola o instante entre frames e aprende a duração mediana do toss para fallback na sessão. O proxy observa a mão, não a bola depois de solta; tracking insuficiente conserva o fallback.
-- `ActionPipeline.swingDiagnostics` e `Perception.swingDiagnostics` contam confirmações, eventos emitidos, supressões por refractory/arbitragem, perdas por tracking e janelas abortadas. Os últimos 100 resultados mantêm medida e decisão para avaliação; ainda não há tela nem exportação.
+- `ActionPipeline.swingDiagnostics` e `Perception.swingDiagnostics` contam confirmações, eventos enviados ao jogo, supressões por refractory/arbitragem, perdas por tracking e janelas abortadas. A tela opcional `?swingDebug=1` mostra os seis últimos candidatos e permite exportar os contadores completos e os últimos 100 registros como JSON. O diagnóstico reseta ao começar uma partida de tênis e não inclui vídeo nem landmarks brutos. Ainda não correlaciona cada evento entregue com o resultado de contato/whiff no adjudicador.
 
 Verificação: `npm test` — 1.307 aprovados e 8 ignorados; `npm run build` concluído; `npm run lint` sem erros. O lint mantém 16 avisos de estilo em `src/site.css`. O playtest ainda precisa confirmar a sensação e o sinal da direção gestual.
 
-## Ordem de implementação e validação
+## Próxima validação
 
-1. **Direção gestual:** aplicar o protótipo informado e testar o sinal com gestos reais em timing controlado: mesma janela, varreduras de forehand com gesto cruzado e inside-out. Recuar automaticamente para timing puro quando confiança ou cobertura forem insuficientes. Esse é o passo com maior risco de sensação invertida.
-2. **Força no saque:** remover o descarte de `power01`; validar que, com timing constante, swings mais fortes resultam em mais pace e que timing ruim ainda reduz qualidade. Medir o efeito no pace resultante, não apenas no valor de entrada.
-3. **Spin físico:** incluir efeitos de voo e bounce e confirmar que dois sinais de spin opostos produzem trajetórias distinguíveis sem tornar a bola imprevisível.
-4. **Toss individual:** calibrar a janela por trajetória/duração observada da mão livre; comparar toss lento, rápido, alto e baixo dentro da mesma sessão. Nunca converter uma tentativa com tracking ruim em falta.
-5. **Diagnóstico completo:** registrar medidas aceitas e candidatos suprimidos, razão da supressão, confiança e resultado adjudicado. Uma contagem mínima por sessão deve entrar desde os passos 1–2 para orientar o tuning; a visualização e exportação completas podem vir no passo 5.
+1. **Direção gestual:** testar o sinal em jogo com timing controlado: mesma janela e varreduras de forehand cruzada e inside-out. Recuar para timing puro quando confiança ou cobertura forem insuficientes. Esse continua sendo o maior risco de sensação invertida.
+2. **Força no saque:** manter o timing e variar a intensidade; confirmar que o pace cresce em ordem entre bandas e que timing ruim ainda reduz qualidade.
+3. **Spin:** comparar a curva e o quique de dois sinais opostos no mesmo ponto e pace, confirmando que são distinguíveis e legíveis.
+4. **Toss individual:** comparar toss lento, rápido, alto e baixo dentro da mesma sessão; tracking fraco deve preservar o fallback, sem produzir falta.
+5. **Diagnóstico do adjudicador:** correlacionar cada evento entregue com o resultado de contato ou whiff e seu motivo. Isso separa gesto perdido no detector, descartado pela arbitragem e rejeitado pelo estado da bola.
+
+Para validar em câmera real, abrir o jogo com `?swingDebug=1`, escolher tênis, ativar a câmera e baixar o relatório no painel inferior esquerdo. `directionConfidence` é uma pontuação derivada de `visibility` e `presence` dos landmarks no MediaPipe; não é uma probabilidade calibrada de direção correta nem uma estimativa de erro físico. As definições de saída do Pose Landmarker estão na [documentação oficial do MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?hl=en).
 
 ### Experimento mínimo para cada etapa
 
@@ -124,3 +126,4 @@ As gravações e divisões devem ser por sessão e por pessoa. Para o primeiro t
 5. Cazzola, D. et al. (2022). “The impact of sampling frequency on ground reaction force variables.” *Journal of Biomechanics*. [PubMed](https://pubmed.ncbi.nlm.nih.gov/35288314/).
 6. Mencke, J. E. et al. (2020). “Flight and bounce of spinning sports balls.” *American Journal of Physics*, 88(11), 934–947. [DOI](https://doi.org/10.1119/10.0001659).
 7. Wang, G. et al. (2026). “Monocular 3D Tennis Serve Analysis and Rule-Based Feedback: System Design and Quasi-Experimental Validation.” *Applied Sciences*, 16(13), 6485. [Texto integral](https://www.mdpi.com/2076-3417/16/13/6485). Usado aqui apenas para limites declarados do uso de MediaPipe monocular; o estudo não valida a precisão algorítmica contra captura de referência.
+8. Google AI Edge. “Pose Landmarker.” [Documentação oficial](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?hl=en). Define `visibility` e `presence` como saídas de landmark em `[0, 1]`; esses campos não são uma probabilidade calibrada de que uma inferência gestual esteja correta.

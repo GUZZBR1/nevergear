@@ -43,6 +43,7 @@ export interface SwingTracking {
 export type SwingDisposition = 'emitted' | 'refractory' | 'arbitration' | 'tracking-loss' | 'calibration-loss';
 
 export interface SwingDiagnosticRecord {
+  readonly id: number;
   readonly hand: Hand;
   readonly side: SwingSignal['side'];
   readonly peakTimestampMs: number;
@@ -127,6 +128,7 @@ export class ActionPipeline {
     pendingAbortedByCalibration: 0,
   };
   private readonly recentSwingDiagnostics: SwingDiagnosticRecord[] = [];
+  private nextSwingDiagnosticId = 1;
   private nextId = 1;
   /** True while the last emitted sprint event left the game moving. */
   private sprinting = false;
@@ -165,6 +167,20 @@ export class ActionPipeline {
         measurement: { ...record.measurement, direction: { ...record.measurement.direction } },
       })),
     };
+  }
+
+  /** Starts a clean tennis diagnostics session without changing the detector or its calibration. */
+  resetSwingDiagnostics(): void {
+    this.swingDiagnosticCounts.confirmed = 0;
+    this.swingDiagnosticCounts.emitted = 0;
+    this.swingDiagnosticCounts.suppressedByRefractory = 0;
+    this.swingDiagnosticCounts.suppressedByArbitration = 0;
+    this.swingDiagnosticCounts.droppedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.droppedByCalibration = 0;
+    this.swingDiagnosticCounts.pendingAbortedByTrackingLoss = 0;
+    this.swingDiagnosticCounts.pendingAbortedByCalibration = 0;
+    this.recentSwingDiagnostics.length = 0;
+    this.nextSwingDiagnosticId = 1;
   }
 
   update(snapshot: PoseSnapshot, calibration?: CalibrationProfile): { snapshot: PoseSnapshot; events: SportActionEvent[]; controls: ContinuousControls; rawEffort: number; effortSampleAtMs: number | null; armMotions: ArmMotion[]; swingTracking: SwingTracking } {
@@ -403,6 +419,7 @@ export class ActionPipeline {
     if (disposition === 'tracking-loss') this.swingDiagnosticCounts.droppedByTrackingLoss += 1;
     if (disposition === 'calibration-loss') this.swingDiagnosticCounts.droppedByCalibration += 1;
     this.recentSwingDiagnostics.push({
+      id: this.nextSwingDiagnosticId++,
       hand: candidate.hand,
       side: candidate.swing.side,
       peakTimestampMs: candidate.swing.peakTimestampMs,
