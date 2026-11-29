@@ -644,13 +644,13 @@ export class TennisGame {
       const arc = outcome.height === 'high' ? ' ALTO ↑' : outcome.height === 'low' ? ' RASANTE ↓' : '';
       this.setFeedback(`${swing.side === 'forehand' ? 'FOREHAND' : 'BACKHAND'}${arc}`, 'good');
     }
-    this.applyPlayerOutcome(outcome, ballAtPeak, simulationSwing.peakTimestampMs, now, {
+    this.applyPlayerOutcome(outcome, ballAtPeak, simulationSwing.peakTimestampMs, now, false, wallNow, simulationSwing.peakTimestampMs, {
       eventId,
       sourcePeakTimestampMs,
       swing: simulationSwing,
       phase: 'rally',
       source,
-    }, false, wallNow, simulationSwing.peakTimestampMs);
+    });
   }
 
   /**
@@ -690,13 +690,13 @@ export class TennisGame {
       timingErrorOverrideMs: Math.max(-SERVE_TIMING_SPREAD_MS, Math.min(SERVE_TIMING_SPREAD_MS, swing.peakTimestampMs - this.phase.idealHitMs)),
       geometry: { playerZ: BASELINE_Z + 1 },
     });
-    this.applyPlayerOutcome(outcome, contact, hitMs, now, {
+    this.applyPlayerOutcome(outcome, contact, hitMs, now, true, wallNow, swing.peakTimestampMs, {
       eventId,
       sourcePeakTimestampMs,
       swing,
       phase: 'player-serve',
       source,
-    }, true, wallNow, swing.peakTimestampMs);
+    });
   }
 
   private applyPlayerOutcome(
@@ -704,10 +704,10 @@ export class TennisGame {
     ballAtPeak: BallState,
     peakMs: number,
     now: number,
-    swingContext?: SwingEventContext,
     isServe = false,
     wallNow = nowMs(),
     struckAtMs = peakMs,
+    swingContext?: SwingEventContext,
   ): void {
     if (swingContext) {
       const result = outcome.kind === 'contact' ? 'contact' : outcome.kind === 'whiff' ? 'whiff' : 'ignored';
