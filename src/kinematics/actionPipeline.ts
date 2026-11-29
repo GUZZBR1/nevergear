@@ -68,7 +68,7 @@ export class ActionPipeline {
   private referenceVetoAtMs: number[] = [];
   private readonly punchInFlight = new PunchInFlight();
   /** The latest punch reported, to drop its echo on the other arm. */
-  private lastPunch: { hand: Hand; peakMs: number; travel: number } | undefined;
+  private lastPunch: { hand: Hand; peakMs: number } | undefined;
   private lastOnset: { hand: Hand; atMs: number; opening: number } | undefined;
   private readonly armPoses = new ArmPoseReader();
   /** One detector per wrist: whichever arm swings is the racket hand. */
@@ -303,10 +303,10 @@ export class ActionPipeline {
     confirmed.sort((a, b) => travelOf(b) - travelOf(a));
     for (const punch of confirmed) {
       const { hand, peakTimestampMs } = punch;
-      const travel = travelOf(punch);
       const last = this.lastPunch;
-      if (last && last.hand !== hand && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS && travel <= last.travel) continue;
-      this.lastPunch = { hand, peakMs: peakTimestampMs, travel };
+      // Already reported and not retractable: whatever the other arm reads now is the same movement.
+      if (last && last.hand !== hand && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS) continue;
+      this.lastPunch = { hand, peakMs: peakTimestampMs };
       events.push({ ...punch, id: this.nextId++ });
     }
 
