@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
+import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { BoxingMode } from '../src/games/boxing/boxingModes';
 import type { BoxingScoreboard } from '../src/games/boxing/BoxingGame';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../src/games/boxing/boxingSetup';
@@ -20,7 +21,9 @@ const games = vi.hoisted(() => [] as {
   mode?: BoxingMode;
   opponent?: string;
   onLeadHand?: (hand: Hand) => void;
+  onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   updateHud?: (state: BoxingTestHud) => void;
+  onKey: (key: string) => void;
   disposed: boolean;
 }[]);
 const released = vi.hoisted(() => [] as string[]);
@@ -28,12 +31,12 @@ const released = vi.hoisted(() => [] as string[]);
 vi.mock('../src/games/boxing/BoxingGame', () => ({
   BoxingGame: class {
     private readonly record: (typeof games)[number];
-    constructor(_canvas: unknown, updateHud: (state: BoxingTestHud) => void, _audio: unknown, _rng: unknown, options: { mode?: BoxingMode; opponent?: string; onLeadHand?: (hand: Hand) => void }) {
-      this.record = { mode: options.mode, opponent: options.opponent, onLeadHand: options.onLeadHand, updateHud, disposed: false };
+    constructor(_canvas: unknown, updateHud: (state: BoxingTestHud) => void, _audio: unknown, _rng: unknown, options: { mode?: BoxingMode; opponent?: string; onLeadHand?: (hand: Hand) => void; onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void }) {
+      this.record = { mode: options.mode, opponent: options.opponent, onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, onKey: vi.fn(), disposed: false };
       games.push(this.record);
     }
     dispose(): void { this.record.disposed = true; }
-    onKey(): void {}
+    onKey(key: string): void { this.record.onKey(key); }
     onKeyUp(key: string): void { released.push(key); }
   },
 }));
@@ -51,6 +54,31 @@ it('keeps the same boxing game running when the lead hand is learned', async () 
   });
   expect(games).toHaveLength(1);
   expect(games[0]!.disposed).toBe(false);
+  await act(async () => { root.unmount(); });
+});
+
+it('routes trace events through the current callback without remounting the game', async () => {
+  games.length = 0;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const first = vi.fn();
+  const latest = vi.fn();
+  const onEngine = () => {};
+  const render = (onBoxingDiagnosticEvent: (event: BoxingDiagnosticEvent) => void, tracking: string) => root.render(
+    <LangProvider><GameCanvas sport="boxing" onEngine={onEngine} tracking={tracking} onBoxingDiagnosticEvent={onBoxingDiagnosticEvent} /></LangProvider>,
+  );
+  const event: BoxingDiagnosticEvent = {
+    type: 'ignored', observedAtMs: 10, actionId: 3, hand: 'left', source: 'camera', captureAtMs: 9, reason: 'stale',
+  };
+
+  await act(async () => { render(first, 'TRACKING'); });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  await act(async () => { render(latest, 'TRACKING · LUTA'); });
+
+  expect(games).toHaveLength(1);
+  games[0]!.onDiagnosticEvent?.(event);
+  expect(first).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledWith(event);
   await act(async () => { root.unmount(); });
 });
 
@@ -317,5 +345,29 @@ it('launches boxing directly in fight mode when Fight is explicitly chosen in th
   } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+});
+
+it('forwards boxing keys when focus returns to the play surface', async () => {
+  games.length = 0;
+  const stage = document.createElement('section');
+  stage.className = 'stage';
+  stage.tabIndex = -1;
+  document.body.appendChild(stage);
+  const root = createRoot(stage);
+
+  try {
+    await act(async () => {
+      root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>);
+    });
+    await vi.waitFor(() => expect(games).toHaveLength(1));
+    stage.focus();
+    await act(async () => {
+      stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', bubbles: true }));
+    });
+    expect(games[0]!.onKey).toHaveBeenCalledWith('E');
+  } finally {
+    await act(async () => root.unmount());
+    stage.remove();
   }
 });
