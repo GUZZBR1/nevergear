@@ -232,7 +232,7 @@ export function HomeMenu({ onPick, onIronMan, onMii, exit, handStore, rotationGa
       </svg>
       <span className="nevergear-title">{tr('Menu Nevergear', 'Nevergear Menu')}</span>
       <Clock locale={locale} />
-      {onMii && <button type="button" className="nevergear-btn nevergear-mii-button" onClick={onMii}>Mii</button>}
+      {onMii && <button type="button" className="nevergear-btn nevergear-mii-button" onClick={onMii}>Kwi</button>}
       {exit}
     </footer>
   </section>;

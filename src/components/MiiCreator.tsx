@@ -75,7 +75,7 @@ export default function MiiCreator() {
   const [presented, setPresented] = useState(!staged);
   const present = useCallback(() => setPresented(true), []);
   const greeting = [
-    tr('Olá! Que tal criar seu próprio Mii?', 'Hi! How about making your own Mii?'),
+    tr('Olá! Que tal criar seu próprio Kwi?', 'Hi! How about making your own Kwi?'),
     tr('Dê um nome a ele e comece a criar.', 'Give it a name and start creating.'),
   ] as const;
 
@@ -117,8 +117,8 @@ export default function MiiCreator() {
       console.warn('Mii photo suggestion failed', error);
       setStatus(
         tr(
-          'Não deu para ler um rosto. Tente outra foto ou monte o Mii à mão.',
-          'Could not read a face. Try another photo or build the Mii by hand.',
+          'Não deu para ler um rosto. Tente outra foto ou monte o Kwi à mão.',
+          'Could not read a face. Try another photo or build the Kwi by hand.',
         ),
       );
     } finally {
@@ -196,7 +196,7 @@ export default function MiiCreator() {
   };
 
   return (
-    <section ref={sectionRef} id="mii-creator" className="mii-creator" data-open={open} data-staged={staged} data-arrived={arrived} data-presented={presented} aria-label={tr('Criador de Mii', 'Mii creator')}>
+    <section ref={sectionRef} id="mii-creator" className="mii-creator" data-open={open} data-staged={staged} data-arrived={arrived} data-presented={presented} aria-label={tr('Criador de Kwi', 'Kwi creator')}>
       <div className="mii-clouds" aria-hidden="true">
         <span />
         <span />
@@ -204,7 +204,7 @@ export default function MiiCreator() {
       </div>
       <header className="mii-editor-heading">
         <div className="mii-titles">
-          <h2>{tr('Crie seu Mii', 'Make your Mii')}</h2>
+          <h2>{tr('Crie seu Kwi', 'Make your Kwi')}</h2>
           <MiiGreeting lines={greeting} staged={staged} arrived={arrived} onDone={present} />
         </div>
         <div className="mii-name-field">
@@ -259,7 +259,7 @@ export default function MiiCreator() {
                 className="mii-save"
                 onClick={() => {
                   setPlayerMii(draft);
-                  setStatus(tr('Mii salvo neste navegador.', 'Mii saved in this browser.'));
+                  setStatus(tr('Kwi salvo neste navegador.', 'Kwi saved in this browser.'));
                 }}
               >
                 <span>{tr('Salvar', 'Save')}</span>

@@ -7,7 +7,7 @@ import { useLang, type Bilingual } from '../i18n';
 
 const GAMES: Record<Sport, { name: Bilingual; tagline: Bilingual; howTo: Bilingual }> = {
   track: { name: { pt: 'Corrida', en: 'Track' }, tagline: { pt: 'Arena de corrida', en: 'Track arena' }, howTo: { pt: 'Corra no lugar, pule e incline o corpo para trocar de raia', en: 'Run in place, jump, and lean to change lanes' } },
-  athletics: { name: { pt: 'Atletismo', en: 'Athletics' }, tagline: { pt: 'Estádio Resort', en: 'Resort Stadium' }, howTo: { pt: 'Corra no lugar: quanto mais intensa a corrida, mais rápido o seu Mii', en: 'Run in place. The faster you run, the faster your Mii moves' } },
+  athletics: { name: { pt: 'Atletismo', en: 'Athletics' }, tagline: { pt: 'Estádio Resort', en: 'Resort Stadium' }, howTo: { pt: 'Corra no lugar: quanto mais intensa a corrida, mais rápido o seu Kwi', en: 'Run in place. The faster you run, the faster your Kwi moves' } },
   tennis: { name: { pt: 'Tênis', en: 'Tennis' }, tagline: { pt: 'Quadra central', en: 'Center court' }, howTo: { pt: 'Balance o braço como uma raquete para rebater', en: 'Swing your arm like a racket to hit the ball' } },
   boxing: { name: { pt: 'Boxe', en: 'Boxing' }, tagline: { pt: 'Noite de luta', en: 'Fight night' }, howTo: { pt: 'Soque para a frente, levante a guarda e incline o corpo para esquivar', en: 'Punch forward, raise your guard, and lean to dodge' } },
 };
