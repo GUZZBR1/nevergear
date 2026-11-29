@@ -12,6 +12,13 @@
 | [monocular-pose-cadence.md](monocular-pose-cadence.md) | Primary-source cadence/depth analysis for monocular pose: what `worldLandmarks.z` can and cannot measure. |
 | [website-design.md](website-design.md) | The website's visual system. |
 | [mii-photo-feasibility.md](mii-photo-feasibility.md) | Technical research: manual creation versus one-shot suggestions from a photo or webcam using `FaceLandmarker`. |
+| [athletics-next-level-research.md](athletics-next-level-research.md) and [athletics-next-level-design.md](athletics-next-level-design.md) | Locomotion intensity research and the approved design behind the measured athletics cadence fusion. |
+| [pesquisa-ia-npcs.md](pesquisa-ia-npcs.md) and [plano-ia-npcs.md](plano-ia-npcs.md) | Research and implementation plan for opponent behavior in tennis, boxing, and athletics. |
+| [HAND_ROTATIONAL_GESTURE.md](HAND_ROTATIONAL_GESTURE.md) | The palm-rotation gesture that turns the menu channel carousel. |
+| [language-support.md](language-support.md) | How the site and games select and persist Portuguese/English. |
+| [auto-upgrade.md](auto-upgrade.md) | Instructions for terminal AI agents when the user asks to start the auto upgrader. |
+| [architecture-progress.md](architecture-progress.md) and [architecture-backlog.md](architecture-backlog.md) | Record of the architectural refactoring rounds and the prioritized backlog of remaining ownership work. |
+| [adr/](adr/) | Architectural decision records (currently ADR 0001, provider-owned video capture). |
 | [research/](research/) | Articles published on the website. |
 
 ## Background research
