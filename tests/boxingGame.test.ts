@@ -896,8 +896,8 @@ describe('BoxingGame counter signal and trail', () => {
 
   it('gives a tutorial punch the same impact as a fight', () => {
     const { game } = start({ mode: 'tutorial' });
-    const internals = game as unknown as { tutorial: { punch(): boolean }; feelImpact(...args: unknown[]): void };
-    vi.spyOn(internals.tutorial, 'punch').mockReturnValue(true);
+    const internals = game as unknown as { tutorial: { punch(): string }; feelImpact(...args: unknown[]): void };
+    vi.spyOn(internals.tutorial, 'punch').mockReturnValue('counted');
     const impact = vi.spyOn(internals, 'feelImpact');
     game.onAction(punch(wallMs));
     expect(impact).toHaveBeenCalledWith('hit', 'opponent', 'right', undefined, expect.any(Function));

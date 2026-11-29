@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { PoseSnapshot, SportActionEvent } from './cv/protocol';
+import type { Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { HandClient } from './cv/handClient';
 import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
@@ -504,7 +504,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   }, [startCamera]);
 
   const onStrokeTravel = useCallback((travel: number) => { perceptionRef.current.setStrokeTravel(travel); }, []);
-  const onPunchTravel = useCallback((travel: number) => { perceptionRef.current.setPunchTravel(travel); }, []);
+  const onPunchTravel = useCallback((travel: number, hand?: Hand) => { perceptionRef.current.setPunchTravel(travel, hand); }, []);
 
   const play = (next: Sport, distance: Goal = 100, show = true) => {
     setGoal(distance);

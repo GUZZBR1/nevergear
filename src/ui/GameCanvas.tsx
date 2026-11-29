@@ -71,7 +71,10 @@ interface Props {
   onCheckpoint?: () => void;
   /** Receives the stroke length the tennis warm-up settles on. */
   onStrokeTravel?: (travel: number) => void;
-  onPunchTravel?: (travel: number) => void;
+  onPunchTravel?: (travel: number, hand?: Hand) => void;
+  /** Lead hand learned in the boxing warm-up, carried across game-instance remounts. */
+  initialLeadHand?: Hand;
+  onLeadHand?: (hand: Hand) => void;
   initialRacketHand?: Hand;
   onRacketHand?: (hand: Hand) => void;
 }
@@ -81,6 +84,8 @@ export function GameCanvas(props: Props) {
   const [run, setRun] = useState(0);
   const racketHandRef = useRef<Hand>('right');
   const rememberRacketHand = useCallback((hand: Hand) => { racketHandRef.current = hand; }, []);
+  const leadHandRef = useRef<Hand | undefined>(undefined);
+  const rememberLeadHand = useCallback((hand: Hand) => { leadHandRef.current = hand; }, []);
   const [boxing, setBoxing] = useState(props.boxingSetup ?? DEFAULT_BOXING_SETUP);
   const { mode: boxingMode, opponent: boxingOpponent } = boxing;
   const changeBoxing = (next: BoxingSetup) => { setBoxing(next); props.onBoxingSetup?.(next); };
@@ -93,13 +98,15 @@ export function GameCanvas(props: Props) {
     boxingOpponent={boxingOpponent}
     onBoxingOpponent={(opponent) => changeBoxing({ mode: 'fight', opponent })}
     tutorial={run === 0}
+    initialLeadHand={leadHandRef.current}
+    onLeadHand={rememberLeadHand}
     initialRacketHand={racketHandRef.current}
     onRacketHand={rememberRacketHand}
     onRestart={() => setRun((value) => value + 1)}
   />;
 }
 
-function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
+function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
   onRestart: () => void;
   tutorial: boolean;
   boxingMode: BoxingMode;
@@ -149,6 +156,8 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   travelRef.current = onStrokeTravel;
   const punchTravelRef = useRef(onPunchTravel);
   punchTravelRef.current = onPunchTravel;
+  const leadHandCallbackRef = useRef(onLeadHand);
+  leadHandCallbackRef.current = onLeadHand;
   const boxingModeRef = useRef(onBoxingMode);
   boxingModeRef.current = onBoxingMode;
   const racketHandRef = useRef(initialRacketHand);
@@ -253,7 +262,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 holdResult: ironActive,
                 opponent: boxingOpponent,
                 motionRng: Math.random,
-                onPunchTravel: (travel) => punchTravelRef.current?.(travel),
+                initialLeadHand,
+                onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
+                onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
               });
         engine.setLanguage?.(languageRef.current);
@@ -277,7 +288,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       engineRef.current = null;
       onEngine(null);
     };
-  }, [sport, onEngine, audio, goal, boxingMode, boxingOpponent, ironActive]);
+  }, [sport, onEngine, audio, goal, boxingMode, boxingOpponent, ironActive, initialLeadHand]);
 
   const boxingControls = hud.boxing?.training ? BOXING_TRAINING_CONTROLS[hud.boxing.training.kind][lang] : HUD_TEXT.boxing.controls[lang];
 

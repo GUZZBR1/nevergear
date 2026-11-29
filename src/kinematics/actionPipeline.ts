@@ -96,9 +96,11 @@ export class ActionPipeline {
     for (const { detector } of this.swings) detector.minTravel = travel;
   }
 
-  /** How far a wrist must travel forward to confirm a punch; the boxing tutorial tunes it to the player. */
-  setPunchTravel(travel: number): void {
-    for (const { detector } of this.punches) detector.minTravel = travel;
+  /** How far a wrist must travel forward to confirm a punch; the boxing tutorial may tune each hand. */
+  setPunchTravel(travel: number, hand?: Hand): void {
+    for (const punch of this.punches) {
+      if (hand === undefined || punch.hand === hand) punch.detector.minTravel = travel;
+    }
   }
 
   resetSwings(): void {
@@ -255,6 +257,19 @@ export class ActionPipeline {
       if (output?.kind === 'onset') {
         this.punchInFlight.start(hand, snapshot.timestampMs);
         onsets.push({ hand, opening: output.elbowOpeningRate, confidence: tracking.confidence, state: tracking.state });
+      } else if (output?.kind === 'rejected') {
+        this.punchInFlight.end(hand);
+        const vetoed = this.referenceVetoAtMs.some((at) => at >= output.onsetTimestampMs - 100 && at <= output.onsetTimestampMs + 150);
+        if (vetoed) continue;
+        events.push({
+          ...this.eventBase(snapshot, tracking.confidence, tracking.state),
+          id: this.nextId++,
+          type: 'punch-rejected',
+          hand,
+          onsetTimestampMs: output.onsetTimestampMs,
+          reason: output.reason,
+          measurement: output.measurement,
+        });
       } else if (output?.kind === 'confirmed') {
         const { power01, confidence, peakTimestampMs, onsetTimestampMs, measurement } = output;
         const classification = classifyPunch(measurement);

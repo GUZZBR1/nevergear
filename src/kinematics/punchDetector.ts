@@ -15,39 +15,59 @@ export interface PunchSignal {
 
 export interface PunchDiagnostics {
   readonly onsets: number;
+  /** Ready-state frames where three-axis wrist speed crossed its bar but elbow opening did not. */
+  readonly onsetSpeedOnly: number;
+  /** Ready-state frames where elbow opening crossed its bar but wrist speed did not. */
+  readonly onsetElbowOnly: number;
+  /** Ready-state frames where both onset cues crossed on the same sample. */
+  readonly onsetBothCues: number;
+  /** Onsets whose speed and elbow cues arrived on different samples inside the timing window. */
+  readonly onsetTemporalMatches: number;
+  /** Both onset cues were present, but torso motion suppressed the onset. */
+  readonly onsetSuppressed: number;
+  /** Both onset cues were present, but the detector was still in its refractory period. */
+  readonly onsetRefractory: number;
   readonly confirmed: number;
   readonly timedOut: number;
   readonly missingExtension: number;
   readonly missingTravel: number;
   readonly sampleGaps: number;
   readonly invalidSamples: number;
+  /** Last per-axis body-relative wrist velocity evaluated while the detector was ready. */
+  readonly lastOnsetSignal?: {
+    readonly atMs: number;
+    readonly lateralSpeed: number;
+    readonly verticalSpeed: number;
+    readonly forwardSpeed: number;
+    readonly elbowOpeningRate: number;
+  };
 }
 
 /**
  * Same contract as SwingOutput: `onset` is the unconfirmed real-time notice, for animation only;
- * `confirmed` is the measured punch, emitted once extension and forward travel are both proven.
+ * `confirmed` is emitted after a straight, lateral, or rising trajectory passes its shape gate.
  */
 export type PunchOutput =
   /** `elbowOpeningRate` is how hard the arm is extending, to tell it from the other arm's echo. */
   | { kind: 'onset'; timestampMs: number; elbowOpeningRate: number }
+  | { kind: 'rejected'; reason: 'reach' | 'extension'; onsetTimestampMs: number; measurement: PunchMeasurement }
   | ({ kind: 'confirmed' } & PunchSignal);
 
 /**
- * Punch thresholds. Speeds and travel are in shoulder widths (per second); elbow values are the
- * articulation cosine, +1 meaning a straight arm. The confirmation chain is validated against
- * the UTD-MHAD front-boxing floor (tests/utdMhadBoxing.test.ts): measurements must reach back to
- * where the motion started and past the first retracting frame, because compact punches end
- * physically at their own extension peak and the filtered signals lag it.
+ * Punch thresholds. Speed and distance are in shoulder widths (per second and per trajectory);
+ * elbow values are the articulation cosine, +1 meaning a straight arm. The forward extension
+ * floor has offline UTD-MHAD coverage; the lateral and vertical gates are new and need validation
+ * against labeled hooks, uppercuts, and non-punch arm movements from multiple people.
  */
 export const PUNCH_THRESHOLDS = {
-  /** Wrist speed and elbow opening rate that must coincide to start a punch. Angular punches
-   * may use the total wrist speed, but only with this much commitment along the forward axis. */
-  onsetForwardSpeed: 1.5,
-  onsetForwardComponentSpeed: 0.5,
+  /** 3D wrist speed and elbow opening rate that must both cross to start a punch. */
+  onsetWristSpeed: 1.5,
   onsetElbowCosineRatePerSec: 0.5,
-  /** Peak forward speed that reads as power 1. */
-  fullPowerForwardSpeed: 6,
-  /** Extension and travel a punch must reach. Travel sits below a 0.35-width short jab: at 15 fps
+  /** Pair speed and extension cues across sparse camera samples without lowering either bar. */
+  onsetCueWindowMs: 250,
+  /** Peak 3D wrist speed that reads as power 1. */
+  fullPowerWristSpeed: 6,
+  /** Straight-punch extension and travel thresholds. Travel sits below a 0.35-width short jab: at 15 fps
    * the first moving sample is slower than the onset speed and falls outside the measure.
    * The cosine bar is what an extended arm MEASURES at production conditions, not what it
    * geometrically is: punching toward the camera is the worst case of monocular reconstruction
@@ -57,28 +77,30 @@ export const PUNCH_THRESHOLDS = {
    * identical false-positive counts at 0.65, 0.2 and none at all, with recall doubling at 0.2:
    * the speed onset, the travel bar and the retraction close are what guard precision. */
   confirmElbowCosine: 0.2,
+  /** Minimum one-direction shoulder-width reach for lateral hooks and rising uppercuts. */
+  confirmLateralReach: 0.3,
+  confirmVerticalRise: 0.3,
+  /** Hooks keep the elbow bent; an almost straight arm is adjudicated as a straight punch. */
+  hookMaxElbowCosine: 0.72,
   confirmForwardTravel: 0.25,
   maxDurationMs: 350,
-  /** The punch ends once speed falls to this share of its peak, or the wrist comes back this fast. */
+  /** The punch ends once speed falls to this share of its peak, or the wrist returns toward origin this fast. */
   deceleratedPeakRatio: 0.65,
-  retractingForwardSpeed: -0.5,
+  retractingRadialSpeed: -0.5,
   /** Re-arm by retraction: elbow bent past this for the dwell. */
   retractedElbowCosine: 0.4,
   retractedDwellMs: 80,
-  /** Re-arm by rest, for players who barely retract: forward speed below this for the dwell. */
-  restForwardSpeed: 0.8,
+  /** Re-arm by rest, for players who barely retract: wrist speed below this for the dwell. */
+  restWristSpeed: 0.8,
   restDwellMs: 250,
   refractoryMs: 250,
   /** A longer gap between samples restarts the detector. */
   maxSampleGapMs: 350,
   /** The onset fires once the wrist is already fast, so the first part of the course happened
-   * before it. The measurement walks back this far looking for where the forward motion started;
-   * slow punches observed at camera rate can wind up for most of a second before that late onset. */
-  originWalkBackMs: 800,
-  /** Noise tolerance while walking the filtered forward series backwards. A brief hesitation
-   * inside one continuous punch may regress this far without ending the walk-back. */
+   * before it. The measurement walks back this far looking for where motion started. */
+  originWalkBackMs: 300,
+  /** Noise tolerance while walking the motion series backwards. */
   originWalkBackEpsilon: 0.02,
-  originWalkBackMaxRegression: 0.12,
   /** The walk-back never crosses a sample this extended: punches start chambered, elbow bent. */
   walkBackMaxElbowCosine: 0.5,
   /** Maximal extension physically coincides with the start of the retraction, and the filtered
@@ -98,8 +120,6 @@ interface PendingPunch {
   onsetIndex: number;
   /** First sample retracting fast; set once, never cleared — a second extension is another punch. */
   retractingSinceMs?: number;
-  /** Forward position on the sample before onset: where the motion started. */
-  originForward: number;
   peak: { speed: number; confidence: number; timestampMs: number; sample: PunchTrajectorySample };
   /** Extension and travel were both met on one sample inside the window. */
   reached: boolean;
@@ -108,13 +128,111 @@ interface PendingPunch {
   samples: PunchTrajectorySample[];
 }
 
-function distance(a: PunchTrajectorySample, b: PunchTrajectorySample): number {
-  return Math.hypot(b.lateral - a.lateral, b.vertical - a.vertical, b.forward - a.forward);
+interface TrajectoryMetrics {
+  origin: PunchTrajectorySample;
+  contact: PunchTrajectorySample;
+  motionPeak: PunchTrajectorySample;
+  forwardTravel: number;
+  lateralReach: number;
+  lateralExcursion: number;
+  verticalRise: number;
+  downwardTravel: number;
+  pathLength: number;
+  netDisplacement: number;
+  maxElbowCosine: number;
+}
+
+function trajectoryMetrics(samples: readonly PunchTrajectorySample[]): TrajectoryMetrics {
+  const origin = samples[0]!;
+  // Judge the arm relative to its shoulder in the current body frame. A frozen camera-frame
+  // projection turns a slip or torso twist into apparent wrist travel.
+  const point = (sample: PunchTrajectorySample) => sample;
+  const originPoint = point(origin);
+  let contact = origin;
+  let motionPeak = origin;
+  let maxDistance = 0;
+  for (const sample of samples) {
+    const current = point(sample);
+    const forwardDistance = current.forward - originPoint.forward;
+    const radialDistance = Math.hypot(current.lateral - originPoint.lateral, current.vertical - originPoint.vertical, forwardDistance);
+    if (current.forward > point(contact).forward) contact = sample;
+    if (radialDistance > maxDistance) {
+      maxDistance = radialDistance;
+      motionPeak = sample;
+    }
+  }
+
+  const course = samples.slice(0, samples.indexOf(motionPeak) + 1);
+  let pathLength = 0;
+  let minLateral = originPoint.lateral;
+  let maxLateral = originPoint.lateral;
+  let maxVertical = originPoint.vertical;
+  let minVertical = originPoint.vertical;
+  let lateralReach = 0;
+  let maxElbowCosine = -1;
+  for (let index = 0; index < course.length; index += 1) {
+    const sample = course[index]!;
+    const current = point(sample);
+    const lateralDelta = current.lateral - originPoint.lateral;
+    minLateral = Math.min(minLateral, current.lateral);
+    maxLateral = Math.max(maxLateral, current.lateral);
+    maxVertical = Math.max(maxVertical, current.vertical);
+    minVertical = Math.min(minVertical, current.vertical);
+    lateralReach = Math.max(lateralReach, Math.abs(lateralDelta));
+    maxElbowCosine = Math.max(maxElbowCosine, sample.rawElbowCosine ?? sample.elbowCosine);
+    if (index > 0) {
+      const previous = point(course[index - 1]!);
+      pathLength += Math.hypot(current.lateral - previous.lateral, current.vertical - previous.vertical, current.forward - previous.forward);
+    }
+  }
+  const contactPoint = point(contact);
+  const motionPoint = point(motionPeak);
+  return {
+    origin,
+    contact,
+    motionPeak,
+    forwardTravel: contactPoint.forward - originPoint.forward,
+    lateralReach,
+    lateralExcursion: maxLateral - minLateral,
+    verticalRise: maxVertical - originPoint.vertical,
+    downwardTravel: originPoint.vertical - minVertical,
+    pathLength,
+    netDisplacement: Math.hypot(motionPoint.lateral - originPoint.lateral, motionPoint.vertical - originPoint.vertical, motionPoint.forward - originPoint.forward),
+    maxElbowCosine,
+  };
+}
+
+function radialSpeed(samples: readonly PunchTrajectorySample[], dt: number): number {
+  if (samples.length < 2) return 0;
+  const point = (sample: PunchTrajectorySample) => sample;
+  const origin = point(samples[0]!);
+  const previous = point(samples.at(-2)!);
+  const current = point(samples.at(-1)!);
+  const offset = { lateral: current.lateral - origin.lateral, vertical: current.vertical - origin.vertical, forward: current.forward - origin.forward };
+  const velocity = { lateral: (current.lateral - previous.lateral) / dt, vertical: (current.vertical - previous.vertical) / dt, forward: (current.forward - previous.forward) / dt };
+  const radius = Math.hypot(offset.lateral, offset.vertical, offset.forward);
+  if (radius < 0.01) return Math.hypot(velocity.lateral, velocity.vertical, velocity.forward);
+  return (offset.lateral * velocity.lateral + offset.vertical * velocity.vertical + offset.forward * velocity.forward) / radius;
+}
+
+function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number): boolean {
+  const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
+  const straight = metrics.forwardTravel >= minForwardTravel && extended;
+  const hook = metrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
+    && metrics.lateralExcursion >= PUNCH_THRESHOLDS.confirmLateralReach
+    && metrics.pathLength >= PUNCH_THRESHOLDS.confirmLateralReach
+    && metrics.forwardTravel < metrics.lateralReach * 1.5
+    && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.hookMaxElbowCosine;
+  const uppercut = metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise
+    && metrics.pathLength >= PUNCH_THRESHOLDS.confirmVerticalRise
+    && metrics.maxElbowCosine >= 0.05;
+  return straight || hook || uppercut;
 }
 
 /** Wrist position projected onto the frozen onset basis, in shoulder widths; forward toward camera. */
-function projectFrozen(wrist: Point3, basis: BodyBasis, scale: number): { lateral: number; vertical: number; forward: number } {
-  const dot = (axis: Point3) => wrist.x * axis.x + wrist.y * axis.y + wrist.z * axis.z;
+function projectFrozen(wrist: Point3, shoulder: Point3, basis: BodyBasis, scale: number): { lateral: number; vertical: number; forward: number } {
+  const relative = { x: wrist.x - shoulder.x, y: wrist.y - shoulder.y, z: wrist.z - shoulder.z };
+  const dot = (axis: Point3) => relative.x * axis.x + relative.y * axis.y + relative.z * axis.z;
   return {
     lateral: dot(basis.side) / scale,
     vertical: dot(basis.up) / scale,
@@ -124,26 +242,23 @@ function projectFrozen(wrist: Point3, basis: BodyBasis, scale: number): { latera
 
 function measurePunch(pending: PendingPunch): PunchMeasurement {
   const samples = [...pending.samples];
-  const origin = samples[0]!;
   const end = samples.at(-1)!;
-  const contact = samples.reduce((best, sample) => (sample.forward > best.forward ? sample : best), origin);
-  let pathLength = 0;
-  for (let index = 1; index < samples.length; index += 1) pathLength += distance(samples[index - 1]!, samples[index]!);
+  const metrics = trajectoryMetrics(samples);
   return {
     samples,
     onsetIndex: pending.onsetIndex,
-    origin,
+    origin: metrics.origin,
     speedPeak: pending.peak.sample,
-    contact,
+    motionPeak: metrics.motionPeak,
+    contact: metrics.contact,
     end,
-    durationMs: end.timestampMs - origin.timestampMs,
-    forwardTravel: contact.forward - origin.forward,
-    lateralExcursion: Math.max(...samples.map((sample) => sample.lateral)) - Math.min(...samples.map((sample) => sample.lateral)),
-    verticalRise: Math.max(...samples.map((sample) => sample.vertical)) - origin.vertical,
-    pathLength,
-    netDisplacement: distance(origin, contact),
-    // Same evidence the confirmation chain trusts: the raw cosine counts, because the filtered one lags brief extensions below their peak.
-    maxElbowCosine: Math.max(...samples.map((sample) => Math.max(sample.elbowCosine, sample.rawElbowCosine ?? sample.elbowCosine))),
+    durationMs: end.timestampMs - metrics.origin.timestampMs,
+    forwardTravel: metrics.forwardTravel,
+    lateralExcursion: metrics.lateralExcursion,
+    verticalRise: metrics.verticalRise,
+    pathLength: metrics.pathLength,
+    netDisplacement: metrics.netDisplacement,
+    maxElbowCosine: metrics.maxElbowCosine,
   };
 }
 
@@ -195,17 +310,29 @@ export class PunchDetector {
   minTravel: number = PUNCH_THRESHOLDS.confirmForwardTravel;
   constructor(private readonly hand: Hand) {}
 
-  private readonly forwardFilter = new OneEuroFilter(FILTER_OPTIONS);
   private readonly lateralFilter = new OneEuroFilter(FILTER_OPTIONS);
   private readonly verticalFilter = new OneEuroFilter(FILTER_OPTIONS);
+  private readonly forwardFilter = new OneEuroFilter(FILTER_OPTIONS);
   private readonly elbowFilter = new OneEuroFilter(FILTER_OPTIONS);
-  private previous?: { forward: number; lateral: number; vertical: number; cosine: number; time: number; sample?: PunchTrajectorySample };
+  private previous?: { lateral: number; vertical: number; forward: number; cosine: number; time: number; sample?: PunchTrajectorySample };
   /** Recent filtered samples, oldest first, for walking the punch's origin back before its onset. */
-  private recent: { forward: number; time: number; sample: PunchTrajectorySample; worldWrist: Point3 }[] = [];
+  private recent: {
+    position: { lateral: number; vertical: number; forward: number };
+    time: number;
+    sample: PunchTrajectorySample;
+    worldWrist: Point3;
+    worldShoulder: Point3;
+  }[] = [];
   private mode: 'ready' | 'punch' | 'return' = 'ready';
   private pending?: PendingPunch;
   private lastPunchAt = Number.NEGATIVE_INFINITY;
   private onsets = 0;
+  private onsetSpeedOnly = 0;
+  private onsetElbowOnly = 0;
+  private onsetBothCues = 0;
+  private onsetTemporalMatches = 0;
+  private onsetSuppressed = 0;
+  private onsetRefractory = 0;
   private confirmed = 0;
   private timedOut = 0;
   private missingExtension = 0;
@@ -214,6 +341,11 @@ export class PunchDetector {
   private invalidSamples = 0;
   private retractedSince?: number;
   private restSince?: number;
+  private speedCueAtMs?: number;
+  private elbowCueAtMs?: number;
+  private speedCueActive = false;
+  private elbowCueActive = false;
+  private lastOnsetSignal?: PunchDiagnostics['lastOnsetSignal'];
 
   /**
    * `suppressOnset` vetoes only the ready→punch transition: the torso reference frame is in
@@ -243,20 +375,19 @@ export class PunchDetector {
       this.reset();
     }
     const confidence = landmarkConfidence(leftShoulder, rightShoulder, leftHip, rightHip, elbow, wrist);
-    const armConfidence = landmarkConfidence(shoulder, elbow, wrist);
     const current = {
-      // Body depth points away from the camera when facing it, so forward is decreasing local z.
-      forward: this.forwardFilter.filter(-localWrist.z, time),
       lateral: this.lateralFilter.filter(localWrist.x, time),
       vertical: this.verticalFilter.filter(localWrist.y, time),
+      // Body depth points away from the camera when facing it, so forward is decreasing local z.
+      forward: this.forwardFilter.filter(-localWrist.z, time),
       cosine: this.elbowFilter.filter(rawCosine, time),
       time,
       sample: undefined as PunchTrajectorySample | undefined,
     };
     current.sample = {
       timestampMs: time,
-      lateral: localWrist.x,
-      vertical: localWrist.y,
+      lateral: current.lateral,
+      vertical: current.vertical,
       forward: current.forward,
       elbowCosine: current.cosine,
       rawElbowCosine: rawCosine,
@@ -265,76 +396,110 @@ export class PunchDetector {
     const sample = current.sample;
     const previous = this.previous;
     this.previous = current;
-    this.recent.push({ forward: current.forward, time, sample, worldWrist: wrist });
+    this.recent.push({
+      position: { lateral: current.lateral, vertical: current.vertical, forward: current.forward },
+      time,
+      sample,
+      worldWrist: wrist,
+      worldShoulder: shoulder,
+    });
     while (this.recent[0] && time - this.recent[0].time > PUNCH_THRESHOLDS.originWalkBackMs) this.recent.shift();
     if (!previous?.sample) return undefined;
 
     const dt = Math.max((time - previous.time) / 1000, 1 / 120);
-    const speed = (current.forward - previous.forward) / dt;
-    const wristSpeed = Math.hypot(
-      current.forward - previous.forward,
-      current.lateral - previous.lateral,
-      current.vertical - previous.vertical,
-    ) / dt;
+    const lateralSpeed = (current.lateral - previous.lateral) / dt;
+    const verticalSpeed = (current.vertical - previous.vertical) / dt;
+    const forwardSpeed = (current.forward - previous.forward) / dt;
+    const speed = Math.hypot(lateralSpeed, verticalSpeed, forwardSpeed);
 
     if (this.mode === 'ready') {
       const elbowOpeningRate = (current.cosine - previous.cosine) / dt;
       const extending = elbowOpeningRate >= PUNCH_THRESHOLDS.onsetElbowCosineRatePerSec;
-      const fastEnough = speed >= PUNCH_THRESHOLDS.onsetForwardSpeed
-        || (wristSpeed >= PUNCH_THRESHOLDS.onsetForwardSpeed && speed >= PUNCH_THRESHOLDS.onsetForwardComponentSpeed);
-      if (suppressOnset || !extending || !fastEnough || time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) return undefined;
+      const fastEnough = speed >= PUNCH_THRESHOLDS.onsetWristSpeed;
+      this.lastOnsetSignal = { atMs: time, lateralSpeed, verticalSpeed, forwardSpeed, elbowOpeningRate };
+      if (fastEnough && !extending) this.onsetSpeedOnly += 1;
+      if (extending && !fastEnough) this.onsetElbowOnly += 1;
+      const cueWindowMs = PUNCH_THRESHOLDS.onsetCueWindowMs;
+      if (this.speedCueAtMs !== undefined && time - this.speedCueAtMs > cueWindowMs) this.speedCueAtMs = undefined;
+      if (this.elbowCueAtMs !== undefined && time - this.elbowCueAtMs > cueWindowMs) this.elbowCueAtMs = undefined;
+      if (fastEnough && (!this.speedCueActive || this.speedCueAtMs === undefined)) this.speedCueAtMs = time;
+      if (extending && (!this.elbowCueActive || this.elbowCueAtMs === undefined)) this.elbowCueAtMs = time;
+      this.speedCueActive = fastEnough;
+      this.elbowCueActive = extending;
+      const cuesPaired = this.speedCueAtMs !== undefined && this.elbowCueAtMs !== undefined
+        && Math.abs(this.speedCueAtMs - this.elbowCueAtMs) <= cueWindowMs;
+      if (!cuesPaired) return undefined;
+      if (fastEnough && extending) this.onsetBothCues += 1;
+      else this.onsetTemporalMatches += 1;
+      if (suppressOnset) { this.onsetSuppressed += 1; this.clearOnsetCues(); return undefined; }
+      if (time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) { this.onsetRefractory += 1; this.clearOnsetCues(); return undefined; }
       this.onsets += 1;
-      // The wrist was already fast when the onset fired: walk the filtered series backwards while
-      // it keeps decreasing and measure the course from where the forward motion really started.
-      const originSamples = [previous.sample, sample];
-      let originForward = previous.forward;
-      let backwardRegression = 0;
-      for (let index = this.recent.length - 2; index > 0; index -= 1) {
-        const entry = this.recent[index]!;
-        const earlier = this.recent[index - 1]!;
-        const backwardStep = entry.forward - earlier.forward;
-        if (backwardStep < -PUNCH_THRESHOLDS.originWalkBackEpsilon) backwardRegression += -backwardStep - PUNCH_THRESHOLDS.originWalkBackEpsilon;
-        else backwardRegression = Math.max(0, backwardRegression - Math.max(0, backwardStep));
-        if (backwardRegression > PUNCH_THRESHOLDS.originWalkBackMaxRegression) break;
-        originForward = earlier.forward;
-        originSamples.unshift(earlier.sample);
+      // Onset can be sideways or rising, not just forward. Walk back along the onset direction
+      // until the movement reverses or the elbow was already extended in an earlier action.
+      const direction = { lateral: lateralSpeed / speed, vertical: verticalSpeed / speed, forward: forwardSpeed / speed };
+      const originSamples: PunchTrajectorySample[] = [];
+      let walkIndex = this.recent.length - 1;
+      while (walkIndex >= 0) {
+        const entry = this.recent[walkIndex]!;
+        originSamples.unshift(entry.sample);
+        const earlier = this.recent[walkIndex - 1];
+        if (!earlier || time - earlier.time > PUNCH_THRESHOLDS.originWalkBackMs) break;
+        const elbowAtEarlier = earlier.sample.rawElbowCosine ?? earlier.sample.elbowCosine;
+        if (elbowAtEarlier > PUNCH_THRESHOLDS.walkBackMaxElbowCosine) break;
+        const delta = {
+          lateral: entry.position.lateral - earlier.position.lateral,
+          vertical: entry.position.vertical - earlier.position.vertical,
+          forward: entry.position.forward - earlier.position.forward,
+        };
+        const alongOnset = delta.lateral * direction.lateral + delta.vertical * direction.vertical + delta.forward * direction.forward;
+        if (alongOnset < -PUNCH_THRESHOLDS.originWalkBackEpsilon) break;
+        walkIndex -= 1;
       }
       const scale = calibration.world.shoulderWidth;
       const frozenBasis = bodyBasis(leftShoulder, rightShoulder, leftHip, rightHip);
       if (frozenBasis) {
         for (const entry of this.recent) {
-          if (originSamples.includes(entry.sample)) entry.sample.frozen = projectFrozen(entry.worldWrist, frozenBasis, scale);
+          if (originSamples.includes(entry.sample)) entry.sample.frozen = projectFrozen(entry.worldWrist, entry.worldShoulder, frozenBasis, scale);
         }
-        sample.frozen = projectFrozen(wrist, frozenBasis, scale);
+        sample.frozen = projectFrozen(wrist, shoulder, frozenBasis, scale);
       }
+      const initialMetrics = trajectoryMetrics(originSamples);
       this.pending = {
         startedAt: time,
         frozenBasis,
         onsetIndex: originSamples.length - 1,
-        originForward,
         peak: { speed, confidence, timestampMs: time, sample },
         reached: false,
-        sawExtension: current.cosine >= PUNCH_THRESHOLDS.confirmElbowCosine,
-        sawTravel: current.forward - originForward >= this.minTravel,
+        sawExtension: initialMetrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine,
+        sawTravel: initialMetrics.forwardTravel >= this.minTravel
+          || initialMetrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
+          || initialMetrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise,
         samples: originSamples,
       };
       this.mode = 'punch';
       this.lastPunchAt = time;
+      this.clearOnsetCues();
       return { kind: 'onset', timestampMs: time, elbowOpeningRate };
     }
 
+    this.clearOnsetCues();
+
     if (this.mode === 'punch' && this.pending) {
       const pending = this.pending;
-      if (pending.frozenBasis) sample.frozen = projectFrozen(wrist, pending.frozenBasis, calibration.world.shoulderWidth);
+      if (pending.frozenBasis) sample.frozen = projectFrozen(wrist, shoulder, pending.frozenBasis, calibration.world.shoulderWidth);
       pending.samples.push(sample);
       const ageMs = time - pending.startedAt;
       if (speed > pending.peak.speed) pending.peak = { speed, confidence, timestampMs: time, sample };
-      const extended = current.cosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
-      const travelled = current.forward - pending.originForward >= this.minTravel;
+      const metrics = trajectoryMetrics(pending.samples);
+      const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
+      const travelled = metrics.forwardTravel >= this.minTravel
+        || metrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
+        || metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise;
       pending.sawExtension ||= extended;
       pending.sawTravel ||= travelled;
-      if (ageMs <= PUNCH_THRESHOLDS.maxDurationMs && extended && travelled) pending.reached = true;
-      const retracting = speed <= PUNCH_THRESHOLDS.retractingForwardSpeed;
+      if (ageMs <= PUNCH_THRESHOLDS.maxDurationMs && confirmsTrajectory(metrics, this.minTravel)) pending.reached = true;
+      const radialVelocity = radialSpeed(pending.samples, dt);
+      const retracting = radialVelocity <= PUNCH_THRESHOLDS.retractingRadialSpeed;
       if (retracting) pending.retractingSinceMs ??= time;
       const decelerated = pending.reached && speed <= pending.peak.speed * PUNCH_THRESHOLDS.deceleratedPeakRatio;
       // A confirmed punch ends as soon as it physically does; an unconfirmed one is granted the
@@ -344,15 +509,8 @@ export class PunchDetector {
       if (!closedOnRetraction && !decelerated && ageMs < PUNCH_THRESHOLDS.maxDurationMs) return undefined;
 
       if (!pending.reached) {
-        // Borderline evaluation at close: extension and travel both peak at contact, so the
-        // maxima over the window measure the same instant without fragile same-sample timing.
-        const peakCosine = Math.max(...pending.samples.map((pendingSample) => Math.max(pendingSample.elbowCosine, pendingSample.rawElbowCosine ?? 0)));
-        const peakTravel = Math.max(...pending.samples.map((pendingSample) => pendingSample.forward)) - pending.originForward;
-        if (peakCosine >= PUNCH_THRESHOLDS.confirmElbowCosine && peakTravel >= this.minTravel) {
-          pending.reached = true;
-          pending.sawExtension = true;
-          pending.sawTravel = true;
-        }
+        // The same axis-aware trajectory gate is evaluated at closure to admit peaks between frames.
+        pending.reached = confirmsTrajectory(metrics, this.minTravel);
       }
       if (ageMs >= PUNCH_THRESHOLDS.maxDurationMs && !pending.reached) this.timedOut += 1;
       if (!pending.sawExtension) this.missingExtension += 1;
@@ -362,11 +520,18 @@ export class PunchDetector {
       this.retractedSince = undefined;
       this.restSince = undefined;
       this.mode = 'return';
-      if (!pending.reached) return undefined;
+      if (!pending.reached) {
+        return {
+          kind: 'rejected',
+          reason: metrics.maxElbowCosine < PUNCH_THRESHOLDS.confirmElbowCosine ? 'extension' : 'reach',
+          onsetTimestampMs: pending.startedAt,
+          measurement,
+        };
+      }
       this.confirmed += 1;
       return {
         kind: 'confirmed',
-        power01: clamp((pending.peak.speed - PUNCH_THRESHOLDS.onsetForwardSpeed) / (PUNCH_THRESHOLDS.fullPowerForwardSpeed - PUNCH_THRESHOLDS.onsetForwardSpeed)),
+        power01: clamp((pending.peak.speed - PUNCH_THRESHOLDS.onsetWristSpeed) / (PUNCH_THRESHOLDS.fullPowerWristSpeed - PUNCH_THRESHOLDS.onsetWristSpeed)),
         confidence: pending.peak.confidence,
         peakTimestampMs: pending.peak.timestampMs,
         onsetTimestampMs: pending.startedAt,
@@ -376,12 +541,12 @@ export class PunchDetector {
 
     // Forward punches measure artificially bent along the optical axis, so the raw angle only
     // shortcuts the dwell when it is strongly folded; otherwise the lagged filtered angle decides.
-    const stronglyFolded = rawCosine < 0 && armConfidence >= 0.5 && Number.isFinite(this.lastPunchAt);
+    const stronglyFolded = rawCosine < 0 && confidence >= 0.5 && Number.isFinite(this.lastPunchAt);
     if (stronglyFolded || current.cosine < PUNCH_THRESHOLDS.retractedElbowCosine) this.retractedSince ??= time;
     else this.retractedSince = undefined;
-    if (Math.abs(speed) < PUNCH_THRESHOLDS.restForwardSpeed) this.restSince ??= time;
+    if (speed < PUNCH_THRESHOLDS.restWristSpeed) this.restSince ??= time;
     else this.restSince = undefined;
-    const retracted = stronglyFolded || (this.retractedSince !== undefined && time - this.retractedSince >= PUNCH_THRESHOLDS.retractedDwellMs);
+    const retracted = stronglyFolded || this.retractedSince !== undefined && time - this.retractedSince >= PUNCH_THRESHOLDS.retractedDwellMs;
     const rested = this.restSince !== undefined && time - this.restSince >= PUNCH_THRESHOLDS.restDwellMs;
     if (retracted || rested) {
       this.mode = 'ready';
@@ -393,21 +558,37 @@ export class PunchDetector {
   get diagnostics(): PunchDiagnostics {
     return {
       onsets: this.onsets,
+      onsetSpeedOnly: this.onsetSpeedOnly,
+      onsetElbowOnly: this.onsetElbowOnly,
+      onsetBothCues: this.onsetBothCues,
+      onsetTemporalMatches: this.onsetTemporalMatches,
+      onsetSuppressed: this.onsetSuppressed,
+      onsetRefractory: this.onsetRefractory,
       confirmed: this.confirmed,
       timedOut: this.timedOut,
       missingExtension: this.missingExtension,
       missingTravel: this.missingTravel,
       sampleGaps: this.sampleGaps,
       invalidSamples: this.invalidSamples,
+      lastOnsetSignal: this.lastOnsetSignal,
     };
   }
 
   resetDiagnostics(): void {
-    this.onsets = 0; this.confirmed = 0; this.timedOut = 0; this.missingExtension = 0; this.missingTravel = 0; this.sampleGaps = 0; this.invalidSamples = 0;
+    this.onsets = 0; this.onsetSpeedOnly = 0; this.onsetElbowOnly = 0; this.onsetBothCues = 0; this.onsetTemporalMatches = 0; this.onsetSuppressed = 0; this.onsetRefractory = 0;
+    this.confirmed = 0; this.timedOut = 0; this.missingExtension = 0; this.missingTravel = 0; this.sampleGaps = 0; this.invalidSamples = 0;
+    this.lastOnsetSignal = undefined;
   }
 
   /** Explicitly rejected/degraded samples break re-arm continuity even when no valid sample reaches this detector. */
   interruptRearm(): void { this.retractedSince = undefined; this.restSince = undefined; }
 
-  reset(): void { this.forwardFilter.reset(); this.lateralFilter.reset(); this.verticalFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.interruptRearm(); }
+  private clearOnsetCues(): void {
+    this.speedCueAtMs = undefined;
+    this.elbowCueAtMs = undefined;
+    this.speedCueActive = false;
+    this.elbowCueActive = false;
+  }
+
+  reset(): void { this.lateralFilter.reset(); this.verticalFilter.reset(); this.forwardFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.clearOnsetCues(); this.interruptRearm(); }
 }
