@@ -1,4 +1,4 @@
-import type { Hand } from '@nevergear/spatial-core';
+import type { Hand, PunchKind, PunchTargetZone } from '@nevergear/spatial-core';
 
 export type PunchSequenceResult = 'expected' | 'wrong-hand' | 'extra' | 'false-positive';
 
@@ -20,6 +20,13 @@ export interface PunchSequenceScore<T extends PunchConfirmationTime> {
   expectedSequenceConfirmations: number;
   /** Hand matches only; cues without an expected hand contribute zero. */
   correctHandConfirmations: number;
+}
+
+export interface PunchCueClassificationScore {
+  criterion: 'punch-kind' | 'target-zone';
+  expected: 'straight' | 'hook' | 'uppercut' | 'body';
+  matchingConfirmations: number;
+  mismatchedConfirmations: number;
 }
 
 /** Scores physical peak order against the expected hand sequence or repetition count. */
@@ -69,5 +76,45 @@ export function scorePunchSequence<T extends PunchConfirmationTime>(
     nextExpectedHandIndex,
     expectedSequenceConfirmations,
     correctHandConfirmations: expectedHands.length > 0 ? expectedSequenceConfirmations : 0,
+  };
+}
+
+/** Measures technique recognition independently of repetition and hand-sequence completion. */
+export function scorePunchCueClassification(
+  cue: string,
+  detections: readonly { kind: PunchKind; target: PunchTargetZone }[],
+): PunchCueClassificationScore | undefined {
+  let criterion: PunchCueClassificationScore['criterion'];
+  let expected: PunchCueClassificationScore['expected'];
+  switch (cue) {
+    case 'jab':
+    case 'cross':
+      criterion = 'punch-kind';
+      expected = 'straight';
+      break;
+    case 'hook':
+      criterion = 'punch-kind';
+      expected = 'hook';
+      break;
+    case 'uppercut':
+      criterion = 'punch-kind';
+      expected = 'uppercut';
+      break;
+    case 'bodyshot':
+      criterion = 'target-zone';
+      expected = 'body';
+      break;
+    default:
+      return undefined;
+  }
+
+  const matchingConfirmations = detections.filter((detection) => criterion === 'punch-kind'
+    ? detection.kind === expected
+    : detection.target === expected).length;
+  return {
+    criterion,
+    expected,
+    matchingConfirmations,
+    mismatchedConfirmations: detections.length - matchingConfirmations,
   };
 }

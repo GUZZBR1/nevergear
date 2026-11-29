@@ -45,9 +45,10 @@ it('keeps the same boxing game running when the lead hand is learned', async () 
   await act(async () => { root.unmount(); });
 });
 
-it('keeps the slow-camera live region mounted before its warning arrives', async () => {
+it('mounts the slow-camera live region in the document before its warning arrives', async () => {
   games.length = 0;
   const container = document.createElement('div');
+  document.body.appendChild(container);
   const root = createRoot(container);
   try {
     await act(async () => {
@@ -57,8 +58,10 @@ it('keeps the slow-camera live region mounted before its warning arrives', async
 
     const notice = container.querySelector('.game-notice[role="status"]');
     expect(notice).not.toBeNull();
+    expect(notice?.isConnected).toBe(true);
     expect(notice?.textContent).toBe('');
     expect(notice?.getAttribute('aria-live')).toBe('polite');
+    expect(notice?.getAttribute('aria-atomic')).toBe('true');
 
     await act(async () => {
       games[0]!.updateHud!({ score: 0, label: '', speed01: 0, status: '', notice: 'Slow camera: close other programs' });
