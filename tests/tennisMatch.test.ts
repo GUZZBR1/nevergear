@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { advanceBall, createBall, type BallState } from '../src/games/tennis/ballistics';
 import { TennisGame } from '../src/games/tennis/TennisGame';
+import { NET_HEIGHT } from '../src/games/tennis/court';
 import type { ContactOutcome } from '../src/games/tennis/contactAdjudicator';
 import type { TennisScoreState } from '../src/games/tennis/tennisScore';
 
@@ -14,7 +15,7 @@ function match() {
     score: TennisScoreState;
     faults: number;
     servingFlight: boolean;
-    phase: { kind: string };
+    phase: { kind: string; idealHitMs?: number };
     tape: { tMs: number; ball: BallState }[];
     pendingPoint?: { deadAt: number };
     ballAtTapedTime(tMs: number): BallState | null;
@@ -95,7 +96,8 @@ it('uses serve swing intensity for pace while timing quality trims it', () => {
         smash: false,
         height: 'normal',
       };
-      state.applyPlayerOutcome(outcome, state.ball, 1000, 1000, true, 1000, 1000);
+      const contact = createBall({ x: 0.35, y: 2.4, z: 9.75 }, { x: 0, y: -1, z: 0 }, 'player');
+      state.applyPlayerOutcome(outcome, contact, 1000, 1000, true, 1000, 1000);
       return Math.abs(state.ball.velocity.z);
     } finally {
       game.dispose();
@@ -105,6 +107,62 @@ it('uses serve swing intensity for pace while timing quality trims it', () => {
   expect(speed('strong', 1)).toBeGreaterThan(speed('medium', 1));
   expect(speed('medium', 1)).toBeGreaterThan(speed('light', 1));
   expect(speed('strong', 1)).toBeGreaterThan(speed('strong', 0));
+});
+
+it.each([
+  ['low on the rise', 2],
+  ['after the toss falls', -2],
+] as const)('keeps a strong serve above the net when contact is %s', (_when, verticalSpeed) => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & {
+    lastSimulationTimeMs: number;
+    lastWallTimeMs: number;
+    wallToSimulationOffsetMs: number;
+    tossAtMs: number;
+    tossedWith?: 'left' | 'right';
+  };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    timing.tossAtMs = 900;
+    timing.tossedWith = 'left';
+    state.phase = { kind: 'player-serve', idealHitMs: 1000 };
+    const lowToss = createBall(
+      { x: 0.35, y: 0.6, z: 9.75 },
+      { x: 0, y: verticalSpeed, z: 0 },
+      'player',
+    );
+    state.ball = lowToss;
+    state.tape = [{ tMs: 1000, ball: lowToss }];
+
+    state.resolveSwing({
+      hand: 'right',
+      side: 'forehand',
+      power01: 1,
+      verticalSpeed: 0,
+      contactY: 0,
+      peakTimestampMs: 1000,
+    }, 84);
+
+    expect(state.phase.kind).toBe('rally');
+    expect(state.servingFlight).toBe(true);
+    const outgoing = state.ball!;
+    const atNet = advanceBall(outgoing, -outgoing.position.z / outgoing.velocity.z);
+    expect(atNet.bounces).toBe(0);
+    expect(atNet.position.y).toBeGreaterThanOrEqual(NET_HEIGHT + 0.14);
+
+    for (let now = 1017; now < 3500 && state.ball?.bounces === 0 && state.faults === 0; now += 1000 / 60) {
+      state.stepBall(1 / 60, now);
+    }
+    expect(state.faults).toBe(0);
+    expect(state.score.points.opponent).toBe(0);
+    expect(state.ball?.bounces).toBe(1);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
 });
 
 it('reports the actual serve target and keeps arm assists out of received events', () => {
@@ -130,9 +188,48 @@ it('reports the actual serve target and keeps arm assists out of received events
 
     const diagnostics = game.getTennisSwingDiagnostics();
     const serve = diagnostics.recent.at(-1)!;
-    expect(diagnostics).toMatchObject({ received: 1, armAssists: 1 });
+    expect(diagnostics).toMatchObject({
+      received: 1,
+      contacts: 1,
+      armAssists: 1,
+      armAssistIgnored: 1,
+    });
     expect(serve).toMatchObject({ eventId: 42, result: 'contact', direction: 'serve', serveTarget: { z: -4 } });
     expect(serve.aimX).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('keeps arm-assist contacts out of the pose-event contact rate', () => {
+  const { game, state } = match();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const timing = state as typeof state & { lastSimulationTimeMs: number; lastWallTimeMs: number; wallToSimulationOffsetMs: number };
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.phase = { kind: 'rally' };
+    state.ball = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: -1, z: 14 }, 'opponent');
+    state.tape = [{ tMs: 1000, ball: state.ball }];
+
+    state.resolveSwing({
+      side: 'forehand',
+      power01: 0.7,
+      verticalSpeed: 0,
+      contactY: 0,
+      peakTimestampMs: 1000,
+    }, undefined, 'arm-motion-assist');
+
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({
+      received: 0,
+      contacts: 0,
+      whiffs: 0,
+      ignored: 0,
+      armAssists: 1,
+      armAssistContacts: 1,
+    });
   } finally {
     clock.mockRestore();
     game.dispose();

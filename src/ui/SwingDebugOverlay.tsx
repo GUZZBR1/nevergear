@@ -147,10 +147,12 @@ export function SwingDebugOverlay({ active, readDiagnostics, readAdjudications, 
       <dd>{diagnostics.droppedByTrackingLoss} / {diagnostics.droppedByCalibration}</dd>
       <dt>{tr('janelas abortadas', 'aborted windows')}</dt>
       <dd>{diagnostics.pendingAbortedByTrackingLoss} / {diagnostics.pendingAbortedByCalibration}</dd>
-      <dt>{tr('recebidos pelo jogo', 'received by game')}</dt><dd>{adjudications.received}</dd>
+      <dt>{tr('eventos de pose recebidos', 'pose events received')}</dt><dd>{adjudications.received}</dd>
       <dt>{tr('assistências de braço', 'arm assists')}</dt><dd>{adjudications.armAssists}</dd>
-      <dt>{tr('contato / whiff / ignorado', 'contact / whiff / ignored')}</dt>
+      <dt>{tr('contato / whiff / ignorado · pose', 'contact / whiff / ignored · pose')}</dt>
       <dd>{adjudications.contacts} / {adjudications.whiffs} / {adjudications.ignored}</dd>
+      <dt>{tr('contato / whiff / ignorado · assistência', 'contact / whiff / ignored · assist')}</dt>
+      <dd>{adjudications.armAssistContacts} / {adjudications.armAssistWhiffs} / {adjudications.armAssistIgnored}</dd>
       {adjudications.tutorials > 0 && <>
         <dt>{tr('aquecimento', 'tutorial')}</dt><dd>{adjudications.tutorials}</dd>
       </>}

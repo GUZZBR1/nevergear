@@ -133,11 +133,17 @@ export interface SwingAdjudicationRecord {
 }
 
 export interface SwingAdjudicationDiagnostics {
+  /** Pose action events correlated by eventId; arm assists and tutorial actions are excluded. */
   readonly received: number;
   readonly armAssists: number;
+  /** Outcomes for received pose action events only. */
   readonly contacts: number;
   readonly whiffs: number;
   readonly ignored: number;
+  /** Outcome counts for arm-motion assists, kept separate from pose-event totals. */
+  readonly armAssistContacts: number;
+  readonly armAssistWhiffs: number;
+  readonly armAssistIgnored: number;
   readonly tutorials: number;
   readonly recent: readonly SwingAdjudicationRecord[];
 }

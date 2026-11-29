@@ -9,7 +9,18 @@ import { SwingDebugOverlay } from '../src/ui/SwingDebugOverlay';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const adjudications = { received: 0, armAssists: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0, recent: [] };
+const adjudications = {
+  received: 0,
+  armAssists: 0,
+  contacts: 0,
+  whiffs: 0,
+  ignored: 0,
+  armAssistContacts: 0,
+  armAssistWhiffs: 0,
+  armAssistIgnored: 0,
+  tutorials: 0,
+  recent: [],
+};
 
 const diagnostics: SwingDiagnostics = {
   confirmed: 2, emitted: 2, suppressedByRefractory: 0, suppressedByArbitration: 0,
@@ -34,10 +45,13 @@ it('shows the actual serve target instead of the unused rally aim', async () => 
   localStorage.setItem('nevergear-lang', 'pt');
   const serveReport: SwingAdjudicationDiagnostics = {
     received: 1,
-    armAssists: 0,
+    armAssists: 3,
     contacts: 1,
     whiffs: 0,
     ignored: 0,
+    armAssistContacts: 1,
+    armAssistWhiffs: 0,
+    armAssistIgnored: 2,
     tutorials: 0,
     recent: [{
       id: 1,
@@ -61,6 +75,8 @@ it('shows the actual serve target instead of the unused rally aim', async () => 
   await act(async () => root.render(<LangProvider><SwingDebugOverlay active={false} readDiagnostics={() => diagnostics} readAdjudications={() => serveReport} /></LangProvider>));
   expect(container.textContent).toContain('contato · saque · forte');
   expect(container.textContent).toContain('alvo do saque x/z -1.60 / -4.00');
+  expect(container.textContent).toContain('contato / whiff / ignorado · assistência');
+  expect(container.textContent).toContain('1 / 0 / 2');
   expect(container.textContent).not.toContain('aimX');
   await act(async () => root.unmount());
 });

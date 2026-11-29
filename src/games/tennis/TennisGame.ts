@@ -78,6 +78,8 @@ const MAX_TOSS_RATE = 8;
 /** Beyond this, a mistimed serve would leave the service box. */
 const SERVE_TIMING_SPREAD_MS = 150;
 const SWING_TRACKING_STALE_MS = 300;
+/** Keep serves safely above the cord; solveOverNet only lengthens flights that need more loft. */
+const SERVE_NET_CLEARANCE_MARGIN = 0.15;
 const CAMERA_FOV_DEG = 48;
 const NET_SHAKE_S = 0.25;
 /** Opponent returns from which a point counts as a long rally. */
@@ -246,7 +248,17 @@ export class TennisGame {
   private readonly loop: GameLoop;
   private readonly effects: ReturnType<typeof createTennisEffects>;
   private readonly crowd: THREE.Object3D[];
-  private readonly swingAdjudicationCounts = { received: 0, armAssists: 0, contacts: 0, whiffs: 0, ignored: 0, tutorials: 0 };
+  private readonly swingAdjudicationCounts = {
+    received: 0,
+    armAssists: 0,
+    contacts: 0,
+    whiffs: 0,
+    ignored: 0,
+    armAssistContacts: 0,
+    armAssistWhiffs: 0,
+    armAssistIgnored: 0,
+    tutorials: 0,
+  };
   private readonly recentSwingAdjudications: SwingAdjudicationRecord[] = [];
   private nextSwingAdjudicationId = 1;
   private cheerS = 0;
@@ -786,7 +798,13 @@ export class TennisGame {
         z: -4 - outcome.timingErrorMs / 150,
       } : undefined;
     const outgoing = serveTarget
-      ? solveOutgoing(ballAtPeak.position, serveTarget, serveFlightSeconds(outcome.powerBand, outcome.quality01), DEFAULT_BALLISTICS, outcome.spin)
+      ? solveOverNet(
+          ballAtPeak.position,
+          serveTarget,
+          serveFlightSeconds(outcome.powerBand, outcome.quality01),
+          NET_HEIGHT + SERVE_NET_CLEARANCE_MARGIN,
+          outcome.spin,
+        )
       : outcome.outgoing;
     if (swingContext) {
       this.recordSwingAdjudication(
@@ -866,12 +884,19 @@ export class TennisGame {
       ...(reason ? { reason } : {}),
       ...contactDetails,
     });
-    if (source === 'arm-motion-assist') this.swingAdjudicationCounts.armAssists += 1;
-    else if (eventId !== undefined) this.swingAdjudicationCounts.received += 1;
-    if (result === 'contact') this.swingAdjudicationCounts.contacts += 1;
-    else if (result === 'whiff') this.swingAdjudicationCounts.whiffs += 1;
-    else if (result === 'tutorial') this.swingAdjudicationCounts.tutorials += 1;
-    else this.swingAdjudicationCounts.ignored += 1;
+    if (source === 'arm-motion-assist') {
+      this.swingAdjudicationCounts.armAssists += 1;
+      if (result === 'contact') this.swingAdjudicationCounts.armAssistContacts += 1;
+      else if (result === 'whiff') this.swingAdjudicationCounts.armAssistWhiffs += 1;
+      else if (result === 'ignored') this.swingAdjudicationCounts.armAssistIgnored += 1;
+    } else if (source === 'tutorial') {
+      this.swingAdjudicationCounts.tutorials += 1;
+    } else if (eventId !== undefined) {
+      this.swingAdjudicationCounts.received += 1;
+      if (result === 'contact') this.swingAdjudicationCounts.contacts += 1;
+      else if (result === 'whiff') this.swingAdjudicationCounts.whiffs += 1;
+      else this.swingAdjudicationCounts.ignored += 1;
+    }
     if (this.recentSwingAdjudications.length > 100) this.recentSwingAdjudications.shift();
   }
 

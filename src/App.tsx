@@ -43,6 +43,9 @@ const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
   contacts: 0,
   whiffs: 0,
   ignored: 0,
+  armAssistContacts: 0,
+  armAssistWhiffs: 0,
+  armAssistIgnored: 0,
   tutorials: 0,
   recent: [],
 };
