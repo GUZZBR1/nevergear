@@ -25,6 +25,9 @@ export const NO_BODY_ADVICE = 'Apareça na câmera';
 export const WARMUP_RETRIES = 2;
 /** A reading older than this is not believed: a camera that froze without an error stops the runner. */
 export const EFFORT_EXPIRES_S = 0.5;
+/** Ordinary capture/inference latency is not staleness; after that grace, stale input coasts down. */
+const STALE_INPUT_GRACE_S = 0.1;
+const STALE_INPUT_HALF_LIFE_S = 0.15;
 /** Camera readings under this are rest, not slow running. */
 const REST_EFFORT = 0.05;
 /** A warm-up this weak was not understood: repeat it, then fall back to the default reference. */
@@ -195,7 +198,11 @@ export class Race {
    * The camera's latest effort. Legacy raw effort can exceed 1 and stays warmup-eligible; the
    * locomotion input is normalized and carries whether the current gait is sprint calibration evidence.
    */
-  setEffort(effort: number, sampleAtMs?: number | null, options: { warmupEligible?: boolean; normalized01?: boolean } = {}): void {
+  setEffort(
+    effort: number,
+    sampleAtMs?: number | null,
+    options: { warmupEligible?: boolean; normalized01?: boolean } = {},
+  ): void {
     this.effort = Number.isFinite(effort) ? Math.max(0, effort) : 0;
     this.effortWarmupEligible = options.warmupEligible ?? true;
     this.effortNormalized01 = options.normalized01 ?? false;
@@ -210,8 +217,17 @@ export class Race {
     return this.advice === null ? null : localizedFramingAdvice(this.language, this.advice);
   }
 
-  /** The latest reading, or nothing once it is too old to trust. */
-  private get reading(): number { return this.effortAgeS > EFFORT_EXPIRES_S ? 0 : this.effort; }
+  /** The latest reading, continuously coasted once stale and then rejected at the hard expiry. */
+  private get reading(): number {
+    if (this.effortAgeS > EFFORT_EXPIRES_S) return 0;
+    const staleS = Math.max(0, this.effortAgeS - STALE_INPUT_GRACE_S);
+    return this.effort * 0.5 ** (staleS / STALE_INPUT_HALF_LIFE_S);
+  }
+
+  /** Walking is useful race input, but it is not evidence that the sprint warm-up signal is good. */
+  private get warmupSignal(): number {
+    return this.phase === 'warmup' && !this.effortWarmupEligible ? 0 : this.reading;
+  }
 
   /** Undefined advice means the picture is good. */
   setFraming(advice: string | undefined, handsHidden = false): void {
@@ -226,12 +242,12 @@ export class Race {
 
   /** Shows whether the camera detects enough motion to calibrate, then shows race effort. */
   get energy01(): number {
-    return this.phase === 'framing' || this.phase === 'warmup' ? Math.min(1, this.reading / MIN_TRIED_EFFORT) : this.effort01;
+    return this.phase === 'framing' || this.phase === 'warmup' ? Math.min(1, this.warmupSignal / MIN_TRIED_EFFORT) : this.effort01;
   }
 
   /** What to do when the bar will not fill; undefined while it is filling. */
   get coaching(): string | undefined {
-    if (this.phase !== 'warmup' || (this.retries === 0 && this.warmupLeft > WARMUP_S - 2) || this.reading >= MIN_TRIED_EFFORT) return undefined;
+    if (this.phase !== 'warmup' || (this.retries === 0 && this.warmupLeft > WARMUP_S - 2) || this.warmupSignal >= MIN_TRIED_EFFORT) return undefined;
     return this.handsHidden
       ? gameText(this.language, 'Mostre as mãos na câmera', 'Keep your hands in view')
       : gameText(this.language, 'Corra no lugar — levante os pés e mexa os braços', 'Run in place — lift your feet and pump your arms');

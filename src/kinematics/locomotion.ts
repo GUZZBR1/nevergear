@@ -84,6 +84,8 @@ const CADENCE_MEASUREMENT_COAST_MS = 400;
 const ARM_MEASUREMENT_MIN_CONFIDENCE = 0.45;
 /** Prediction may bridge a stride, but unobserved effort fades quickly instead of staying flat. */
 const MEASUREMENT_FRESHNESS_HALF_LIFE_MS = 150;
+/** Arm rhythm may carry an admitted run only for about one or two stride cycles after body evidence. */
+const RUN_EVIDENCE_BRIDGE_MS = 900;
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -132,7 +134,9 @@ export class LocomotionAnalyzer {
     const form = measured.form;
     const cadence01 = speedFromCadence(cadence.cadenceSpm);
     const formPower01 = 0.45 * form.verticalBounce01 + 0.35 * form.armSwing01 + 0.2 * form.kneeLift01;
-    const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01) * freshness01);
+    // Intensity is the instantaneous mechanical estimate. Temporal freshness is applied by the
+    // race using measuredAtMs, keeping one owner for effort decay while phase prediction decays here.
+    const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01));
     const cadenceConfidence01 = cadence.cadenceSpm <= 0 ? 0 : clamp01(cadence.measurementConfidence01);
 
     return {
@@ -182,12 +186,17 @@ export class LocomotionAnalyzer {
         measurementConfidence01: 0,
       };
     }
-    const somaticEvidence = torso.running || torso.evidence.walking || sustainedSomatic;
-    // A measured walk is explicit low-cadence evidence. Arm rhythm may corroborate a current run,
-    // but it must not override walking merely because the player keeps pumping fast with the arms.
+    // Latched running admission is not enough: arm rhythm can refine a run only while somatic
+    // evidence is current or within the same short bridge used for measurement coasting. Lateral
+    // weight transfer counts as current somatic evidence, but cannot open admission by itself.
     const explicitWalk = torso.measurementSource === 'walk';
     const currentRunEvidence = torso.evidence.somatic || torso.evidence.periodic || torso.evidence.knee;
-    const armUsable = somaticEvidence
+    const currentSomaticEvidence = currentRunEvidence || torso.evidence.lateral;
+    const recentRunEvidence = Number.isFinite(torso.evidence.lastStrideAtMs)
+      && nowMs - torso.evidence.lastStrideAtMs <= RUN_EVIDENCE_BRIDGE_MS;
+    const armRecent = arm.fresh || nowMs - arm.measuredAtMs <= CADENCE_MEASUREMENT_COAST_MS;
+    const armUsable = armRecent
+      && (currentSomaticEvidence || recentRunEvidence)
       && (!explicitWalk || currentRunEvidence)
       && arm.cadenceSpm > 0
       && arm.confidence01 >= ARM_MEASUREMENT_MIN_CONFIDENCE;
@@ -195,12 +204,16 @@ export class LocomotionAnalyzer {
     let measuredSpm = torso.cadenceSpm;
     let measuredConfidence01 = torso.measurementConfidence01;
     let measurementSource = torso.measurementSource;
+    let measurementAtMs = nowMs;
     if (armUsable) {
       const torsoHasMeasurement = torso.cadenceSpm > 0 && torso.measurementConfidence01 >= 0.55;
       if (!torsoHasMeasurement) {
         measuredSpm = arm.cadenceSpm;
         measuredConfidence01 = arm.confidence01;
         measurementSource = 'arm';
+        // A held arm estimate does not become fresh evidence again. Keeping its original timestamp
+        // lets it bridge dropout without nested coasting or extending a stopped run.
+        measurementAtMs = arm.measuredAtMs;
       } else {
         const ratio = Math.max(torso.cadenceSpm, arm.cadenceSpm) / Math.min(torso.cadenceSpm, arm.cadenceSpm);
         if (ratio <= 1.3) {
@@ -208,11 +221,9 @@ export class LocomotionAnalyzer {
           measuredSpm = (torso.cadenceSpm * torso.measurementConfidence01 + arm.cadenceSpm * arm.confidence01) / weight;
           measuredConfidence01 = clamp01(Math.max(torso.measurementConfidence01, arm.confidence01) + 0.1);
           measurementSource = 'fused';
-        } else if (arm.confidence01 >= torso.measurementConfidence01 + 0.15) {
-          measuredSpm = arm.cadenceSpm;
-          measuredConfidence01 = arm.confidence01;
-          measurementSource = 'arm';
         }
+        // A large torso/arm disagreement is evidence against frequency locking, not proof that the
+        // legs secretly accelerated. Torso remains primary; confident arm rhythm cannot overrule it.
       }
     }
 
@@ -228,7 +239,7 @@ export class LocomotionAnalyzer {
         ? previous.confidence01 + (measuredConfidence01 - previous.confidence01) * alpha
         : measuredConfidence01;
       outputSource = measurementSource;
-      this.cadenceMeasurement = { spm: cadenceSpm, confidence01, measuredAtMs: nowMs, source: measurementSource };
+      this.cadenceMeasurement = { spm: cadenceSpm, confidence01, measuredAtMs: measurementAtMs, source: measurementSource };
     } else {
       const held = this.cadenceMeasurement;
       const ageMs = held ? nowMs - held.measuredAtMs : Number.POSITIVE_INFINITY;

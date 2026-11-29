@@ -67,7 +67,6 @@ describe('review robustness: arm-depth cadence boundaries', () => {
     expect(measurement.cadenceSpm * measurement.periodMs).toBeLessThan(125_000);
   });
 
-
   it('fuses agreeing torso step rhythm and arm stride rhythm at the same cadence', () => {
     const channel = new TorsoVerticalChannel();
     const analyzer = new LocomotionAnalyzer();
@@ -126,15 +125,62 @@ describe('review robustness: arm-depth cadence boundaries', () => {
     expect(settled.intensity01).toBeLessThan(0.55);
   });
 
-  it('decays locomotion effort through a torso blackout instead of holding it flat', () => {
+  it('keeps a cold walker at walking cadence even with fast anti-phase arms', () => {
+    const pipeline = new ActionPipeline();
+    let reading = pipeline.update(walkingFrame(0)).locomotion;
+    for (let t = 33; t <= 6000; t += 33) reading = pipeline.update(walkingFrame(t)).locomotion;
+    expect(reading.gait).toBe('walk');
+    expect(reading.cadenceSpm).toBeLessThan(140);
+    expect(reading.intensity01).toBeLessThan(0.55);
+  });
+
+  it('does not let contradictory faster arm rhythm overrule measured torso cadence', () => {
+    const channel = new TorsoVerticalChannel();
+    const analyzer = new LocomotionAnalyzer();
+    const frame = (t: number) => withArmDepth(
+      poseWithHipBounce(t, 0.016 * Math.sin((2 * Math.PI * (175 / 60) * t) / 1000)),
+      t,
+      500,
+    );
+    let out = analyzer.update(channel.update(frame(0)), frame(0), 0);
+    for (let t = 33; t <= 6000; t += 33) {
+      const snapshot = frame(t);
+      out = analyzer.update(channel.update(snapshot), snapshot, t);
+    }
+    expect(out.cadence.cadenceSpm).toBeGreaterThan(150);
+    expect(out.measurement.cadenceSpm).toBeLessThanOrEqual(out.cadence.cadenceSpm * 1.3 + 1e-9);
+    expect(out.measurement.measurementSource).not.toBe('arm');
+  });
+
+  it('stops cadence when the body stops even if anti-phase arm pumping continues', () => {
     const pipeline = new ActionPipeline();
     for (let t = 0; t <= 4000; t += 33) pipeline.update(runningFrame(t));
-    const active = pipeline.update(runningFrame(4033)).locomotion.intensity01;
+    const readings = [];
+    for (let t = 4033; t <= 6500; t += 33) readings.push(pipeline.update(withArmDepth(pose(t), t, 500)).locomotion);
+    expect(readings.at(-1)!.cadenceSpm).toBe(0);
+    expect(readings.at(-1)!.intensity01).toBe(0);
+  });
+
+  it('decays race effort through a torso blackout instead of holding it flat', () => {
+    const pipeline = new ActionPipeline();
+    const race = new Race(100);
+    race.phase = 'racing';
+    race.reference = 0.8;
+    for (let t = 0; t <= 4000; t += 33) pipeline.update(runningFrame(t));
+    const activeReading = pipeline.update(runningFrame(4033)).locomotion;
+    race.setEffort(activeReading.intensity01, activeReading.measuredAtMs, { normalized01: true });
+    race.step(1 / 60, 4033);
+    const active = race.effort01;
     const hidden = (t: number) => pose(t, { hiddenLandmarks: [11, 12] });
     const blackedOut = [];
-    for (let t = 4066; t <= 4533; t += 33) blackedOut.push(pipeline.update(hidden(t)).locomotion.intensity01);
+    for (let t = 4066; t <= 4533; t += 33) {
+      const reading = pipeline.update(hidden(t)).locomotion;
+      race.setEffort(reading.intensity01, reading.measuredAtMs, { normalized01: true });
+      race.step(33 / 1000, t);
+      blackedOut.push(race.effort01);
+    }
     expect(active).toBeGreaterThan(0.55);
-    expect(blackedOut[0]!).toBeLessThan(active * 0.95);
+    expect(blackedOut[3]!).toBeLessThan(active * 0.95);
     expect(blackedOut.at(-1)!).toBeLessThan(active * 0.25);
   });
 });
@@ -144,6 +190,35 @@ describe('review robustness: race calibration input semantics', () => {
     const race = driveWarmup(0.43, { warmupEligible: false, normalized01: true });
     expect(race.retries).toBeGreaterThan(0);
     expect(race.phase).toBe('warmup');
+    expect(race.energy01).toBe(0);
+    expect(race.coaching).toBeDefined();
+  });
+
+  it('keeps walking as nonzero input once the race has started', () => {
+    const race = new Race(100);
+    race.phase = 'racing';
+    race.reference = 0.8;
+    race.setEffort(0.43, 1000, { warmupEligible: false, normalized01: true });
+    race.step(1 / 60, 1000);
+    expect(race.effort01).toBeCloseTo(0.43 / (0.8 * HEADROOM), 5);
+  });
+
+  it('decays frozen race input continuously before the hard expiry', () => {
+    const race = new Race(100);
+    race.phase = 'racing';
+    race.reference = 0.8;
+    race.setEffort(0.8, 1000);
+    race.step(1 / 60, 1000);
+    const initial = race.effort01;
+    race.step(1 / 60, 1150);
+    const at150 = race.effort01;
+    race.step(1 / 60, 1450);
+    const at450 = race.effort01;
+    race.step(1 / 60, 1601);
+    expect(initial).toBeGreaterThan(0.6);
+    expect(at150).toBeLessThan(initial * 0.95);
+    expect(at450).toBeLessThan(initial * 0.4);
+    expect(race.effort01).toBe(0);
   });
 
   it('keeps top speed reachable after a strong normalized warm-up', () => {
