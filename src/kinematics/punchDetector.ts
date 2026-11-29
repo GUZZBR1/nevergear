@@ -82,6 +82,9 @@ export const PUNCH_THRESHOLDS = {
   confirmVerticalRise: 0.3,
   /** An uppercut never ends this straight; a raised or reaching arm does. */
   uppercutMaxElbowCosine: 0.9,
+  /** How far back a hesitating straight punch may have started, and how straight it must end. */
+  hesitationLookbackMs: 900,
+  hesitationElbowCosine: 0.97,
   /** An uppercut ends around the chin, in shoulder widths above its shoulder; a fist passing well
    * above that is an arm being raised. Across five sessions this removed 4 of 27 ghosts and lost no window. */
   uppercutMaxHeight: 0.75,
@@ -118,6 +121,8 @@ export const PUNCH_THRESHOLDS = {
 const FILTER_OPTIONS = { minCutoff: 4, beta: 1, derivativeCutoff: 1 };
 
 interface PendingPunch {
+  /** Least forward wrist position in the hesitation look-back, as of the onset. */
+  slowFrom: number;
   startedAt: number;
   /** Body basis frozen at onset: shape features are measured in it, immune to torso rotation. */
   frozenBasis?: BodyBasis;
@@ -353,6 +358,8 @@ export class PunchDetector {
   private sampleGaps = 0;
   private invalidSamples = 0;
   private retractedSince?: number;
+  /** Forward wrist positions over the longer hesitation look-back. */
+  private slow: { forward: number; time: number }[] = [];
   private restSince?: number;
   private speedCueAtMs?: number;
   private elbowCueAtMs?: number;
@@ -417,6 +424,8 @@ export class PunchDetector {
       worldShoulder: shoulder,
     });
     while (this.recent[0] && time - this.recent[0].time > PUNCH_THRESHOLDS.originWalkBackMs) this.recent.shift();
+    this.slow.push({ forward: current.forward, time });
+    while (this.slow[0] && time - this.slow[0].time > PUNCH_THRESHOLDS.hesitationLookbackMs) this.slow.shift();
     if (!previous?.sample) return undefined;
 
     const dt = Math.max((time - previous.time) / 1000, 1 / 120);
@@ -447,6 +456,7 @@ export class PunchDetector {
       if (suppressOnset) { this.onsetSuppressed += 1; this.clearOnsetCues(); return undefined; }
       if (time - this.lastPunchAt < PUNCH_THRESHOLDS.refractoryMs) { this.onsetRefractory += 1; this.clearOnsetCues(); return undefined; }
       this.onsets += 1;
+      const slowFrom = Math.min(...this.slow.map((entry) => entry.forward));
       // Onset can be sideways or rising, not just forward. Walk back along the onset direction
       // until the movement reverses or the elbow was already extended in an earlier action.
       const direction = { lateral: lateralSpeed / speed, vertical: verticalSpeed / speed, forward: forwardSpeed / speed };
@@ -478,6 +488,7 @@ export class PunchDetector {
       }
       const initialMetrics = trajectoryMetrics(originSamples);
       this.pending = {
+        slowFrom,
         startedAt: time,
         frozenBasis,
         onsetIndex: originSamples.length - 1,
@@ -524,6 +535,10 @@ export class PunchDetector {
       if (!pending.reached) {
         // The same axis-aware trajectory gate is evaluated at closure to admit peaks between frames.
         pending.reached = confirmsTrajectory(metrics, this.minTravel, true);
+        // A hesitation hides the first half of a straight punch from the short window: accept it
+        // only when the arm ends fully straight and travelled twice the usual floor in all.
+        pending.reached ||= metrics.maxElbowCosine >= PUNCH_THRESHOLDS.hesitationElbowCosine
+          && metrics.contact.forward - pending.slowFrom >= 2 * this.minTravel;
       }
       if (ageMs >= PUNCH_THRESHOLDS.maxDurationMs && !pending.reached) this.timedOut += 1;
       if (!pending.sawExtension) this.missingExtension += 1;
@@ -603,5 +618,5 @@ export class PunchDetector {
     this.elbowCueActive = false;
   }
 
-  reset(): void { this.lateralFilter.reset(); this.verticalFilter.reset(); this.forwardFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.clearOnsetCues(); this.interruptRearm(); }
+  reset(): void { this.lateralFilter.reset(); this.verticalFilter.reset(); this.forwardFilter.reset(); this.elbowFilter.reset(); this.previous = undefined; this.recent = []; this.slow = []; this.mode = 'return'; this.pending = undefined; this.lastPunchAt = Number.NEGATIVE_INFINITY; this.clearOnsetCues(); this.interruptRearm(); }
 }
