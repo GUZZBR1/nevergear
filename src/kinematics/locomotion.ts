@@ -240,9 +240,6 @@ export class LocomotionAnalyzer {
     let cadenceSpm = 0;
     let confidence01 = 0;
     let outputSource: CadenceResult['measurementSource'] = 'none';
-    if (measuredSpm > 0 && currentSomaticEvidence) {
-      this.supportedPace = { spm: measuredSpm, measuredAtMs: nowMs };
-    }
     if (measuredSpm > 0) {
       const previous = this.cadenceMeasurement;
       const dtMs = previous ? Math.max(0, nowMs - previous.updatedAtMs) : 0;
@@ -264,6 +261,12 @@ export class LocomotionAnalyzer {
       } else {
         this.cadenceMeasurement = undefined;
       }
+    }
+
+    // The anti-acceleration ceiling is the pace athletes actually saw, not the smoother's newer
+    // and potentially higher input. Arm-only frames deliberately do not refresh this cache.
+    if (cadenceSpm > 0 && currentSomaticEvidence) {
+      this.supportedPace = { spm: cadenceSpm, measuredAtMs: nowMs };
     }
 
     return {

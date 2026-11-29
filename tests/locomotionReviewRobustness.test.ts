@@ -164,6 +164,32 @@ describe('review robustness: arm-depth cadence boundaries', () => {
     expect(readings.at(-1)!.intensity01).toBe(0);
   });
 
+
+  it('does not raise the post-stop bridge above the last published body-supported pace', () => {
+    const channel = new TorsoVerticalChannel();
+    const analyzer = new LocomotionAnalyzer();
+    const armStridePeriodMs = 120_000 / 210;
+    const frame = (t: number) => {
+      const torsoSpm = t < 3800 ? 160 : 200;
+      const torso = t < 4000
+        ? poseWithHipBounce(t, 0.016 * Math.sin((2 * Math.PI * (torsoSpm / 60) * t) / 1000))
+        : pose(t);
+      return withArmDepth(torso, t, armStridePeriodMs);
+    };
+    let supportedOutput = 0;
+    const bridgePeak = [];
+    for (let t = 0; t <= 6500; t += 33) {
+      const snapshot = frame(t);
+      const out = analyzer.update(channel.update(snapshot), snapshot, t);
+      const ev = out.cadence.evidence;
+      const currentBodyEvidence = ev.somatic || ev.periodic || ev.knee || ev.lateral;
+      if (currentBodyEvidence && out.measurement.cadenceSpm > 0) supportedOutput = out.measurement.cadenceSpm;
+      else if (t > 4000 && out.measurement.cadenceSpm > 0) bridgePeak.push(out.measurement.cadenceSpm);
+    }
+    expect(supportedOutput).toBeGreaterThan(150);
+    expect(Math.max(...bridgePeak)).toBeLessThanOrEqual(supportedOutput + 2);
+  });
+
   it('decays race effort through a torso blackout instead of holding it flat', () => {
     const pipeline = new ActionPipeline();
     const race = new Race(100);
