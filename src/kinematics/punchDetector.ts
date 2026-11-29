@@ -94,6 +94,7 @@ export const PUNCH_THRESHOLDS = {
   maxDurationMs: 350,
   /** The punch ends once speed falls to this share of its peak, or the wrist returns toward origin this fast. */
   deceleratedPeakRatio: 0.65,
+  stoppedPeakRatio: 0.15,
   retractingRadialSpeed: -0.5,
   /** Re-arm by retraction: elbow bent past this for the dwell. */
   retractedElbowCosine: 0.4,
@@ -525,7 +526,12 @@ export class PunchDetector {
       const radialVelocity = radialSpeed(pending.samples, dt);
       const retracting = radialVelocity <= PUNCH_THRESHOLDS.retractingRadialSpeed;
       if (retracting) pending.retractingSinceMs ??= time;
-      const decelerated = pending.reached && speed <= pending.peak.speed * PUNCH_THRESHOLDS.deceleratedPeakRatio;
+      // A hook or uppercut is only judged complete: a wrist that has all but stopped completes it.
+      const slowed = speed <= pending.peak.speed * PUNCH_THRESHOLDS.deceleratedPeakRatio;
+      if (!pending.reached && speed <= pending.peak.speed * PUNCH_THRESHOLDS.stoppedPeakRatio) {
+        pending.reached = confirmsTrajectory(metrics, this.minTravel, true);
+      }
+      const decelerated = pending.reached && slowed;
       // A confirmed punch ends as soon as it physically does; an unconfirmed one is granted the
       // retraction grace, because its extension peak only shows in the lagged filters then.
       const graceOver = pending.retractingSinceMs !== undefined && time - pending.retractingSinceMs >= PUNCH_THRESHOLDS.retractionGraceMs;
@@ -538,7 +544,9 @@ export class PunchDetector {
         // A hesitation hides the first half of a straight punch from the short window: accept it
         // only when the arm ends fully straight and travelled twice the usual floor in all.
         pending.reached ||= metrics.maxElbowCosine >= PUNCH_THRESHOLDS.hesitationElbowCosine
-          && metrics.contact.forward - pending.slowFrom >= 2 * this.minTravel;
+          && metrics.contact.forward - pending.slowFrom >= 2 * this.minTravel
+          // Straight means mostly forward: an arm opening aside or upward is neither.
+          && metrics.contact.forward - pending.slowFrom >= Math.max(metrics.lateralReach, metrics.verticalRise);
       }
       if (ageMs >= PUNCH_THRESHOLDS.maxDurationMs && !pending.reached) this.timedOut += 1;
       if (!pending.sawExtension) this.missingExtension += 1;

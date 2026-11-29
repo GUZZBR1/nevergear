@@ -237,7 +237,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     };
     const keyup = (event: KeyboardEvent) => game?.onKeyUp?.(event.key);
     // A key released while the window is unfocused never reports it.
-    const blur = () => { for (const key of ['ArrowDown', 'q', 'w', 'a', 's', 'd']) game?.onKeyUp?.(key); };
+    const blur = () => { for (const key of ['ArrowDown', 'q', 'c', 'w', 'a', 's', 'd']) game?.onKeyUp?.(key); };
     window.addEventListener('keydown', keydown);
     window.addEventListener('keyup', keyup);
     window.addEventListener('blur', blur);

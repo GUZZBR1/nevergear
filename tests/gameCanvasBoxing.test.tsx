@@ -9,6 +9,7 @@ import { LangProvider } from '../src/i18n';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const games = vi.hoisted(() => [] as { onLeadHand?: (hand: Hand) => void; disposed: boolean }[]);
+const released = vi.hoisted(() => [] as string[]);
 
 vi.mock('../src/games/boxing/BoxingGame', () => ({
   BoxingGame: class {
@@ -18,6 +19,8 @@ vi.mock('../src/games/boxing/BoxingGame', () => ({
       games.push(this.record);
     }
     dispose(): void { this.record.disposed = true; }
+    onKey(): void {}
+    onKeyUp(key: string): void { released.push(key); }
   },
 }));
 
@@ -34,5 +37,16 @@ it('keeps the same boxing game running when the lead hand is learned', async () 
   });
   expect(games).toHaveLength(1);
   expect(games[0]!.disposed).toBe(false);
+  await act(async () => { root.unmount(); });
+});
+
+it('releases the held duck key when the window loses focus', async () => {
+  games.length = 0;
+  const root = createRoot(document.createElement('div'));
+  await act(async () => { root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>); });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  released.length = 0;
+  window.dispatchEvent(new Event('blur'));
+  expect(released).toContain('c');
   await act(async () => { root.unmount(); });
 });

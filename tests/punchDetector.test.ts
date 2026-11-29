@@ -337,6 +337,21 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).toEqual(['onset', 'confirmed']);
   });
 
+  it('confirms an uppercut soon after it stops, not at the end of the window', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const high: Arm = { elbow: { x: 0, y: 0.2, z: -0.2 }, wrist: { x: 0, y: 0.02, z: -0.46 } };
+    const detector = new PunchDetector('right');
+    const outputs = run(detector, [[0, low], [300, low], [450, high], [900, high]], { to: 600 });
+    expect(kinds(outputs)).toContain('confirmed');
+  });
+
+  it('does not rescue a mostly sideways opening as a hesitating straight punch', () => {
+    const hang: Arm = { elbow: { x: 0, y: 0.3, z: 0 }, wrist: { x: 0, y: 0.58, z: 0 } };
+    const wide: Arm = { elbow: { x: 0.28, y: 0, z: -0.12 }, wrist: { x: 0.54, y: 0, z: -0.24 } };
+    const outputs = run(new PunchDetector('right'), [[0, hang], [300, hang], [600, GUARD], [800, GUARD], [950, wide], [1500, wide]], { fps: 15 });
+    expect(outputs.filter((output) => output.kind === 'confirmed' && output.onsetTimestampMs > 750)).toEqual([]);
+  });
+
   it('does not read raising a straightening arm as an uppercut', () => {
     const raised: Arm = { elbow: { x: 0, y: -0.28, z: 0 }, wrist: { x: 0, y: -0.58, z: 0 } };
     const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [550, raised], [1100, raised]]);
