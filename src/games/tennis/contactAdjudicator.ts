@@ -22,7 +22,7 @@ export interface SwingContactInput {
   measurement?: SwingMeasurement;
 }
 
-export interface ContactGeometry {
+interface ContactGeometry {
   /** z of the ideal contact plane in front of the player. */
   contactPlaneZ: number;
   /** Ball past playerZ + passMarginZ is dead regardless of timing. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { FaceCache, FaceLease, FaceTextureUploader } from './faceCache';
 import type { MiiFaceSpec } from './miiSpec';
 
-export interface FaceVisibilityTarget {
+interface FaceVisibilityTarget {
   spec: MiiFaceSpec;
   /** Usually the curved face patch; its world position is the sampled head centre. */
   object: THREE.Object3D;
@@ -21,7 +21,7 @@ interface TargetState {
   distanceSq: number;
 }
 
-export interface FaceVisibilityOptions {
+interface FaceVisibilityOptions {
   cache: FaceCache;
   renderer?: FaceTextureUploader;
   enterDistance?: number;

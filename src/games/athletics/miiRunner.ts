@@ -19,7 +19,7 @@ export interface MiiRunner {
   animate(stridePhase: number, speed01: number, lean: number, celebration01?: number, measuredForm?: RunnerForm): void;
 }
 
-export interface RunnerStyle { accent: number; shoes: number; stride: number; }
+interface RunnerStyle { accent: number; shoes: number; stride: number; }
 
 export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAULT_MII_FACE_SPEC, style: RunnerStyle = { accent: 0x2f9be8, shoes: 0xff8a2a, stride: 1 }): MiiRunner {
   const { accent } = style;

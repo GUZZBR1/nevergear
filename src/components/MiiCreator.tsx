@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useOptionalSiteHand } from '../app/SiteHandContext';
 import { type Bilingual, useLang } from '../i18n';
 import {
   cssColor,
@@ -11,6 +12,7 @@ import {
   SKIN_PALETTE,
 } from '../mii/miiSpec';
 import { FACE_SLIDERS, FACE_STYLES } from '../miis/faceLabels';
+import { DEFAULT_PLAYER_MII } from '../miis/miiCatalog';
 import { setPlayerMii, usePlayerMii } from '../miis/miiStore';
 import { MII_NAME_MAX_LENGTH, SHIRT_COLORS } from '../miis/miiTypes';
 import { faceFromProfile, randomSiteMii, type SiteMii } from '../miis/siteMii';
@@ -41,8 +43,11 @@ const APPEARANCE_CONTROL_KEYS: readonly FaceStyleKey[] = ['hair', 'beard', 'glas
 export default function MiiCreator() {
   const { lang, tr } = useLang();
   const label = (text: Bilingual) => tr(text.pt, text.en);
+  const siteHand = useOptionalSiteHand();
   const player = usePlayerMii();
   const [draft, setDraft] = useState<SiteMii>(player);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [status, setStatus] = useState('');
   // Choosing a look from the plaza also updates the draft.
   useEffect(() => setDraft(player), [player]);
@@ -82,7 +87,8 @@ export default function MiiCreator() {
   // Photo/webcam suggestion. `attempt` invalidates responses that arrive after cancellation or exit.
   const attempt = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [cameraSource, setCameraSource] = useState<{ stream: MediaStream; owned: boolean } | null>(null);
+  const stream = cameraSource?.stream ?? null;
   const [busy, setBusy] = useState(false);
   useEffect(
     () => () => {
@@ -91,24 +97,57 @@ export default function MiiCreator() {
     [],
   );
   useEffect(() => {
-    if (!stream) return;
-    if (videoRef.current) videoRef.current.srcObject = stream;
-    return () => {
-      for (const track of stream.getTracks()) track.stop();
+    if (!cameraSource) return;
+    const video = videoRef.current;
+    if (video) {
+      video.srcObject = cameraSource.stream;
+      void video.play().catch(() => undefined);
+    }
+    const tracks = cameraSource.stream.getVideoTracks();
+    const onEnded = () => {
+      setCameraSource((current) => (current?.stream === cameraSource.stream ? null : current));
     };
-  }, [stream]);
+    if (!cameraSource.owned) {
+      for (const track of tracks) track.addEventListener('ended', onEnded);
+    }
+    return () => {
+      if (video && video.srcObject === cameraSource.stream) video.srcObject = null;
+      if (cameraSource.owned) {
+        for (const track of cameraSource.stream.getTracks()) track.stop();
+      } else {
+        for (const track of tracks) track.removeEventListener('ended', onEnded);
+      }
+    };
+  }, [cameraSource]);
+
+  useEffect(() => {
+    if (cameraSource && !cameraSource.owned && siteHand?.camera === 'off') {
+      setCameraSource(null);
+    }
+  }, [cameraSource, siteHand?.camera]);
 
   const suggest = async (read: () => Promise<ImageBitmap | HTMLVideoElement>) => {
     const token = ++attempt.current;
+    const baseDraft = draftRef.current;
+    const baseProfile = {
+      ...DEFAULT_PLAYER_MII,
+      name: baseDraft.name,
+      shirtColor: baseDraft.shirtColor,
+      height: baseDraft.height,
+      build: baseDraft.build,
+    };
     setBusy(true);
     setStatus(tr('Analisando o rosto neste aparelho…', 'Reading the face on this device…'));
     try {
       const [source, { suggestMiiFromImage }] = await Promise.all([read(), import('../miis/faceSuggestClient')]);
-      const result = await suggestMiiFromImage(source);
+      const result = await suggestMiiFromImage(source, baseProfile);
       if (token !== attempt.current) return;
-      const { shirtColor, height, build } = result.draft;
-      change({ face: faceFromProfile(result.draft), shirtColor, height, build });
-      setStream(null);
+      setDraft((current) => ({
+        ...current,
+        face: faceFromProfile(result.draft),
+        ...(result.draft.shirtColor !== baseDraft.shirtColor ? { shirtColor: result.draft.shirtColor } : {}),
+      }));
+      setCameraSource(null);
       setStatus(
         tr('Sugestão aplicada. Ajuste o que quiser e salve.', 'Suggestion applied. Adjust anything, then save.'),
       );
@@ -128,6 +167,17 @@ export default function MiiCreator() {
 
   const openCamera = async () => {
     const token = ++attempt.current;
+    const shared = siteHand?.camera === 'on' ? siteHand.getStream() : undefined;
+    if (shared?.getVideoTracks().some((track) => track.readyState === 'live')) {
+      setCameraSource({ stream: shared, owned: false });
+      setStatus('');
+      return;
+    }
+    if (siteHand?.camera === 'starting') siteHand.stopCamera();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus(tr('Câmera indisponível.', 'Camera unavailable.'));
+      return;
+    }
     setBusy(true);
     try {
       const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
@@ -135,7 +185,7 @@ export default function MiiCreator() {
         for (const track of next.getTracks()) track.stop();
         return;
       }
-      setStream(next);
+      setCameraSource({ stream: next, owned: true });
       setStatus('');
     } catch {
       if (token === attempt.current) setStatus(tr('Câmera indisponível.', 'Camera unavailable.'));
@@ -146,7 +196,7 @@ export default function MiiCreator() {
 
   const closeCamera = () => {
     attempt.current++;
-    setStream(null);
+    setCameraSource(null);
     setBusy(false);
     setStatus('');
   };

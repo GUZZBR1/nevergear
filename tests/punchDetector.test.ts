@@ -153,9 +153,21 @@ describe('PunchDetector', () => {
     run(detector, [[0, GUARD], [300, GUARD], [400, half], [500, GUARD], [900, GUARD]]);
     expect(detector.diagnostics).toMatchObject({ onsets: 1, confirmed: 0, missingExtension: 1, missingTravel: 0 });
     detector.reset();
-    expect(detector.diagnostics.onsets).toBe(1);
+    expect(detector.diagnostics).toMatchObject({ onsets: 1, resets: 1, resetsWithPendingPunch: 0 });
     detector.resetDiagnostics();
-    expect(detector.diagnostics.onsets).toBe(0);
+    expect(detector.diagnostics).toMatchObject({ onsets: 0, resets: 0, resetsWithPendingPunch: 0 });
+  });
+
+  it('counts a reset once when tracking loss discards a pending punch', () => {
+    const detector = new PunchDetector('right');
+    run(detector, jab(), { to: 400 });
+    expect(detector.diagnostics).toMatchObject({ onsets: 1, confirmed: 0 });
+
+    detector.reset();
+    expect(detector.diagnostics).toMatchObject({ onsets: 1, resets: 1, resetsWithPendingPunch: 1 });
+
+    detector.reset();
+    expect(detector.diagnostics.resets).toBe(1);
   });
 
   it('does not confirm a feint that retracts before extending', () => {

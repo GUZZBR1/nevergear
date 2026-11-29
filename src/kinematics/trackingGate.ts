@@ -27,7 +27,7 @@ const GOOD_FRAMES_TO_TRACKED = 3;
  */
 export const LOST_AFTER_MS = 800;
 
-export type LandmarkSpace = 'image' | 'world';
+type LandmarkSpace = 'image' | 'world';
 
 /**
  * Temporal hysteresis on body-part visibility: 'tracked' after a few consecutive good

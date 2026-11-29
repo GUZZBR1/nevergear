@@ -6,9 +6,9 @@ import { DEFAULT_PLAYER_MII, sanitizeMiiProfile } from './miiCatalog';
 import type { MiiProfile } from './miiTypes';
 import { extractFaceColorSamples, type FacePoint, mapFaceToMii } from './photoToMii';
 
-export type FaceSource = ImageBitmap | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
+type FaceSource = ImageBitmap | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
 
-export type FaceSuggestErrorCode = 'INVALID_SOURCE' | FaceWorkerErrorCode;
+type FaceSuggestErrorCode = 'INVALID_SOURCE' | FaceWorkerErrorCode;
 
 export class FaceSuggestError extends Error {
   readonly code: FaceSuggestErrorCode;
@@ -20,7 +20,7 @@ export class FaceSuggestError extends Error {
   }
 }
 
-export interface FaceSuggestResult {
+interface FaceSuggestResult {
   readonly draft: MiiProfile;
   readonly confidence: number;
   readonly warning?: string;

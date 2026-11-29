@@ -1,9 +1,10 @@
 import type { AvatarPose, Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
-import { diagnosticsEnabled } from './cv/diagnostics/flags';
+import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
 import { ActionPipeline } from './kinematics/actionPipeline';
-import type { SwingDiagnostics } from './kinematics/actionPipeline';
+import type { PunchSuppressionDiagnostic, SwingDiagnostics } from './kinematics/actionPipeline';
+import type { PunchDiagnostics } from './kinematics/punchDetector';
 import { hipsHidden } from './kinematics/bodyDodge';
 import { ContextClassifier, type ActivityKind } from './kinematics/contextClassifier';
 import {
@@ -21,7 +22,7 @@ import type { GestureSample } from './games/core/restartGesture';
 import type { GameEngineHandle, Sport } from './ui/GameCanvas';
 import { drawPose } from './ui/PoseOverlay';
 
-export interface PerceptionFrame {
+interface PerceptionFrame {
   atMs: number;
   /** The exact visual pose derived from this input frame, before render-time prediction. */
   avatarPose?: AvatarPose;
@@ -30,6 +31,8 @@ export interface PerceptionFrame {
   headCut: boolean;
   crossedPose: GestureSample | null;
   events: SportActionEvent[];
+  punchSuppressions: PunchSuppressionDiagnostic[];
+  punchDiagnostics?: Readonly<Record<Hand, PunchDiagnostics>>;
 }
 
 export interface PoseIntake {
@@ -68,6 +71,10 @@ export class Perception {
 
   get swingDiagnostics(): SwingDiagnostics {
     return this.actions.swingDiagnostics;
+  }
+
+  get punchDiagnostics(): Readonly<Record<Hand, PunchDiagnostics>> {
+    return this.actions.punchDiagnostics;
   }
 
   resetSwingDiagnostics = () => this.actions.resetSwingDiagnostics();
@@ -120,8 +127,7 @@ export class Perception {
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
     engine?.setLaneZone?.(result.controls.laneZone);
-    if (engine?.setLocomotion) engine.setLocomotion(result.locomotion);
-    else engine?.setEffort?.(result.rawEffort, result.effortSampleAtMs);
+    engine?.setLocomotion?.(result.locomotion);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
     engine?.setTossHand?.(raisedTossHand(snapshot), atMs);
@@ -145,6 +151,8 @@ export class Perception {
       headCut: this.headWarning.update(raw),
       crossedPose: gestureAtMs === null ? null : { active: wristsVisible && armsCrossed(snapshot), atMs: gestureAtMs },
       events: result.events,
+      punchSuppressions: result.punchSuppressions,
+      ...(sport === 'boxing' && boxingTraceEnabled() ? { punchDiagnostics: this.actions.punchDiagnostics } : {}),
     };
   }
 

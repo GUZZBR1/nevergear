@@ -101,7 +101,7 @@ export function createHand() {
   return { group, update, skin, dorsal, accent };
 }
 
-export type HandMesh = ReturnType<typeof createHand>;
+type HandMesh = ReturnType<typeof createHand>;
 
 /** Hard key and rim light, little fill: ASCII reads shape from contrast. */
 export function addHandLights(scene: THREE.Scene) {

@@ -4,7 +4,8 @@ import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
 import type { BoxingScoreboard } from '../games/boxing/BoxingGame';
-import type { BoxingMode } from '../games/boxing/boxingModes';
+import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
+import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
@@ -60,7 +61,6 @@ export interface GameEngineHandle {
   setTracking?(tracking: string): void;
   setPoseTracking?(tracking: string, atMs: number): void;
   setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
-  setEffort?(effort: number, sampleAtMs?: number | null): void;
   setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
@@ -108,6 +108,8 @@ interface Props {
   onStrokeTravel?: (travel: number) => void;
   onPunchTravel?: (travel: number, hand?: Hand) => void;
   onRunRestart?: () => void;
+  /** Receives event-only boxing diagnostics; changing it does not rebuild the game. */
+  onBoxingDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   /** Lead hand learned in the boxing warm-up, carried across game-instance remounts. */
   initialLeadHand?: Hand;
   onLeadHand?: (hand: Hand) => void;
@@ -126,21 +128,17 @@ export function GameCanvas(props: Props) {
   const leadHandRef = useRef<Hand | undefined>(undefined);
   const rememberLeadHand = useCallback((hand: Hand) => { leadHandRef.current = hand; }, []);
   const [boxing, setBoxing] = useState(props.boxingSetup ?? DEFAULT_BOXING_SETUP);
-  const [boxingTutorialPending, setBoxingTutorialPending] = useState(true);
   const { opponent: boxingOpponent } = boxing;
-  const boxingMode: BoxingMode = props.ironMan ? 'fight' : run === 0 && boxingTutorialPending ? 'tutorial' : 'fight';
+  const boxingMode: BoxingMode = props.ironMan ? 'fight' : boxing.mode;
   const changeBoxing = (next: BoxingSetup) => { setBoxing(next); props.onBoxingSetup?.(next); };
   // The warm-up opens the first match only; playing again goes straight to the court or ring.
   return <GameRun
     key={`${run}-${boxingMode}-${boxingOpponent}`}
     {...props}
-    onBoxingMode={(mode) => {
-      if (mode === 'fight') setBoxingTutorialPending(false);
-      changeBoxing({ ...boxing, mode });
-    }}
+    onBoxingMode={(mode) => changeBoxing({ ...boxing, mode })}
     boxingMode={boxingMode}
     boxingOpponent={boxingOpponent}
-    onBoxingOpponent={(opponent) => changeBoxing({ mode: 'fight', opponent })}
+    onBoxingOpponent={(opponent) => changeBoxing({ ...boxing, mode: boxing.mode === 'dodge' ? 'dodge' : 'fight', opponent })}
     tutorial={run === 0}
     initialLeadHand={leadHandRef.current}
     onLeadHand={rememberLeadHand}
@@ -153,7 +151,7 @@ export function GameCanvas(props: Props) {
   />;
 }
 
-function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
+function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent, onBoxingDiagnosticEvent }: Props & {
   onRestart: () => void;
   tutorial: boolean;
   boxingMode: BoxingMode;
@@ -215,6 +213,10 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   const racketHandCallbackRef = useRef(onRacketHand);
   racketHandCallbackRef.current = onRacketHand;
   const tutorialRef = useRef(tutorial);
+  const boxingDiagnosticRef = useRef(onBoxingDiagnosticEvent);
+  boxingDiagnosticRef.current = onBoxingDiagnosticEvent;
+  const boxingDiagnosticsEnabledRef = useRef(onBoxingDiagnosticEvent !== undefined);
+  boxingDiagnosticsEnabledRef.current = onBoxingDiagnosticEvent !== undefined;
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
   const [leave01, setLeave01] = useState(0);
@@ -335,6 +337,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
                 onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
+                onDiagnosticEvent: boxingDiagnosticsEnabledRef.current
+                  ? (event) => boxingDiagnosticRef.current?.(event)
+                  : undefined,
               });
         engine.setLanguage?.(languageRef.current);
         if (disposed) { engine.dispose(); return; }
@@ -389,9 +394,13 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     </section>}
     {sport === 'boxing' && !ironMan && hud.boxing?.selectionOpen && <fieldset className="game-goals boxing-setup" aria-label={tr('Configuração do boxe', 'Boxing settings')}>
       <div className="boxing-select-row">
+        <span>{tr('MODO', 'MODE')}</span>
+        {BOXING_MODES.map((entry) => <button key={entry.id} type="button" className="dock-btn" aria-pressed={entry.id === boxingMode} onClick={() => onBoxingMode(entry.id)}>{lang === 'pt' ? entry.label : entry.labelEn}</button>)}
+      </div>
+      {boxingMode !== 'bag' && <div className="boxing-select-row">
         <span>{tr('ADVERSÁRIO', 'OPPONENT')}</span>
         {OPPONENT_PROFILES.map((profile) => <button key={profile.id} type="button" className="dock-btn" aria-pressed={profile.id === boxingOpponent} onClick={() => onBoxingOpponent(profile.id)}>{lang === 'pt' ? profile.label : profile.labelEn}</button>)}
-      </div>
+      </div>}
     </fieldset>}
     {hud.feedback && <div key={hud.feedback.id} className={`game-feedback ${hud.feedback.kind}`}>
       <span>{hud.feedback.text}</span>

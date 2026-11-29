@@ -1,4 +1,4 @@
-export interface FixedStepSchedule {
+interface FixedStepSchedule {
   readonly timestampsMs: readonly number[];
   readonly remainderSeconds: number;
 }

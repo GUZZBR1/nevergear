@@ -1,5 +1,5 @@
 /** Numerical state for the decorative surface. All buffers belong to one canvas instance. */
-export type CrystalField = {
+type CrystalField = {
   cols: number;
   rows: number;
   heights: Float32Array;

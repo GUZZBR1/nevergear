@@ -3,7 +3,7 @@
  * by coordinates rather than DOM targets: the plaza registers the picker, and the hand cursor
  * forwards pinches that did not hit a control. Without a mounted plaza (in the arena), forwarding does nothing.
  */
-export type MiiPicker = (x: number, y: number, hit: Element | undefined) => void;
+type MiiPicker = (x: number, y: number, hit: Element | undefined) => void;
 
 let picker: MiiPicker | null = null;
 

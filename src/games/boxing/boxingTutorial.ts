@@ -11,18 +11,18 @@ export const PUNCHES_NEEDED = 5;
 const WRONG_HANDS_ACCEPTED_AT = 3;
 export const DODGE_HOLD_S = 0.4;
 /** The closing test: warned attacks, each answered by any dodge inside its window. */
-export const PROOF_ATTACKS = 3;
-export const PROOF_NEEDED = 2;
+const PROOF_ATTACKS = 3;
+const PROOF_NEEDED = 2;
 export const PROOF_WARN_S = 1.6;
-export const PROOF_WINDOW_S = 1;
+const PROOF_WINDOW_S = 1;
 const PROOF_CYCLE_S = PROOF_WARN_S + PROOF_WINDOW_S + 0.6;
 /** While teaching, even a compact punch should confirm; the fight goes back to the default. */
 export const LEARNING_PUNCH_TRAVEL = 0.15;
 const TRAVEL_ADAPTATION_SHARE = 0.75;
 const MIN_TRAVEL_SAMPLES_PER_HAND = 2;
 
-export type TutorialPunchResult = 'counted' | 'false-positive' | 'ignored' | 'wrong-hand';
-export type TutorialPunchAttemptResult = 'reach' | 'extension' | 'ignored' | 'wrong-hand';
+type TutorialPunchResult = 'counted' | 'false-positive' | 'ignored' | 'wrong-hand';
+type TutorialPunchAttemptResult = 'reach' | 'extension' | 'ignored' | 'wrong-hand';
 
 export type BoxingStepKind = 'guard' | 'punch' | 'left' | 'right' | 'duck' | 'proof';
 
