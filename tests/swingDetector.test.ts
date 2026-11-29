@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SwingDetector, type SwingOutput } from '../src/kinematics/swingDetector';
-import { pose } from './fixtures/syntheticPose';
+import { pose, rotateWorldYaw } from './fixtures/syntheticPose';
 
 type Key = 'wristLateral' | 'leftWristLateral';
 
@@ -84,5 +84,30 @@ describe('swing detector', () => {
     const [stroke] = strokes(outputs);
     expect(stroke!.verticalSpeed).toBeGreaterThan(0);
     expect(stroke!.onsetTimestampMs).toBeLessThanOrEqual(stroke!.peakTimestampMs);
+  });
+
+  it('measures a mirrored, body-relative direction vector through the speed peak', () => {
+    const rightForehand = strokes(run(fast(0.5, -0.5)))[0]!;
+    const rightBackhand = strokes(run(fast(-0.5, 0.5)))[0]!;
+    const leftForehand = strokes(run(fast(-0.5, 0.5), 'leftWristLateral'))[0]!;
+
+    expect(rightForehand.measurement.direction.x).toBeGreaterThan(0.8);
+    expect(rightBackhand.measurement.direction.x).toBeLessThan(-0.8);
+    expect(leftForehand.measurement.direction.x).toBeGreaterThan(0.8);
+    expect(rightForehand.measurement.directionConfidence).toBeGreaterThan(0.9);
+    expect(rightForehand.measurement.sampleCount).toBeGreaterThanOrEqual(2);
+    expect(rightForehand.measurement.durationMs).toBeGreaterThan(0);
+  });
+
+  it('keeps the lateral gesture signal stable when the torso turns in world space', () => {
+    const measure = (yaw: number) => {
+      const detector = new SwingDetector('right');
+      const outputs = fast(0.5, -0.5).map((value, frame) => (
+        detector.update(rotateWorldYaw(pose(frame * 33, { wristLateral: value, wristDepth: 0.2 }), yaw))
+      ));
+      return strokes(outputs)[0]!.measurement.direction.x;
+    };
+
+    expect(measure(0.8)).toBeCloseTo(measure(0), 5);
   });
 });

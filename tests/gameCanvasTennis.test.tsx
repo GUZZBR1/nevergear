@@ -85,11 +85,12 @@ it('carries the racket hand learned in one tennis match into the rematch engine'
   document.body.appendChild(container);
   const root = createRoot(container);
   const onEngine = () => {};
+  const onRematch = vi.fn();
   tennisInstances.length = 0;
 
   try {
     await act(async () => {
-      root.render(<LangProvider><GameCanvas sport="tennis" onEngine={onEngine} tracking="TRACKING" crossedPose={createRef()} /></LangProvider>);
+      root.render(<LangProvider><GameCanvas sport="tennis" onEngine={onEngine} tracking="TRACKING" crossedPose={createRef()} onRunRestart={onRematch} /></LangProvider>);
     });
     expect(tennisInstances).toHaveLength(1);
     expect(tennisInstances[0]!.options?.tutorial).toBe(true);
@@ -117,8 +118,18 @@ it('carries the racket hand learned in one tennis match into the rematch engine'
       playAgain!.click();
     });
 
+    expect(onRematch).toHaveBeenCalledTimes(1);
     expect(tennisInstances).toHaveLength(2);
     expect(tennisInstances[1]!.options?.tutorial).toBe(false);
+
+    // Both hands held up restarts through the same path.
+    await act(async () => {
+      tennisInstances[1]!.updateHud({
+        score: 0, label: '', speed01: 0, status: 'Fim',
+        tennis: { points: { player: '0', opponent: '0' }, games: { player: 2, opponent: 0 }, server: 'player', winner: 'player', secondServe: false, restart01: 1 },
+      });
+    });
+    expect(onRematch).toHaveBeenCalledTimes(2);
     expect(tennisInstances[1]!.options?.initialRacketHand).toBe('left');
   } finally {
     await act(async () => {

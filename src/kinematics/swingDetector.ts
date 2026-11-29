@@ -1,5 +1,7 @@
-import type { Hand, PoseSnapshot } from '@nevergear/spatial-core';
+import type { Hand, PoseSnapshot, SportActionEvent } from '@nevergear/spatial-core';
 import { clamp, landmarkConfidence } from './math';
+
+type SwingMeasurement = NonNullable<Extract<SportActionEvent, { type: 'swing' }>['measurement']>;
 
 export interface SwingSignal {
   side: 'forehand' | 'backhand';
@@ -14,6 +16,8 @@ export interface SwingSignal {
   verticalSpeed: number;
   /** How far the wrist travelled, in shoulder widths — the size of this player's stroke. */
   travel: number;
+  /** Body-relative trajectory from the start of the stroke window to its speed peak. */
+  measurement: SwingMeasurement;
 }
 
 /**
@@ -49,12 +53,22 @@ const FULL_POWER_SPEED = 22;
 const MIN_POWER_SPEED = 4;
 export const SWING_MAX_DURATION_MS = 300;
 
-interface Sample { x: number; y: number; time: number }
+interface Sample {
+  x: number;
+  y: number;
+  time: number;
+  bodyX: number;
+  bodyY: number;
+  bodyZ: number;
+  confidence: number;
+}
 
 interface PendingSwing {
   direction: -1 | 1;
   startedAt: number;
-  peak: { time: number; speed: number; verticalSpeed: number; y: number; confidence: number };
+  peak: { time: number; speed: number; verticalSpeed: number; y: number; confidence: number; bodyX: number; bodyY: number; bodyZ: number };
+  origin: Sample;
+  samplesObserved: number;
   /** Fastest sideways-and-up speed seen: the power of the stroke. */
   force: number;
   reach: number;
@@ -82,6 +96,19 @@ export class SwingDetector {
     // hole is caught above by its length.
     const worldWrist = snapshot.worldLandmarks[this.hand === 'right' ? 16 : 15];
     if (!wrist || !left || !right || !worldWrist || landmarkConfidence(wrist, worldWrist) < MIN_WRIST_CONFIDENCE) return undefined;
+    const shoulderLeft = snapshot.worldLandmarks[11];
+    const shoulderRight = snapshot.worldLandmarks[12];
+    if (!shoulderLeft || !shoulderRight) return undefined;
+    const shoulderDx = shoulderLeft.x - shoulderRight.x;
+    const shoulderDy = shoulderLeft.y - shoulderRight.y;
+    const shoulderDz = shoulderLeft.z - shoulderRight.z;
+    const shoulderWidth = Math.hypot(shoulderDx, shoulderDy, shoulderDz);
+    if (shoulderWidth <= 1e-6) return undefined;
+    const shoulderMidX = (shoulderLeft.x + shoulderRight.x) / 2;
+    const shoulderMidY = (shoulderLeft.y + shoulderRight.y) / 2;
+    const shoulderMidZ = (shoulderLeft.z + shoulderRight.z) / 2;
+    const handMirror = this.hand === 'right' ? 1 : -1;
+    const confidence = landmarkConfidence(shoulderLeft, shoulderRight, worldWrist);
     const aspect = snapshot.frameHeight && snapshot.frameWidth ? snapshot.frameHeight / snapshot.frameWidth : 0.75;
     const apparent = Math.hypot(left.x - right.x, (left.y - right.y) * aspect);
     const faded = this.ruler ? this.ruler.width * 0.5 ** ((time - this.ruler.time) / RULER_HALF_LIFE_MS) : 0;
@@ -93,6 +120,16 @@ export class SwingDetector {
       // Up positive.
       y: -((wrist.y - (left.y + right.y) / 2) * aspect) / width,
       time,
+      // Project the wrist into the shoulder line, so camera roll and torso yaw do not
+      // turn a natural cross-body stroke into a different screen-space direction.
+      bodyX: (
+        (worldWrist.x - shoulderMidX) * shoulderDx
+        + (worldWrist.y - shoulderMidY) * shoulderDy
+        + (worldWrist.z - shoulderMidZ) * shoulderDz
+      ) / (shoulderWidth * shoulderWidth) * handMirror,
+      bodyY: -(worldWrist.y - shoulderMidY) / shoulderWidth,
+      bodyZ: (worldWrist.z - shoulderMidZ) / shoulderWidth,
+      confidence,
     };
     const before = this.samples.at(-1);
     // Keep the window in place: this runs on every pose frame, and two array allocations per
@@ -112,29 +149,28 @@ export class SwingDetector {
     const vy = (sample.y - before.y) / seconds;
     const speed = Math.abs(vx);
     const force = Math.hypot(vx, Math.max(0, vy));
-    // Same landmarks the pipeline's gate reads, so a swing never claims more than the gate saw.
-    const shoulderLeft = snapshot.worldLandmarks[11];
-    const shoulderRight = snapshot.worldLandmarks[12];
-    const confidence = shoulderLeft && shoulderRight && worldWrist
-      ? landmarkConfidence(shoulderLeft, shoulderRight, worldWrist)
-      : 0;
-
     let travel = 0;
     let reach = 0;
+    let origin = sample;
     for (const kept of this.samples) {
       const sideways = sample.x - kept.x;
       const distance = Math.hypot(sideways, Math.max(0, sample.y - kept.y));
       if (Math.abs(sideways) >= MIN_SIDEWAYS_TRAVEL && distance > reach) {
         reach = distance;
         travel = sideways;
+        origin = kept;
       }
     }
     const pending = this.pending;
     if (pending) {
+      pending.samplesObserved += 1;
       if (Math.sign(travel) === pending.direction) pending.reach = Math.max(pending.reach, reach);
       if (Math.sign(vx) === pending.direction) pending.force = Math.max(pending.force, force);
       if (Math.sign(vx) === pending.direction && speed > pending.peak.speed) {
-        pending.peak = { time, speed, verticalSpeed: vy, y: sample.y, confidence };
+        pending.peak = {
+          time, speed, verticalSpeed: vy, y: sample.y, confidence,
+          bodyX: sample.bodyX, bodyY: sample.bodyY, bodyZ: sample.bodyZ,
+        };
       }
       const slowed = Math.sign(vx) !== pending.direction || speed <= pending.peak.speed * 0.65;
       if (!slowed && time - pending.startedAt < SWING_MAX_DURATION_MS) return undefined;
@@ -150,6 +186,16 @@ export class SwingDetector {
         // Where the stroke will finish: high above the shoulders, or down by the waist.
         contactY: Math.max(pending.peak.y, sample.y) + Math.min(MAX_FOLLOW_THROUGH, Math.max(0, pending.peak.verticalSpeed) * FOLLOW_THROUGH_S),
         verticalSpeed: pending.peak.verticalSpeed,
+        measurement: {
+          direction: {
+            x: pending.peak.bodyX - pending.origin.bodyX,
+            y: pending.peak.bodyY - pending.origin.bodyY,
+            z: pending.peak.bodyZ - pending.origin.bodyZ,
+          },
+          directionConfidence: Math.min(pending.origin.confidence, pending.peak.confidence),
+          sampleCount: pending.samplesObserved,
+          durationMs: Math.max(0, pending.peak.time - pending.startedAt),
+        },
       };
     }
 
@@ -160,7 +206,18 @@ export class SwingDetector {
       if (since < REFRACTORY_MS || (direction !== this.last.direction && since < RETURN_IGNORE_MS)) return undefined;
     }
     this.last = { direction, time };
-    this.pending = { direction, force, reach, startedAt: time, peak: { time, speed, verticalSpeed: vy, y: sample.y, confidence } };
+    this.pending = {
+      direction,
+      force,
+      reach,
+      startedAt: time,
+      origin,
+      samplesObserved: 1,
+      peak: {
+        time, speed, verticalSpeed: vy, y: sample.y, confidence,
+        bodyX: sample.bodyX, bodyY: sample.bodyY, bodyZ: sample.bodyZ,
+      },
+    };
     return { kind: 'onset', timestampMs: time, side: this.sideOf(direction) };
   }
 
