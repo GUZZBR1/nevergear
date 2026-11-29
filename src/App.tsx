@@ -33,11 +33,16 @@ import { HomeMenu } from './ui/NevergearMenu';
 import { MiiCreator } from './ui/MiiCreator';
 import { NevergearSplash } from './ui/NevergearSplash';
 import { readStored, writeStored } from './lib/storage';
-import { useLang } from './i18n';
+import { useLang, type Bilingual } from './i18n';
 import './arena.css';
 
 type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
+type RecordingPromptState =
+  | { kind: 'starting' }
+  | { kind: 'segment'; prompt: Bilingual; seconds: number };
+
+const STARTING_RECORDING_PROMPT: RecordingPromptState = { kind: 'starting' };
 
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
 const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
@@ -113,7 +118,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const [swingDebugSession, setSwingDebugSession] = useState<SwingDebugSession>();
   /** Diagnostic recording: owned here, fed by onPose, ended by the script, G or the camera stopping. */
   const recorderRef = useRef<PoseRecorder | undefined>(undefined);
-  const [recordingPrompt, setRecordingPrompt] = useState<string>();
+  const [recordingPrompt, setRecordingPrompt] = useState<RecordingPromptState>();
   /** Event-only boxing diagnostics have a separate owner and never enter pose recording or uploads. */
   const [boxingTrace] = useState(() => new BoxingTraceRecorder());
   const [boxingTraceActive] = useState(() => boxingTraceEnabled());
@@ -284,7 +289,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
         script,
         scriptIdentity,
       });
-      setRecordingPrompt('Gravando…');
+      setRecordingPrompt(STARTING_RECORDING_PROMPT);
     };
     window.addEventListener('keydown', toggle);
     return () => {
@@ -348,8 +353,19 @@ export default function App({ exit }: { exit?: ReactNode }) {
       if (diagnosticsEnabled()) rememberFrame(recentFramesRef.current, recordedFrame);
       if (recorderRef.current) {
         const current = recorderRef.current.push(recordedFrame);
-      if (current) setRecordingPrompt(`${current.segment.prompt[lang]} · ${Math.ceil(current.remainingMs / 1000)}`);
-        else finishRecording();
+        if (current) {
+          const seconds = Math.ceil(current.remainingMs / 1000);
+          setRecordingPrompt((prev) =>
+            prev?.kind === 'segment' &&
+            prev.seconds === seconds &&
+            (prev.prompt === current.segment.prompt ||
+              (prev.prompt.pt === current.segment.prompt.pt && prev.prompt.en === current.segment.prompt.en))
+              ? prev
+              : { kind: 'segment', prompt: current.segment.prompt, seconds },
+          );
+        } else {
+          finishRecording();
+        }
       }
       setHeadCut(frame.headCut);
       setTracking(frame.trackingLabel);
@@ -676,7 +692,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     {screen === 'play' && ironResults && <div className="iron-progress">{tr('IRON MAN · ETAPA', 'IRON MAN · STAGE')} {ironResults.length + 1} {tr('DE', 'OF')} 3</div>}
     {screen === 'play' && headCut && <div className="framing-hint" role="alert">{tr('Sua cabeça saiu do quadro · incline a câmera para cima ou afaste-se', 'Your head is out of frame · tilt the camera up or move farther away')}</div>}
     {screen === 'play' && keepPhotos && <div className="photo-notice">{tr('● guardando fotos dos últimos 20 s · E salva', '● keeping photos from the last 20 s · press E to save')}</div>}
-    {recordingPrompt && <div className="recording-prompt" role="status">● {recordingPrompt}</div>}
+    {recordingPrompt && (
+      <div className="recording-prompt" role="status">
+        ● {recordingPrompt.kind === 'starting' ? tr('Gravando…', 'Recording…') : `${recordingPrompt.prompt[lang]} · ${recordingPrompt.seconds}`}
+      </div>
+    )}
 
     {screen === 'play' && <div className="hud-dock">
       <button type="button" className="dock-btn" onClick={exitGame}>{ironResults ? tr('‹ Sair do Iron Man', '‹ Leave Iron Man') : tr('‹ Menu', '‹ Menu')}</button>

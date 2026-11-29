@@ -135,9 +135,13 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[]) {
 
   const program = (vs: string, fs: string) => {
     const p = gl.createProgram();
+    if (!p) return null;
     for (const [type, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
       const shader = gl.createShader(type);
-      if (!shader) return null;
+      if (!shader) {
+        gl.deleteProgram(p);
+        return null;
+      }
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       gl.attachShader(p, shader);
@@ -148,6 +152,7 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[]) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
       console.warn('Intro: shader compilation failed', gl.getProgramInfoLog(p));
+      gl.deleteProgram(p);
       return null;
     }
     const cache = new Map<string, WebGLUniformLocation | null>();
@@ -166,7 +171,13 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[]) {
     if (found === undefined) {
       const sky = program(QUAD_VS, defines(tier) + SKY_FS);
       const art = program(QUAD_VS, defines(tier) + ART_FS);
-      found = sky && art ? { sky, art } : null;
+      if (sky && art) {
+        found = { sky, art };
+      } else {
+        if (sky) gl.deleteProgram(sky.p);
+        if (art) gl.deleteProgram(art.p);
+        found = null;
+      }
       variants.set(tier, found);
     }
     return found;
@@ -174,7 +185,15 @@ export function createIntroScene(canvas: HTMLCanvasElement, sources: string[]) {
   const dust = program(DUST_VS, DUST_FS);
   const film = program(QUAD_VS, defines('lite') + FILM_FS);
   const base = variant('lite');
-  if (!base || !dust || !film) return null;
+  if (!base || !dust || !film) {
+    if (dust) gl.deleteProgram(dust.p);
+    if (film) gl.deleteProgram(film.p);
+    if (base) {
+      gl.deleteProgram(base.sky.p);
+      gl.deleteProgram(base.art.p);
+    }
+    return null;
+  }
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   const pixel = new Uint8Array(4);

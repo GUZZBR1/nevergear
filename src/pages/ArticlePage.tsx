@@ -1,10 +1,9 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Markdown is parsed in fixed source order; positional keys preserve document positions.
-// biome-ignore-all lint/a11y/useSemanticElements: Matrix cells are an interactive button group, not form fields.
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: Article tables are focusable for keyboard scrolling when they overflow.
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { drafts, type Draft } from '../data/papers';
-import { useLang } from '../i18n';
+import { useLang, type Lang } from '../i18n';
 import { buildPdf, markdownToPdfBlocks } from '../lib/pdf';
 
 // Markdown modules load on demand so opening one article does not fetch the others.
@@ -30,9 +29,12 @@ const fileNames = new Map(
   }),
 );
 
-/** Language currently being rendered, set before each article render. */
-let activeLang: 'pt' | 'en' = 'pt';
-const t = (pt: string, en: string) => (activeLang === 'pt' ? pt : en);
+const t = (lang: Lang, pt: string, en: string) => (lang === 'pt' ? pt : en);
+
+interface ArticleRenderContext {
+  lang: Lang;
+  onJump: (source: HTMLElement) => void;
+}
 
 /** Build and download the full article PDF in its current language without leaving the page. */
 function downloadArticle(id: string, title: string, markdown: string, english: boolean) {
@@ -62,12 +64,8 @@ function referenceNumbers(value: string): number[] {
   });
 }
 
-let returnToCitation: HTMLElement | null = null;
-let showReturnButton: (() => void) | null = null;
-
-function goToReference(number: number, source: HTMLElement) {
-  returnToCitation = source;
-  showReturnButton?.();
+function goToReference(number: number, source: HTMLElement, onJump: (source: HTMLElement) => void) {
+  onJump(source);
   const target = document.getElementById(`referencia-${number}`);
   const section = target?.closest('details');
   if (section) section.open = true;
@@ -97,8 +95,8 @@ const glossary: Record<string, { description: string; url: string }> = {
   interpolação: { description: 'Estimativa de valores entre pontos conhecidos.', url: 'https://pt.wikipedia.org/wiki/Interpola%C3%A7%C3%A3o' },
 };
 
-function GlossaryText({ text }: { text: string }) {
-  if (activeLang === 'en') return <>{text}</>;
+function GlossaryText({ text, lang }: { text: string; lang: Lang }) {
+  if (lang === 'en') return <>{text}</>;
   const pattern = /(oclusão|rastreamento|reprodutibilidade|latência|calibração|segmentação|interpolação)/gi;
   return <>{text.split(pattern).map((part, i) => {
     const entry = glossary[part.toLocaleLowerCase('pt-BR')];
@@ -106,27 +104,26 @@ function GlossaryText({ text }: { text: string }) {
   })}</>;
 }
 
-function Figure({ src, description, left, number }: { src: string; description: string; left: boolean; number: string | undefined }) {
+function Figure({ src, description, left, number, lang }: { src: string; description: string; left: boolean; number: string | undefined; lang: Lang }) {
   return <div id={number ? `figura-${number}` : undefined} className={`article-figure-wrap${left ? ' article-figure-wrap--left' : ''}`}>
     <div className="article-figure-image"><img className="article-figure" src={src} alt={description} loading="lazy" />
     </div>
     <div className="article-figure-hover" aria-hidden="true">{description}</div>
-    <details className="article-figure-info"><summary>{t('Entenda esta figura', 'Understand this figure')}</summary><p>{description}</p></details>
+    <details className="article-figure-info"><summary>{t(lang, 'Entenda esta figura', 'Understand this figure')}</summary><p>{description}</p></details>
   </div>;
 }
 
 const URL_AT_END = /^(https?:\/\/.*?)([.,;:)\]]*)$/;
 
 /** Convert **bold**, *italic*, and http(s) addresses to links; do not render raw HTML. */
-function inline(text: string, refs: Map<number, string> = new Map()): ReactNode[] {
+function inline(text: string, refs: Map<number, string>, ctx: ArticleRenderContext): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https?:\/\/\S+|\[\d+(?:\s*[,–-]\s*\d+)*\]|\b(?:[Ff]igura|[Ff]igure)\s+\d+\b)/g).map((s, i) => {
     const figure = s.match(/^(?:[Ff]igura|[Ff]igure)\s+(\d+)$/);
     if (figure) return <a key={i} href={`#figura-${figure[1]}`} onClick={(event) => {
       const target = document.getElementById(`figura-${figure[1]}`);
       if (!target) { event.preventDefault(); return; }
       event.preventDefault();
-      returnToCitation = event.currentTarget;
-      showReturnButton?.();
+      ctx.onJump(event.currentTarget);
       const section = target.closest('details');
       if (section) section.open = true;
       target.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
@@ -134,10 +131,10 @@ function inline(text: string, refs: Map<number, string> = new Map()): ReactNode[
     if (/^\[\d/.test(s)) {
       const numbers = referenceNumbers(s.slice(1, -1));
       if (numbers.length && numbers.every((n) => refs.has(n))) {
-        if (numbers.length === 1) return <a key={i} href={`#referencia-${numbers[0]}`} onClick={(event) => goToReference(numbers[0], event.currentTarget)} title={refs.get(numbers[0])}>{s}</a>;
+        if (numbers.length === 1) return <a key={i} href={`#referencia-${numbers[0]}`} onClick={(event) => goToReference(numbers[0], event.currentTarget, ctx.onJump)} title={refs.get(numbers[0])}>{s}</a>;
         return <span className="article-citation" key={i}>
-          <button type="button" aria-label={`${t('Referências', 'References')} ${s}`} aria-haspopup="true">{s}</button>
-          <span className="article-citation-list">{numbers.map((n) => <a key={n} href={`#referencia-${n}`} onClick={(event) => goToReference(n, event.currentTarget.closest('.article-citation')?.querySelector('button') ?? event.currentTarget)}><strong>[{n}]</strong> {refs.get(n)} <span aria-hidden="true">→</span></a>)}</span>
+          <button type="button" aria-label={`${t(ctx.lang, 'Referências', 'References')} ${s}`} aria-haspopup="true">{s}</button>
+          <span className="article-citation-list">{numbers.map((n) => <a key={n} href={`#referencia-${n}`} onClick={(event) => goToReference(n, event.currentTarget.closest('.article-citation')?.querySelector('button') ?? event.currentTarget, ctx.onJump)}><strong>[{n}]</strong> {refs.get(n)} <span aria-hidden="true">→</span></a>)}</span>
         </span>;
       }
     }
@@ -147,12 +144,12 @@ function inline(text: string, refs: Map<number, string> = new Map()): ReactNode[
     if (url) {
       return (
         <Fragment key={i}>
-          <a href={url[1]} target="_blank" rel="noopener noreferrer" title={url[1]} aria-label={`${t('Abrir', 'Open')} ${shortUrl(url[1])} ${t('(nova aba)', '(new tab)')}`}>{shortUrl(url[1])} ↗</a>
+          <a href={url[1]} target="_blank" rel="noopener noreferrer" title={url[1]} aria-label={`${t(ctx.lang, 'Abrir', 'Open')} ${shortUrl(url[1])} ${t(ctx.lang, '(nova aba)', '(new tab)')}`}>{shortUrl(url[1])} ↗</a>
           {url[2]}
         </Fragment>
       );
     }
-    return <Fragment key={i}><GlossaryText text={s} /></Fragment>;
+    return <Fragment key={i}><GlossaryText text={s} lang={ctx.lang} /></Fragment>;
   });
 }
 
@@ -160,7 +157,7 @@ const isRow = (l: string) => l.trimStart().startsWith('|');
 const cells = (l: string) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
 /** Article Markdown subset: headings, paragraphs, lists, tables, and references; figures are handled separately. */
-function render(md: string, refs: Map<number, string>, english: boolean): ReactNode[] {
+function render(md: string, refs: Map<number, string>, english: boolean, ctx: ArticleRenderContext): ReactNode[] {
   const out: ReactNode[] = [];
   const blocks = md.trim().split(/\n{2,}/);
   blocks.forEach((b, i) => {
@@ -176,8 +173,8 @@ function render(md: string, refs: Map<number, string>, english: boolean): ReactN
         const src = match && (english ? figuresEn[`../../docs/research/figures/en/${match[2]}`] : undefined)
           || (match && figuresPt[`../data/articles-pt/figures/${match[2]}`]);
         if (src) {
-          const description = blocks[i + 1]?.replace(/^\*\*(?:Figura|Figure) \d+\.\*\*\s*/, '').trim() || t('Figura ilustrativa do artigo.', 'Illustrative figure from the article.');
-          out.push(<Figure key={`${i}-${j}`} number={blocks[i + 1]?.match(/^\*\*(?:Figura|Figure) (\d+)\./)?.[1]} src={src} description={description} left={(match?.[2]?.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) ?? 0) % 2 === 0} />);
+          const description = blocks[i + 1]?.replace(/^\*\*(?:Figura|Figure) \d+\.\*\*\s*/, '').trim() || t(ctx.lang, 'Figura ilustrativa do artigo.', 'Illustrative figure from the article.');
+          out.push(<Figure key={`${i}-${j}`} number={blocks[i + 1]?.match(/^\*\*(?:Figura|Figure) (\d+)\./)?.[1]} src={src} description={description} left={(match?.[2]?.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) ?? 0) % 2 === 0} lang={ctx.lang} />);
         }
       });
     }
@@ -185,29 +182,30 @@ function render(md: string, refs: Map<number, string>, english: boolean): ReactN
       const rows = lines.map(cells).filter((r) => !r.every((c) => /^:?-{3,}:?$/.test(c)));
       const [head, ...body] = rows;
       out.push(
-        <section className="article-table" key={i} aria-label={t('Tabela', 'Table')} tabIndex={0}>
+        <section className="article-table" key={i} aria-label={t(ctx.lang, 'Tabela', 'Table')} tabIndex={0}>
           <table>
-            <thead><tr>{head.map((c, j) => <th key={j} scope="col">{inline(c, refs)}</th>)}</tr></thead>
-            <tbody>{body.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k}>{inline(c, refs)}</td>)}</tr>)}</tbody>
+            <thead><tr>{head.map((c, j) => <th key={j} scope="col">{inline(c, refs, ctx)}</th>)}</tr></thead>
+            <tbody>{body.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k}>{inline(c, refs, ctx)}</td>)}</tr>)}</tbody>
           </table>
         </section>,
       );
     } else if (lines.every((l) => /^[-*] /.test(l))) {
-      out.push(<ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.slice(2), refs)}</li>)}</ul>);
+      out.push(<ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.slice(2), refs, ctx)}</li>)}</ul>);
     } else if (lines.every((l) => /^\d+\. /.test(l))) {
-      out.push(<ol key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\d+\. /, ''), refs)}</li>)}</ol>);
+      out.push(<ol key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\d+\. /, ''), refs, ctx)}</li>)}</ol>);
     } else if (lines.length > 1 && lines.every((l) => /^\[\d+\] /.test(l))) {
-      out.push(<ul className="article-refs" key={i}>{lines.map((l, j) => <li id={`referencia-${l.match(/^\[(\d+)\]/)?.[1]}`} key={j}>{l.match(/^\[\d+\]/)?.[0]} {inline(l.replace(/^\[\d+\] /, ''), refs)}</li>)}</ul>);
+      out.push(<ul className="article-refs" key={i}>{lines.map((l, j) => <li id={`referencia-${l.match(/^\[(\d+)\]/)?.[1]}`} key={j}>{l.match(/^\[\d+\]/)?.[0]} {inline(l.replace(/^\[\d+\] /, ''), refs, ctx)}</li>)}</ul>);
     } else if (i === 1 && lines.every((l) => l.startsWith('**') && l.includes(':**'))) {
-      out.push(<p className="article-meta" key={i}>{lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{inline(l, refs)}</Fragment>)}</p>);
+      out.push(<p className="article-meta" key={i}>{lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{inline(l, refs, ctx)}</Fragment>)}</p>);
     } else {
-      out.push(<p key={i}>{inline(lines.join(' '), refs)}</p>);
+      out.push(<p key={i}>{inline(lines.join(' '), refs, ctx)}</p>);
     }
   });
   return out;
 }
 
-function ArticleContent({ markdown, english }: { markdown: string; english: boolean }) {
+function ArticleContent({ markdown, english, lang, onJump }: { markdown: string; english: boolean; lang: Lang; onJump: (source: HTMLElement) => void }) {
+  const ctx: ArticleRenderContext = { lang, onJump };
   const refs = new Map<number, string>();
   for (const line of markdown.split('\n')) {
     const match = line.match(/^\[(\d+)\] (.+)$/);
@@ -219,9 +217,9 @@ function ArticleContent({ markdown, english }: { markdown: string; english: bool
     return { title: heading.slice(3).trim(), body: body.join('\n'), id: `topico-${index + 1}` };
   });
   return <>
-    {render(parts[0], refs, english)}
-    {sections.length > 0 && <nav className="article-contents" aria-label={t('Conteúdo do artigo', 'Article contents')}>
-      <h2>{t('Conteúdo', 'Contents')}</h2>
+    {render(parts[0], refs, english, ctx)}
+    {sections.length > 0 && <nav className="article-contents" aria-label={t(lang, 'Conteúdo do artigo', 'Article contents')}>
+      <h2>{t(lang, 'Conteúdo', 'Contents')}</h2>
       <ol>{sections.map((section) => <li key={section.id}><a href={`#${section.id}`} onClick={() => {
         const target = document.getElementById(section.id) as HTMLDetailsElement | null;
         if (target) target.open = true;
@@ -229,16 +227,16 @@ function ArticleContent({ markdown, english }: { markdown: string; english: bool
     </nav>}
     {sections.map((section) => <details className="article-section" id={section.id} key={section.id} open>
       <summary><h2>{section.title}</h2></summary>
-      {render(section.body, refs, english)}
+      {render(section.body, refs, english, ctx)}
     </details>)}
   </>;
 }
 
-function DownloadButton({ className, onClick }: { className: string; onClick: () => void }) {
-  const label = t('Baixar artigo em PDF', 'Download article as PDF');
+function DownloadButton({ className, onClick, lang }: { className: string; onClick: () => void; lang: Lang }) {
+  const label = t(lang, 'Baixar artigo em PDF', 'Download article as PDF');
   return (
     <button type="button" className={className} onClick={onClick} aria-label={label} title={label}>
-      {t('Baixar', 'Download')}
+      {t(lang, 'Baixar', 'Download')}
     </button>
   );
 }
@@ -248,18 +246,58 @@ type ArticleSourceState =
   | { key: string; status: 'loaded'; markdown: string };
 
 export default function ArticlePage() {
-  const { lang, tr } = useLang();
-  activeLang = lang;
-  const [canReturn, setCanReturn] = useState(false);
-  const [source, setSource] = useState<ArticleSourceState>();
-  const [sourceAttempt, setSourceAttempt] = useState(0);
+  const { lang } = useLang();
   const { n = '' } = useParams();
   const id = n.padStart(2, '0');
   const idx = drafts.findIndex((p) => p.n === id);
   const englishLoader = englishArticles.get(id);
   const useEnglish = lang === 'en' && englishLoader !== undefined;
   const loader = useEnglish ? englishLoader : articles.get(id);
-  const sourceKey = `${id}-${useEnglish ? 'en' : 'pt'}-${sourceAttempt}`;
+  const articleKey = `${id}-${useEnglish ? 'en' : 'pt'}`;
+
+  if (idx === -1) return <Navigate to="/papers" replace />;
+
+  return (
+    <ArticleReader
+      key={articleKey}
+      articleKey={articleKey}
+      id={id}
+      idx={idx}
+      lang={lang}
+      useEnglish={useEnglish}
+      englishLoader={englishLoader}
+      loader={loader}
+    />
+  );
+}
+
+function ArticleReader({
+  articleKey,
+  id,
+  idx,
+  lang,
+  useEnglish,
+  englishLoader,
+  loader,
+}: {
+  articleKey: string;
+  id: string;
+  idx: number;
+  lang: Lang;
+  useEnglish: boolean;
+  englishLoader: (() => Promise<string>) | undefined;
+  loader: (() => Promise<string>) | undefined;
+}) {
+  const { tr } = useLang();
+  const [canReturn, setCanReturn] = useState(false);
+  const returnToCitationRef = useRef<HTMLElement | null>(null);
+  const [source, setSource] = useState<ArticleSourceState>();
+  const [sourceAttempt, setSourceAttempt] = useState(0);
+  const sourceKey = `${articleKey}-${sourceAttempt}`;
+
+  useEffect(() => () => {
+    returnToCitationRef.current = null;
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -279,9 +317,10 @@ export default function ArticlePage() {
     return () => { current = false; };
   }, [loader, sourceKey]);
 
-  showReturnButton = () => setCanReturn(true);
-  if (idx === -1) return <Navigate to="/papers" replace />;
-
+  const onJump = (citation: HTMLElement) => {
+    returnToCitationRef.current = citation;
+    setCanReturn(true);
+  };
   const sourceIsCurrent = source?.key === sourceKey;
   const md = sourceIsCurrent && source?.status === 'loaded' ? source.markdown : undefined;
   const loading = !sourceIsCurrent || source?.status === 'loading';
@@ -297,7 +336,7 @@ export default function ArticlePage() {
     <main className="article" id="page-content">
       <div className="article-top">
         <Link className="article-back" to="/papers">← papers</Link>
-        {md && <DownloadButton className="article-download article-download--top" onClick={() => downloadArticle(id, title, md, useEnglish)} />}
+        {md && <DownloadButton className="article-download article-download--top" onClick={() => downloadArticle(id, title, md, useEnglish)} lang={lang} />}
       </div>
       {lang === 'en' && !englishLoader && <p className="article-language-note">The full English translation of this article is not available yet. Showing the Portuguese original.</p>}
       {loading ? <p role="status">{tr('Carregando artigo…', 'Loading article…')}</p>
@@ -305,11 +344,12 @@ export default function ArticlePage() {
           <p>{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>
           <button className="article-retry" type="button" onClick={() => setSourceAttempt((attempt) => attempt + 1)}>{tr('Tentar novamente', 'Try again')}</button>
         </div>
-          : md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={`${id}-${useEnglish ? 'en' : 'pt'}`} markdown={md} english={useEnglish} /></article>
+          : md ? <article lang={useEnglish ? 'en' : 'pt-BR'}><ArticleContent key={articleKey} markdown={md} english={useEnglish} lang={lang} onJump={onJump} /></article>
             : <p role="alert">{tr('Não foi possível carregar este artigo.', 'This article could not be loaded.')}</p>}
-      {md && <DownloadButton className="article-download" onClick={() => downloadArticle(id, title, md, useEnglish)} />}
+      {md && <DownloadButton className="article-download" onClick={() => downloadArticle(id, title, md, useEnglish)} lang={lang} />}
       {canReturn && <button type="button" className="article-return" onClick={() => {
-        const target = returnToCitation;
+        const target = returnToCitationRef.current;
+        returnToCitationRef.current = null;
         if (target?.isConnected) {
           const section = target.closest('details');
           if (section) section.open = true;

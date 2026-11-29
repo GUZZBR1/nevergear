@@ -1571,7 +1571,7 @@ export class TennisGame {
   /** Publishes only changes, so an idle tick does not re-render React. */
   private emitHud(state: GameHudState, immediate = false): void {
     const clock = this.loop.simulationClockMs;
-    this.hudPublisher.publish(state, immediate ? clock + HUD_MIN_INTERVAL_MS : clock);
+    this.hudPublisher.publish(state, clock, immediate ? { immediate: true } : undefined);
   }
 
   dispose(): void {

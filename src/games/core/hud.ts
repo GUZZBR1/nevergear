@@ -125,20 +125,21 @@ export const HUD_MIN_INTERVAL_MS = 80;
  * it. Publishing still depends on a value change, so an idle game stays completely quiet.
  */
 interface ThrottledHudPublisher<T> {
-  publish(state: T, atMs: number): void;
+  publish(state: T, atMs: number, options?: { immediate?: boolean }): void;
 }
 
 /**
  * @param minIntervalMs smallest gap between two delivered states; eager publishes from the game's
- *   own events should pass `0` to show a change immediately.
+ *   own events pass `{ immediate: true }` to deliver immediately without shifting the clock ahead.
  */
 export function createThrottledHudPublisher<T>(onHud: (state: T) => void, minIntervalMs: number): ThrottledHudPublisher<T> {
   const publisher = createHudPublisher<T>(onHud);
   let lastAtMs = Number.NEGATIVE_INFINITY;
   return {
-    publish(state: T, atMs: number): void {
-      if (atMs - lastAtMs < minIntervalMs) return;
-      lastAtMs = atMs;
+    publish(state: T, atMs: number, options?: { immediate?: boolean }): void {
+      const immediate = options?.immediate ?? false;
+      if (!immediate && atMs - lastAtMs < minIntervalMs) return;
+      lastAtMs = Math.max(lastAtMs, atMs);
       publisher.publish(state);
     },
   };

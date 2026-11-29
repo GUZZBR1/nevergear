@@ -5,7 +5,7 @@ import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
 import type { BoxingScoreboard } from '../games/boxing/BoxingGame';
 import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
-import type { BoxingMode } from '../games/boxing/boxingModes';
+import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
@@ -128,21 +128,17 @@ export function GameCanvas(props: Props) {
   const leadHandRef = useRef<Hand | undefined>(undefined);
   const rememberLeadHand = useCallback((hand: Hand) => { leadHandRef.current = hand; }, []);
   const [boxing, setBoxing] = useState(props.boxingSetup ?? DEFAULT_BOXING_SETUP);
-  const [boxingTutorialPending, setBoxingTutorialPending] = useState(true);
   const { opponent: boxingOpponent } = boxing;
-  const boxingMode: BoxingMode = props.ironMan ? 'fight' : run === 0 && boxingTutorialPending ? 'tutorial' : 'fight';
+  const boxingMode: BoxingMode = props.ironMan ? 'fight' : boxing.mode;
   const changeBoxing = (next: BoxingSetup) => { setBoxing(next); props.onBoxingSetup?.(next); };
   // The warm-up opens the first match only; playing again goes straight to the court or ring.
   return <GameRun
     key={`${run}-${boxingMode}-${boxingOpponent}`}
     {...props}
-    onBoxingMode={(mode) => {
-      if (mode === 'fight') setBoxingTutorialPending(false);
-      changeBoxing({ ...boxing, mode });
-    }}
+    onBoxingMode={(mode) => changeBoxing({ ...boxing, mode })}
     boxingMode={boxingMode}
     boxingOpponent={boxingOpponent}
-    onBoxingOpponent={(opponent) => changeBoxing({ mode: 'fight', opponent })}
+    onBoxingOpponent={(opponent) => changeBoxing({ ...boxing, mode: boxing.mode === 'dodge' ? 'dodge' : 'fight', opponent })}
     tutorial={run === 0}
     initialLeadHand={leadHandRef.current}
     onLeadHand={rememberLeadHand}
@@ -398,9 +394,13 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     </section>}
     {sport === 'boxing' && !ironMan && hud.boxing?.selectionOpen && <fieldset className="game-goals boxing-setup" aria-label={tr('Configuração do boxe', 'Boxing settings')}>
       <div className="boxing-select-row">
+        <span>{tr('MODO', 'MODE')}</span>
+        {BOXING_MODES.map((entry) => <button key={entry.id} type="button" className="dock-btn" aria-pressed={entry.id === boxingMode} onClick={() => onBoxingMode(entry.id)}>{lang === 'pt' ? entry.label : entry.labelEn}</button>)}
+      </div>
+      {boxingMode !== 'bag' && <div className="boxing-select-row">
         <span>{tr('ADVERSÁRIO', 'OPPONENT')}</span>
         {OPPONENT_PROFILES.map((profile) => <button key={profile.id} type="button" className="dock-btn" aria-pressed={profile.id === boxingOpponent} onClick={() => onBoxingOpponent(profile.id)}>{lang === 'pt' ? profile.label : profile.labelEn}</button>)}
-      </div>
+      </div>}
     </fieldset>}
     {hud.feedback && <div key={hud.feedback.id} className={`game-feedback ${hud.feedback.kind}`}>
       <span>{hud.feedback.text}</span>

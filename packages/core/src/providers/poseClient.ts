@@ -75,8 +75,7 @@ export class PoseClient {
 
   dispose(): void {
     this.pauseCapture();
-    this.worker?.postMessage({ type: 'DISPOSE' } satisfies WorkerRequest);
-    this.worker?.terminate();
+    const worker = this.worker;
     this.worker = undefined;
     this.ready = false;
     this.activeDelegate = undefined;
@@ -86,6 +85,16 @@ export class PoseClient {
     this.initPromise = undefined;
     this.completeInitialization(new Error('PoseClient was disposed before initialization completed.'));
     this.callbacks = undefined;
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      try {
+        worker.postMessage({ type: 'DISPOSE' } satisfies WorkerRequest);
+      } catch {
+        // Ignore postMessage failure if the worker already terminated.
+      }
+      worker.terminate();
+    }
   }
 
   private async spawn(preferred: Delegate): Promise<void> {

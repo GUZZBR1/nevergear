@@ -2117,8 +2117,7 @@ export class BoxingGame {
         ...(training ? { training } : {}),
       },
       ...(this.impactFlash ? { impact: this.impactFlash } : {}),
-    }, immediate ? this.loop.simulationClockMs + HUD_MIN_INTERVAL_MS : this.loop.simulationClockMs,
-    );
+    }, this.loop.simulationClockMs, immediate ? { immediate: true } : undefined);
   }
 
   dispose(): void {

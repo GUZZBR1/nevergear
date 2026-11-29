@@ -396,6 +396,7 @@ export class LocomotionAnalyzer {
     this.cadenceTracker.reset();
     this.armCadenceTracker.reset();
     this.cadenceMeasurement = undefined;
+    this.supportedPace = undefined;
     this.gait = 'still';
     this.belowRunSince = this.stillSince = this.phaseAtMs = undefined;
     this.phase = 0;
