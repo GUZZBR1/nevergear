@@ -2,6 +2,8 @@
 
 Date: November 26, 2026 · Branch: `fix/cv-pipeline-bottlenecks` · Diff reviewed: `git diff main...HEAD`
 
+> **Status (November 29, 2026): resolved.** The regression coverage requested here exists in `tests/trackScore.test.ts`; the refactor discussion below is kept as the record of how the scoring rule became testable. File paths and line numbers refer to the reviewed diff.
+
 **Review comment:** "New scoring calculation has no regression test — the testing guide (AGENTS.md) requires coverage for changes to gameplay rules. A test is missing to show that multiple ticks worth less than one point increase the score."
 
 The comment is substantiated: AGENTS.md says "Add a test for every new detector behavior or gameplay rule change", and the change in `src/games/track/TrackGame.ts:95` is exactly a gameplay rule (how much the score increases per second). The practical obstacle is real: `new TrackGame()` creates `new GameLoop(canvas, ...)` (`TrackGame.ts:32`), which runs `new THREE.WebGLRenderer({ canvas, ... })` (`src/games/core/GameLoop.ts:34`) + `ResizeObserver` (`GameLoop.ts:37`) + `window.devicePixelRatio` (`GameLoop.ts:35`); `TrackGame` itself also uses `window.setInterval` (`TrackGame.ts:33`). None of these are available in Vitest's `node` environment (`vite.config.ts:8`). This document evaluates the options and proposes the smallest refactor and test.

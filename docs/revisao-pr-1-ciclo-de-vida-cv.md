@@ -2,6 +2,8 @@
 
 Date: November 24, 2026 · Commit reviewed: `3319e38` (branch `fix/cv-pipeline-bottlenecks`) · Scope: `src/App.tsx`, `src/cv/poseClient.ts`, `src/cv/pose.worker.ts`, `src/cv/protocol.ts`, `src/ui/CameraPip.tsx` — lifecycle introduced in commit `e5d9bf0` ("Split PoseClient lifecycle and slim the worker protocol").
 
+> **Status (November 29, 2026): historical record.** The reviewed branch has been merged; file paths and line numbers refer to the reviewed commits. The lifecycle ownership analyzed here was further hardened in the architectural rounds documented in [architecture-progress.md](architecture-progress.md) — rounds 3–4 cover late fatal Worker errors, vision activations and the camera lifecycle.
+
 ---
 
 ## Design context

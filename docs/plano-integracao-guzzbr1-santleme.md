@@ -1,5 +1,7 @@
 # Integration Plan: GUZZBR1 Website + Santleme's Nevergear
 
+> **Status (November 29, 2026): completed.** The integration described here shipped — this repository serves the website with the arena at `/app` — and the document remains as the record of how it was executed. Step 6 (branch cleanup) is revisited separately.
+
 ## Confirmed scope
 
 Keep the website in this repository and use the current `santleme/nevergear` implementation in the `/app` area. Preserve the website's pages and content. The arena uses `src/App.tsx`, `src/games`, `src/cv` and `packages/core`; there will be no second engine under `site/`.
