@@ -11,9 +11,9 @@ export const BODY_DODGE = {
   /** Shoulder offset over the hips, in shoulder widths, that starts and ends a lean. */
   enterLean: 0.35,
   exitLean: 0.17,
-  /** Head drop, in shoulder widths, that starts and ends a duck. */
-  enterDuck: 0.6,
-  exitDuck: 0.3,
+  /** Head drop, in shoulder widths of the same pixel scale, that starts and ends a duck. Tuned on 4:3. */
+  enterDuck: 0.45,
+  exitDuck: 0.23,
   restTauMs: 1200,
   /** Frames in a row past a threshold before a dodge starts: one noisy frame is not a move. */
   enterFrames: 2,

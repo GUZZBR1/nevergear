@@ -42,6 +42,18 @@ describe('BodyDodgeDetector', () => {
     expect(hold(detector, { drop: 0.9 })).toEqual({ zone: 0, duck: true });
   });
 
+  it('reads a half-shoulder-width duck on a 4:3 camera', () => {
+    const detector = new BodyDodgeDetector();
+    // Landmarks are normalized per axis, so a vertical distance in shoulder widths is stretched by width / height.
+    const camera = (drop = 0) => {
+      const snapshot = body({ drop: (drop * 640) / 480 });
+      return { ...snapshot, frameWidth: 640, frameHeight: 480 };
+    };
+    for (let i = 0; i < 16; i += 1) detector.update(camera());
+    detector.update(camera(0.5));
+    expect(detector.update(camera(0.5))).toMatchObject({ duck: true });
+  });
+
   it('is not fooled by stepping aside or away', () => {
     const detector = rested();
     for (let i = 0; i <= 20; i += 1) expect(detector.update(body({ x: 0.5 + i * 0.01 }))).toEqual({ zone: 0, duck: false });
