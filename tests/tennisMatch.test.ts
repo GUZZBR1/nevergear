@@ -1089,3 +1089,209 @@ it('says what was wrong with a warm-up movement instead of ignoring it', () => {
     game.dispose();
   }
 });
+
+it('keeps the live tutorial toss when the striking hand rises before its confirmed swing', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {}, undefined, { tutorial: true });
+  const state = game as unknown as {
+    tutorial: { step: string; tossed: boolean; progress01: number };
+    feedback?: { text: string };
+  };
+  let id = 0;
+  const swing = (hand: 'left' | 'right', side: 'forehand' | 'backhand') => game.onAction({
+    type: 'swing', id: ++id, timestampMs: id, confidence: 1, trackingState: 'tracked', source: 'cv',
+    hand, side, power01: 0.6, travel: 2, contactY: 0, verticalSpeed: 0,
+  });
+  try {
+    for (let i = 0; i < 3; i += 1) swing('right', 'forehand');
+    swing('right', 'backhand');
+    swing('right', 'backhand');
+    for (let i = 0; i < 2; i += 1) {
+      game.setTossHand(undefined);
+      game.setTossHand('left');
+    }
+
+    game.setTossHand(undefined);
+    game.setTossHand('left');
+    expect(state.tutorial).toMatchObject({ step: 'serve', tossed: true });
+
+    game.setTossHand(undefined);
+    game.setTossHand('right'); // High windup/follow-through from the racket arm.
+    expect(state.tutorial.tossed).toBe(true);
+
+    swing('right', 'forehand');
+    expect(state.feedback?.text).toBe('✔ SAQUE');
+    expect(state.tutorial.progress01).toBe(0.5);
+  } finally {
+    game.dispose();
+  }
+});
+
+it('clears a landed tutorial toss so the player can retry', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {}, undefined, { tutorial: true });
+  const state = game as unknown as {
+    tutorial: { step: string; tossed: boolean };
+    ball: BallState | null;
+    tossedWith?: 'left' | 'right';
+    stepTutorial(dt: number, wallNow: number): void;
+  };
+  const swing = (side: 'forehand' | 'backhand') => game.onAction({
+    type: 'swing', id: 1, timestampMs: 0, confidence: 1, trackingState: 'tracked', source: 'cv',
+    hand: 'right', side, power01: 0.6, travel: 2, contactY: 0, verticalSpeed: 0,
+  });
+  try {
+    for (let i = 0; i < 3; i += 1) swing('forehand');
+    swing('backhand');
+    swing('backhand');
+    for (let i = 0; i < 2; i += 1) {
+      game.setTossHand(undefined);
+      game.setTossHand('left');
+    }
+    game.setTossHand(undefined);
+    game.setTossHand('left');
+    expect(state.tutorial.tossed).toBe(true);
+
+    state.ball = { ...createBall({ x: 0, y: 0.18, z: 9.75 }, { x: 0, y: 0, z: 0 }, 'player'), bounces: 2 };
+    state.stepTutorial(0, 1000);
+    expect(state.ball).toBeNull();
+    expect(state.tutorial.tossed).toBe(false);
+    expect(state.tossedWith).toBeUndefined();
+
+    game.setTossHand(undefined);
+    game.setTossHand('right');
+    expect(state.tutorial.tossed).toBe(true);
+  } finally {
+    game.dispose();
+  }
+});
+
+it('learns the hand from an assisted serve without changing rally-assist learning', () => {
+  const learned: ('left' | 'right')[] = [];
+  const game = new TennisGame(document.createElement('canvas'), () => {}, undefined, {
+    initialRacketHand: 'right',
+    onRacketHand: (hand) => learned.push(hand),
+  });
+  const state = game as unknown as ReturnType<typeof match>['state'] & {
+    lastSimulationTimeMs: number;
+    lastWallTimeMs: number;
+    wallToSimulationOffsetMs: number;
+    helpWithMotion(now: number): void;
+    commitAssist(assist: unknown): void;
+    armMotion?: unknown;
+    deferredAssist?: unknown;
+  };
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  try {
+    state.lastSimulationTimeMs = 1000;
+    state.lastWallTimeMs = 1000;
+    state.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('right', 1000); // Left hand now owns the racket.
+
+    const idealHitMs = state.phase.idealHitMs!;
+    const assistAtMs = idealHitMs + 200;
+    clock.mockReturnValue(assistAtMs);
+    state.lastSimulationTimeMs = assistAtMs;
+    state.lastWallTimeMs = assistAtMs;
+    game.setArmMotions([{ hand: 'left', sideways: -1 }]);
+    const toss = createBall({ x: 0, y: 2.2, z: 9.75 }, { x: 0, y: 0, z: 0 }, 'player');
+    state.ball = toss;
+    state.tape = [{ tMs: assistAtMs, ball: toss }];
+    state.helpWithMotion(assistAtMs);
+
+    expect(state.phase.kind).toBe('rally');
+    expect(learned).toEqual(['left']);
+
+    state.phase = { kind: 'rally' };
+    state.ball = createBall({ x: 0, y: 1, z: 7.2 }, { x: 0, y: 1, z: 14 }, 'opponent');
+    state.tape = [{ tMs: assistAtMs, ball: state.ball }];
+    state.commitAssist({
+      hand: 'right',
+      swing: { side: 'forehand', power01: 0.35, verticalSpeed: 0, contactY: 0, peakTimestampMs: assistAtMs },
+      swingDirection: 1,
+    });
+    expect(learned).toEqual(['left']);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('returns a missed right-hand toss to that hand and launches it toward the left racket', () => {
+  const { game, state } = match();
+  const timing = state as typeof state & {
+    lastSimulationTimeMs: number;
+    lastWallTimeMs: number;
+    wallToSimulationOffsetMs: number;
+    playerX: number;
+    serveTossHand: 'left' | 'right';
+    serveRetake?: { startedAtMs: number; from: BallState['position']; tossHand: 'left' | 'right' };
+    stepServeRetake(now: number): void;
+  };
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  try {
+    timing.lastSimulationTimeMs = 1000;
+    timing.lastWallTimeMs = 1000;
+    timing.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('right', 1000);
+    expect(state.ball.position.x).toBeCloseTo(timing.playerX + 0.85, 5);
+
+    timing.serveRetake = {
+      startedAtMs: 2000,
+      from: { x: timing.playerX, y: 0.18, z: 9.75 },
+      tossHand: 'right',
+    };
+    timing.stepServeRetake(2125);
+    expect(state.ball.position.x).toBeGreaterThan(timing.playerX);
+    timing.stepServeRetake(2250);
+    expect(timing.serveTossHand).toBe('right');
+    expect(state.ball.position.x).toBeCloseTo(timing.playerX + 0.85, 5);
+
+    timing.stepBall(0, state.tossAtMs);
+    expect(state.ball.velocity.x).toBeLessThan(0);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('keeps serve and toss prompts translated through the HUD in both languages', () => {
+  const huds: GameHudState[] = [];
+  const game = new TennisGame(document.createElement('canvas'), (hud) => huds.push(hud));
+  const state = game as unknown as {
+    setFeedback(text: string, kind: 'neutral'): void;
+    status: string;
+    publishHud(): void;
+  };
+  const prompts = [
+    ['Agora bata com a outra mão!', 'Now hit with the other hand!'],
+    ['BATA!', 'HIT!'],
+    ['✔ SAQUE', '✔ SERVE'],
+    ['LANCE A BOLA COM UMA MÃO', 'TOSS THE BALL WITH ONE HAND'],
+    ['TOSS PERDIDO — TENTE DE NOVO', 'MISSED TOSS — TRY AGAIN'],
+    ['BATA COM A OUTRA MÃO', 'HIT WITH THE OTHER HAND'],
+    ['BATA COM A RAQUETE', 'HIT WITH THE RACKET'],
+    ['LANCE A BOLA PRIMEIRO!', 'TOSS THE BALL FIRST!'],
+    ['USE A MÃO LIVRE!', 'USE YOUR FREE HAND!'],
+    ['Seu saque: lance com uma mão e bata com a outra', 'Your serve: toss with one hand, then hit with the other'],
+    ['Saque do adversário…', "Opponent's serve…"],
+  ] as const;
+  try {
+    for (const [portuguese, english] of prompts) {
+      state.status = portuguese;
+      state.setFeedback(portuguese, 'neutral');
+      state.publishHud();
+      expect(huds.at(-1)?.status).toBe(portuguese);
+      expect(huds.at(-1)?.feedback?.text).toBe(portuguese);
+
+      game.setLanguage('en');
+      expect(huds.at(-1)?.status).toBe(english);
+      expect(huds.at(-1)?.feedback?.text).toBe(english);
+      game.setLanguage('pt');
+    }
+  } finally {
+    game.dispose();
+  }
+});

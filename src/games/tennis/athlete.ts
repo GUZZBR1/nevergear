@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Hand } from '../../cv/protocol';
 
 /** Frame-rate independent approach of `current` to `target`. */
 export function expDamp(current: number, target: number, lambda: number, dtS: number): number {
@@ -7,8 +8,10 @@ export function expDamp(current: number, target: number, lambda: number, dtS: nu
 
 const SPEED_RATE = 12;
 const SETTLE_RATE = 14;
+const handSide = (hand: Hand): -1 | 1 => hand === 'left' ? -1 : 1;
+const oppositeHand = (hand: Hand): Hand => hand === 'left' ? 'right' : 'left';
 
-/** A Nevergear-style player: big head, tapered shirt, short legs, floating hands, racket in the right one. */
+/** A Nevergear-style player: big head, tapered shirt, short legs and floating hands. */
 export function createAthlete(shirt: number, facing: number) {
   const root = new THREE.Group();
   root.rotation.y = facing;
@@ -53,14 +56,18 @@ export function createAthlete(shirt: number, facing: number) {
     return leg;
   });
 
-  const [freeHand, racketHand] = [-1, 1].map((side) => {
-    const hand = group(torso, side * 0.46, 0.2, -0.06);
-    add(hand, new THREE.SphereGeometry(0.105, 12, 10), skin, 0, 0);
-    return hand;
-  }) as [THREE.Group, THREE.Group];
-
-  const grip = group(racketHand, 0, 0, 0);
-  grip.rotation.z = -1.1;
+  const hand = (side: -1 | 1) => {
+    const node = group(torso, side * 0.46, 0.2, -0.06);
+    add(node, new THREE.SphereGeometry(0.105, 12, 10), skin, 0, 0);
+    const grip = group(node, 0, 0, 0);
+    grip.rotation.z = -1.1;
+    return { node, grip };
+  };
+  const left = hand(-1);
+  const right = hand(1);
+  const hands: Record<Hand, THREE.Group> = { left: left.node, right: right.node };
+  const grips: Record<Hand, THREE.Group> = { left: left.grip, right: right.grip };
+  grips.left.visible = false;
 
   // The streak the racket head leaves behind during a stroke.
   const swoosh = add(root, new THREE.RingGeometry(0.75, 1.25, 32, 1, 0, Math.PI * 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), 0, 0.95);
@@ -75,12 +82,23 @@ export function createAthlete(shirt: number, facing: number) {
   const handTarget = new THREE.Vector3();
 
   return {
-    root, grip,
+    root,
+    /** Right-hand alias retained for existing callers that attach a single racket. */
+    grip: grips.right,
+    /** Separate racket mounts let the player switch hands without drawing a racket on both arms. */
+    grips,
     /**
      * `direction` is the side of the body the stroke starts from (1 right, -1 left); `ready` draws the
      * racket back to a side before the ball arrives; `serve` is the toss and the overhead strike.
      */
-    animate(stride: number, speed: number, swing: number, direction: number, ready: -1 | 0 | 1 = 0, serve?: 'hold' | 'toss' | 'strike', lift: -1 | 0 | 1 = 0, dtS = 1 / 60, power01 = 0.6) {
+    animate(stride: number, speed: number, swing: number, direction: number, ready: -1 | 0 | 1 = 0, serve?: 'hold' | 'toss' | 'strike', lift: -1 | 0 | 1 = 0, dtS = 1 / 60, power01 = 0.6, handedness: Hand = 'right') {
+      const racketHand = hands[handedness];
+      const freeHand = hands[oppositeHand(handedness)];
+      const grip = grips[handedness];
+      const racketSide = handSide(handedness);
+      const freeSide = handSide(oppositeHand(handedness));
+      grips.left.visible = handedness === 'left';
+      grips.right.visible = handedness === 'right';
       clockS += dtS;
       // Legs and lean wind up and down instead of switching with the position.
       smoothedSpeed = expDamp(smoothedSpeed, speed, SPEED_RATE, dtS);
@@ -99,15 +117,15 @@ export function createAthlete(shirt: number, facing: number) {
       const lean = -Math.min(0.12, pace * 0.025);
       legs[0]!.rotation.x = step * 0.7;
       legs[1]!.rotation.x = -step * 0.7;
-      freeHand.position.set(-0.46, 0.2 + step * 0.08, -0.06 - step * 0.12);
+      freeHand.position.set(freeSide * 0.46, 0.2 + step * 0.08, -0.06 - step * 0.12);
       if (overhead) {
         // Overhead: from behind the head, up and down in front.
         const reach = -1.4 + 3.2 * eased;
         torso.rotation.set(-0.25 * Math.sin(Math.PI * swing), 0, 0);
-        racketHand.position.set(0.3, 0.75 + Math.cos(reach) * 0.55, -Math.sin(reach) * 0.55);
+        racketHand.position.set(racketSide * 0.3, 0.75 + Math.cos(reach) * 0.55, -Math.sin(reach) * 0.55);
         racketHand.rotation.set(-reach, 0, 0);
         grip.rotation.set(0, 0, 0);
-        swoosh.position.set(0.3, 1.35, 0);
+        swoosh.position.set(racketSide * 0.3, 1.35, 0);
         swoosh.rotation.set(0, Math.PI / 2, -reach);
       } else if (swinging) {
         torso.rotation.set(0, -angle * 0.4, bank);
@@ -125,8 +143,8 @@ export function createAthlete(shirt: number, facing: number) {
         // Ready: racket drawn back on the side the ball is coming to, forehand open, backhand across,
         // its head tipped up so the face shows from behind.
         const back = 1.35 * ready;
-        if (ready !== 0) handTarget.set(Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
-        else handTarget.set(0.46, 0.2, -0.06);
+        if (ready !== 0) handTarget.set(racketSide * Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
+        else handTarget.set(racketSide * 0.46, 0.2, -0.06);
         const settle = (current: number, target: number) => expDamp(current, target, SETTLE_RATE, dtS);
         torso.rotation.set(lean, settle(torso.rotation.y, -ready * 0.55), bank);
         racketHand.position.lerp(handTarget, 1 - Math.exp(-SETTLE_RATE * dtS));
@@ -134,13 +152,13 @@ export function createAthlete(shirt: number, facing: number) {
         grip.rotation.set(settle(grip.rotation.x, ready !== 0 ? -Math.PI / 4 : 0), settle(grip.rotation.y, 0), settle(grip.rotation.z, ready !== 0 ? 0 : -1.1));
       }
       // Ball held out to the side; the arm follows it up while the racket is cocked behind the head.
-      if (serve === 'hold') freeHand.position.set(-0.85, 0.42, -0.2);
+      if (serve === 'hold') freeHand.position.set(freeSide * 0.85, 0.42, -0.2);
       if (serve === 'toss') {
-        freeHand.position.set(-0.62, 1.45, -0.2);
-        torso.rotation.set(0.18, -0.35, 0.12);
-        racketHand.position.set(0.7, 0.95, 0.15);
+        freeHand.position.set(freeSide * 0.62, 1.45, -0.2);
+        torso.rotation.set(racketSide * 0.18, -racketSide * 0.35, racketSide * 0.12);
+        racketHand.position.set(racketSide * 0.7, 0.95, 0.15);
         racketHand.rotation.set(0, 0, 0);
-        grip.rotation.set(0.25, 0, -0.5);
+        grip.rotation.set(racketSide * 0.25, 0, -racketSide * 0.5);
       }
       swoosh.visible = swinging;
       swoosh.scale.setScalar(0.8 + 0.35 * power01);

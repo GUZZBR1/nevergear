@@ -30,4 +30,20 @@ describe('tennis athlete motion', () => {
     expect(first).toBeLessThan(hand.position.distanceTo(followThrough) * 0.4);
     expect(hand.position.x).toBeCloseTo(0.46, 2);
   });
+
+  it('puts the racket on the left arm and the toss on the right for a left-handed serve', () => {
+    const athlete = createAthlete(0xffffff, 0);
+    athlete.grips.left.add(createRacket(0));
+    const racketArm = athlete.grips.left.parent as THREE.Group;
+    const tossArm = athlete.grips.right.parent as THREE.Group;
+
+    athlete.animate(0, 0, 1, -1, 0, 'toss', 0, FRAME_S, 0.6, 'left');
+
+    expect(athlete.grips.left.visible).toBe(true);
+    expect(athlete.grips.right.visible).toBe(false);
+    expect(racketArm.position.x).toBeLessThan(0);
+    expect(racketArm.position.y).toBeCloseTo(0.95, 5);
+    expect(tossArm.position.x).toBeGreaterThan(0);
+    expect(tossArm.position.y).toBeCloseTo(1.45, 5);
+  });
 });
