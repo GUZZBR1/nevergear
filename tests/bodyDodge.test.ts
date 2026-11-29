@@ -52,6 +52,8 @@ describe('BodyDodgeDetector', () => {
     for (let i = 0; i < 16; i += 1) detector.update(camera());
     detector.update(camera(0.5));
     expect(detector.update(camera(0.5))).toMatchObject({ duck: true });
+    expect(detector.update(camera(0.25))).toMatchObject({ duck: true });
+    expect(detector.update(camera(0.2))).toMatchObject({ duck: false });
   });
 
   it('is not fooled by stepping aside or away', () => {
