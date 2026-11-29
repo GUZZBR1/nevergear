@@ -211,6 +211,7 @@ describe('BoxingGame', () => {
     }
 
     expect(internals.cameraRate.slow).toBe(true);
+    expect(read().notice).toBe('Câmera lenta: feche outros programas');
     game.setLanguage('en');
     internals.tutorial.index = 3;
     internals.loop.simulationClockMs = 20_000;

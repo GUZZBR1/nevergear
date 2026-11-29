@@ -263,7 +263,8 @@ if (!recordingPath) {
         prompt: report.prompt,
         expectedReps: report.expectedReps,
         expectedHands: report.expectedHands,
-        correctHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'expected').length,
+        expectedSequenceConfirmations: sequence.expectedSequenceConfirmations,
+        correctHandConfirmations: sequence.correctHandConfirmations,
         wrongHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'wrong-hand').length,
         extraConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'extra').length,
         falsePositiveConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'false-positive').length,
@@ -286,7 +287,9 @@ if (!recordingPath) {
     const punchSegments = summaries.filter(({ expectedReps }) => expectedReps > 0);
     const negativeSegments = summaries.filter(({ expectedReps }) => expectedReps === 0);
     const totalExpected = punchSegments.reduce((sum, segment) => sum + segment.expectedReps, 0);
+    const expectedHandPunches = punchSegments.reduce((sum, segment) => sum + segment.expectedHands.length, 0);
     const totalConfirmed = punchSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
+    const expectedSequenceConfirmations = punchSegments.reduce((sum, segment) => sum + segment.expectedSequenceConfirmations, 0);
     const wrongHandConfirmations = punchSegments.reduce((sum, segment) => sum + segment.wrongHandConfirmations, 0);
     const correctHandConfirmations = punchSegments.reduce((sum, segment) => sum + segment.correctHandConfirmations, 0);
     const extraConfirmations = punchSegments.reduce((sum, segment) => sum + segment.extraConfirmations, 0);
@@ -297,6 +300,7 @@ if (!recordingPath) {
         windows: sameKind.length,
         windowsWithPunch: sameKind.filter((segment) => segment.punches.length > 0).length,
         confirmations: sameKind.reduce((sum, segment) => sum + segment.punches.length, 0),
+        expectedSequenceConfirmations: sameKind.reduce((sum, segment) => sum + segment.expectedSequenceConfirmations, 0),
         detectedTypes: sameKind.flatMap((segment) => segment.punches.map(({ kind: detected }) => detected)),
       }];
     }));
@@ -309,6 +313,7 @@ if (!recordingPath) {
           expected: segment.kind,
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
+          expectedSequenceConfirmations: segment.expectedSequenceConfirmations,
           extraConfirmations: segment.extraConfirmations,
           falsePositiveConfirmations: segment.falsePositiveConfirmations,
           onsetCount: segment.onsets.length,
@@ -331,6 +336,7 @@ if (!recordingPath) {
           expected: segment.kind,
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
+          expectedSequenceConfirmations: segment.expectedSequenceConfirmations,
           correctHandConfirmations: segment.correctHandConfirmations,
           wrongHandConfirmations: segment.wrongHandConfirmations,
           extraConfirmations: segment.extraConfirmations,
@@ -364,12 +370,15 @@ if (!recordingPath) {
       buildRevision: diagnostics.buildRevision,
       score: {
         expectedPunches: totalExpected,
+        expectedHandPunches,
         windowsWithConfirmation: punchSegments.filter(({ punches }) => punches.length > 0).length,
         confirmedInPunchWindows: totalConfirmed,
+        expectedSequenceConfirmations,
         correctHandConfirmations,
         wrongHandConfirmations,
         extraConfirmations,
-        windowsWithExpectedHand: punchSegments.filter(({ correctHandConfirmations }) => correctHandConfirmations > 0).length,
+        windowsWithExpectedHand: punchSegments.filter(({ expectedHands, correctHandConfirmations }) => expectedHands.length > 0 && correctHandConfirmations > 0).length,
+        windowsWithHandCue: punchSegments.filter(({ expectedHands }) => expectedHands.length > 0).length,
         windowsWithCompleteExpectedSequence: punchSegments.filter(({ expectedSequenceComplete }) => expectedSequenceComplete).length,
         falseConfirmedInNegativeWindows: falseConfirmed,
       },

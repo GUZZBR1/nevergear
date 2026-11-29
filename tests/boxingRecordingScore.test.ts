@@ -17,6 +17,8 @@ describe('guided boxing punch scoring', () => {
       ['right', 'expected'],
     ]);
     expect(result.nextExpectedHandIndex).toBe(2);
+    expect(result.expectedSequenceConfirmations).toBe(2);
+    expect(result.correctHandConfirmations).toBe(2);
   });
 
   it('counts a repeated requested hand as extra and a different hand as wrong', () => {
@@ -68,6 +70,8 @@ describe('guided boxing punch scoring', () => {
       ['expected', true],
       ['extra', true],
     ]);
+    expect(result.expectedSequenceConfirmations).toBe(1);
+    expect(result.correctHandConfirmations).toBe(0);
   });
 
   it('marks confirmations in a no-punch window as false positives', () => {
@@ -80,5 +84,7 @@ describe('guided boxing punch scoring', () => {
     expect(result.punches.map(({ sequenceResult, matchesExpectedHand }) => [sequenceResult, matchesExpectedHand])).toEqual([
       ['false-positive', false],
     ]);
+    expect(result.expectedSequenceConfirmations).toBe(0);
+    expect(result.correctHandConfirmations).toBe(0);
   });
 });

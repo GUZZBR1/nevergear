@@ -13,12 +13,21 @@ export type ScoredPunch<T extends PunchConfirmationTime> = T & {
   sequenceResult: PunchSequenceResult;
 };
 
+export interface PunchSequenceScore<T extends PunchConfirmationTime> {
+  punches: ScoredPunch<T>[];
+  nextExpectedHandIndex: number;
+  /** Confirmations credited toward the cue, including cues that allow either hand. */
+  expectedSequenceConfirmations: number;
+  /** Hand matches only; cues without an expected hand contribute zero. */
+  correctHandConfirmations: number;
+}
+
 /** Scores physical peak order against the expected hand sequence or repetition count. */
 export function scorePunchSequence<T extends PunchConfirmationTime>(
   expectedHands: readonly Hand[],
   expectedReps: number,
   confirmations: readonly T[],
-): { punches: ScoredPunch<T>[]; nextExpectedHandIndex: number } {
+): PunchSequenceScore<T> {
   const ordered = confirmations
     .map((confirmation, index) => ({ confirmation, index }))
     .sort((a, b) => {
@@ -54,5 +63,11 @@ export function scorePunchSequence<T extends PunchConfirmationTime>(
     return { ...confirmation, matchesExpectedHand: false, sequenceResult: 'wrong-hand' as const };
   });
 
-  return { punches, nextExpectedHandIndex };
+  const expectedSequenceConfirmations = punches.filter(({ sequenceResult }) => sequenceResult === 'expected').length;
+  return {
+    punches,
+    nextExpectedHandIndex,
+    expectedSequenceConfirmations,
+    correctHandConfirmations: expectedHands.length > 0 ? expectedSequenceConfirmations : 0,
+  };
 }

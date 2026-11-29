@@ -126,6 +126,7 @@
   .game-banner strong { font-size: 68px; font-weight: 800; }
   .game-banner span { font-size: 14px; font-weight: 700; }
   .game-notice { position: absolute; left: 50%; top: 8px; max-width: calc(100% - 32px); transform: translateX(-50%); padding: 6px 12px; border: 2px solid #ffd36a; border-radius: 999px; background: #241a12e8; color: #fff2c4; font-size: 13px; font-weight: 800; text-align: center; box-shadow: 0 3px 10px #0008; pointer-events: none; z-index: 5; }
+  .game-notice:empty { width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .game-viewport.boxing .game-notice { top: calc(13% + 104px); }
   /* Boxing: the opponent stands in the middle of the screen, so instructions stay above them. */
   .game-viewport.boxing .game-banner { top: 13%; gap: 4px; }
@@ -250,10 +251,20 @@
   .cam-status { padding: 0 10px 8px; color: #6d777f; font-size: 9px; line-height: 1.4; min-height: 16px; text-align: center; }
 
   @media (max-width: 640px) {
+    .stage { --pip-w: 190px; }
     .cam-pip:not(.expanded) { width: 190px; }
     .game-hud div { min-width: 0; padding: 4px 10px; }
     .game-hud strong { font-size: 20px; }
     .game-controls { display: none; }
+  }
+
+  @media (max-width: 900px) and (orientation: landscape) {
+    .game-viewport.boxing .game-notice {
+      left: 14px;
+      right: calc(var(--pip-w) + 28px);
+      max-width: none;
+      transform: none;
+    }
   }
 
   .pip-toggle { position: absolute; z-index: 6; top: 6px; right: 6px; min-width: 28px; height: 24px; padding: 0 8px; }

@@ -331,7 +331,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       <span>{hud.feedback.text}</span>
     </div>}
     {hud.banner && <div className="game-banner" role="status"><strong>{hud.banner.title}</strong>{hud.banner.detail && <span>{hud.banner.detail}</span>}</div>}
-    {hud.notice && <div className="game-notice" role="status">{hud.notice}</div>}
+    <div className="game-notice" role="status" aria-live="polite" aria-atomic="true">{hud.notice ?? ''}</div>
     {hud.learn && <div className="learn-ring" role="progressbar" aria-label={tr(`Etapa ${hud.learn.step} de ${hud.learn.steps}`, `Step ${hud.learn.step} of ${hud.learn.steps}`)} aria-valuenow={Math.round(hud.learn.progress01 * 100)} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(#7be595 ${hud.learn.progress01 * 360}deg, #ffffff40 0deg)` }}>
       <span>{hud.learn.step}/{hud.learn.steps}</span>
     </div>}
