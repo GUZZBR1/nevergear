@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { advanceBall, createBall, type BallState } from '../src/games/tennis/ballistics';
 import { TennisGame } from '../src/games/tennis/TennisGame';
 import type { TennisScoreState } from '../src/games/tennis/tennisScore';
+import type { GameHudState } from '../src/games/core/hud';
 
 vi.mock('../src/games/core/GameLoop', () => ({ GameLoop: class { dispose() {} } }));
 
@@ -505,6 +506,31 @@ it.each([[1, 0], [2, 1]])('gasps at a net ball after %i returns: %i time(s)', (r
     state.stepBall(1 / 60, 1000);
     expect(audio.netHit).toHaveBeenCalledTimes(1);
     expect(audio.crowdReact).toHaveBeenCalledTimes(gasps);
+  } finally {
+    game.dispose();
+  }
+});
+
+it('says what was wrong with a warm-up movement instead of ignoring it', () => {
+  const huds: GameHudState[] = [];
+  const game = new TennisGame(document.createElement('canvas'), (hud) => huds.push(hud), undefined, { tutorial: true });
+  const state = game as unknown as { publishHud(): void; feedback?: { text: string } };
+  const swing = (side: 'forehand' | 'backhand') => game.onAction({ type: 'swing', id: 1, timestampMs: 0, confidence: 1, trackingState: 'tracked', source: 'cv', hand: 'right', side, power01: 0.5, travel: 3, contactY: 0, verticalSpeed: 0 });
+  try {
+    for (let i = 0; i < 3; i += 1) swing('forehand');
+    swing('forehand');
+    expect(state.feedback?.text).toBe('OUTRO LADO!');
+    swing('backhand');
+    swing('backhand');
+    game.setTossHand('right');
+    expect(state.feedback?.text).toBe('USE A MÃO LIVRE!');
+    for (let i = 0; i < 2; i += 1) {
+      game.setTossHand(undefined);
+      game.setTossHand('left');
+    }
+    game.setTossHand(undefined);
+    swing('forehand');
+    expect(state.feedback?.text).toBe('LANCE A BOLA PRIMEIRO!');
   } finally {
     game.dispose();
   }

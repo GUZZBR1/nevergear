@@ -1,9 +1,9 @@
 import type { Hand } from '../../cv/protocol';
 import type { Lang } from '../../i18n';
+import type { HudBanner } from '../core/hud';
 
-/** No progress for this long and the step explains itself; longer still and it moves on. */
+/** No progress for this long and the step explains itself. Only doing it, or skipping, moves on. */
 export const HINT_AFTER_S = 10;
-export const GIVE_UP_AFTER_S = 22;
 /** Strokes are accepted shorter than usual while learning them. */
 export const LEARNING_TRAVEL = 1.6;
 const DEFAULT_TRAVEL = 1.9;
@@ -27,7 +27,7 @@ export class TennisTutorial {
   private index = 0;
   private count = 0;
   private idleS = 0;
-  private tossed = false;
+  private ballTossed = false;
   private readonly travels: number[] = [];
   private readonly hands: Hand[] = [];
   private readonly sides: Side[] = [];
@@ -50,28 +50,47 @@ export class TennisTutorial {
     return Math.min(DEFAULT_TRAVEL, Math.max(LEARNING_TRAVEL, sorted[sorted.length >> 1]! * 0.75));
   }
 
-  get text(): { title: string; detail: string } {
+  get stepCount(): number { return STEPS.length; }
+  get stepIndex(): number { return Math.min(this.index, STEPS.length - 1); }
+  get progress01(): number {
     const step = STEPS[this.index];
-    if (!step) return this.language === 'en' ? { title: 'Ready!', detail: "Let's play" } : { title: 'Pronto!', detail: 'Vamos jogar' };
+    return step ? this.count / step.needed : 1;
+  }
+
+  /** The serve step has a ball in the air, waiting for the stroke. */
+  get tossed(): boolean { return this.ballTossed; }
+
+  get text(): HudBanner & { detail: string } {
+    const step = STEPS[this.index];
+    if (!step) return this.language === 'en' ? { title: 'Ready!', detail: "Let's play", tone: 'ready' } : { title: 'Pronto!', detail: 'Vamos jogar', tone: 'ready' };
+    const cue = step.kind === 'swings' ? 'swing-forehand'
+      : step.kind === 'other-side' ? (this.usualSide === 'forehand' ? 'swing-backhand' : 'swing-forehand')
+      : step.kind;
     return {
       title: step.title[this.language],
-      detail: `${this.count} ${this.language === 'en' ? 'of' : 'de'} ${step.needed}${this.idleS >= HINT_AFTER_S ? ` · ${step.hint[this.language]}` : this.language === 'en' ? ' · raise both hands to skip' : ' · levante as duas mãos para pular'}`,
+      detail: `${this.count} ${this.language === 'en' ? 'of' : 'de'} ${step.needed}${this.idleS >= HINT_AFTER_S ? ` · ${step.hint[this.language]}` : ''}`,
+      cue,
+      tone: step.kind === 'toss' || step.kind === 'serve' ? 'timing' : 'attack',
     };
+  }
+
+  /** The side the first step saw most. */
+  private get usualSide(): Side {
+    return this.sides.filter((side) => side === 'forehand').length * 2 >= this.sides.length ? 'forehand' : 'backhand';
   }
 
   swing(swing: { hand: Hand; side: Side; travel?: number }): boolean {
     const step = this.step;
     if (step === 'swings' || step === 'other-side') {
       // The second step wants the side the first one saw less of.
-      const usual: Side = this.sides.filter((side) => side === 'forehand').length * 2 >= this.sides.length ? 'forehand' : 'backhand';
-      if (step === 'other-side' && swing.side === usual) return false;
+      if (step === 'other-side' && swing.side === this.usualSide) return false;
       if (step === 'swings') this.sides.push(swing.side);
       this.hands.push(swing.hand);
       if (swing.travel !== undefined) this.travels.push(swing.travel);
       return this.advance();
     }
-    if (step === 'serve' && this.tossed && swing.hand === this.racketHand) {
-      this.tossed = false;
+    if (step === 'serve' && this.ballTossed && swing.hand === this.racketHand) {
+      this.ballTossed = false;
       return this.advance();
     }
     return false;
@@ -80,7 +99,7 @@ export class TennisTutorial {
   toss(): boolean {
     if (this.step === 'toss') return this.advance();
     if (this.step !== 'serve') return false;
-    this.tossed = true;
+    this.ballTossed = true;
     return true;
   }
 
@@ -88,7 +107,6 @@ export class TennisTutorial {
   tick(dt: number, seen: boolean): void {
     if (this.done || !seen) return;
     this.idleS += dt;
-    if (this.idleS >= GIVE_UP_AFTER_S) this.nextStep();
   }
 
   skip(): void { this.index = STEPS.length; }
@@ -104,6 +122,6 @@ export class TennisTutorial {
     this.index += 1;
     this.count = 0;
     this.idleS = 0;
-    this.tossed = false;
+    this.ballTossed = false;
   }
 }

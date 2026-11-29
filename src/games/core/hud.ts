@@ -8,6 +8,27 @@ export interface HudFeedback {
   kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral';
 }
 
+/** Which movement a warm-up banner asks for; the UI draws a pictogram for it. */
+export type TutorialCueKind = 'guard' | 'punch' | 'left' | 'right' | 'duck' | 'proof' | 'swing-forehand' | 'swing-backhand' | 'toss' | 'serve' | 'run';
+export type TutorialTone = 'defense' | 'attack' | 'dodge' | 'timing' | 'rhythm' | 'ready';
+
+export interface HudBanner {
+  title: string;
+  detail?: string;
+  cue?: TutorialCueKind;
+  tone?: TutorialTone;
+}
+
+export interface HudLearn {
+  progress01: number;
+  step: number;
+  steps: number;
+  /** The raise-both-hands skip gesture, 0–1; absent when the warm-up cannot be skipped. */
+  skip01?: number;
+  /** Time to the instant of action, 0–1; drives the approach ring. */
+  timing01?: number;
+}
+
 export interface GameHudState {
   score: number;
   label: string;
@@ -15,7 +36,8 @@ export interface GameHudState {
   status: string;
   feedback?: HudFeedback;
   /** Large instruction over the court. */
-  banner?: { title: string; detail?: string };
+  banner?: HudBanner;
+  learn?: HudLearn;
   tennis?: {
     points: Readonly<Record<"player" | "opponent", string>>;
     games: Readonly<Record<"player" | "opponent", number>>;

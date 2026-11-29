@@ -5,10 +5,10 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { createThrottledHudPublisher, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type HudBanner, type HudFeedback, type HudLearn } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
-import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED } from './race';
+import { formatTime, type Goal, NO_BODY_ADVICE, parseRecords, Race, recordTime, type Split, TOP_SPEED, WARMUP_S } from './race';
 import { buildStadium, type Stadium } from './stadiumScene';
 import { RaceEffects } from './raceEffects';
 import { LANE_WIDTH, R_RUN, sampleTrack, type TrackSample } from './trackCurve';
@@ -20,7 +20,9 @@ export interface AthleticsHudState {
   label: string;
   speed01: number;
   status: string;
-  banner?: { title: string; detail?: string };
+  banner?: HudBanner;
+  /** Warm-up progress. */
+  learn?: HudLearn;
   feedback?: HudFeedback;
   finished?: { title: string; detail: string; standings: { name: string; time: string; you: boolean; status: 'confirmed' | 'estimated'; place: number }[]; standingsFinal: boolean; restart01: number };
   energy?: { value01: number; label: string; coaching?: string };
@@ -43,6 +45,8 @@ const RIVAL_STYLES = [
 ] as const;
 /** Arms and legs keep moving during the warm-up, so the player sees the Mii copy them on the spot. */
 const WARMUP_STRIDE_SPEED = 7;
+/** The "swing your arms" pop is not repeated sooner than this, so a wavering signal cannot spam it. */
+const NUDGE_EVERY_S = 3;
 
 /** What it takes to draw one athlete; the player and the rivals share it. */
 interface Athlete {
@@ -83,6 +87,7 @@ export class AthleticsGame {
   private record?: { best: number; isNew: boolean };
   private feedback?: HudFeedback;
   private cue = '';
+  private nudgeWaitS = 0;
   private readonly hudPublisher = createThrottledHudPublisher<AthleticsHudState>((state) => this.onHud(state), HUD_MIN_INTERVAL_MS);
 
   constructor(
@@ -211,6 +216,7 @@ export class AthleticsGame {
     if (shown > 0.2) this.player.stridePhase += strideStep(dt, shown);
     this.rivals.forEach((rival, i) => { if (this.rivalSpeeds[i]! > 0.2) rival.stridePhase += strideStep(dt, this.rivalSpeeds[i]!) * rival.strideRate; });
     this.playCues();
+    this.nudge(dt);
     this.drawAll(dt);
     this.effects.update(dt, race.phase === 'racing', [
       { x: this.player.mii.root.position.x, z: this.player.mii.root.position.z, phase: this.player.stridePhase, speed: race.speed },
@@ -243,6 +249,14 @@ export class AthleticsGame {
     if (race.phase === 'racing' || (race.phase === 'finished' && race.place === 1)) this.audio?.success(1);
   }
 
+  /** A pop over the field when the warm-up reads almost no running; `coaching` decides when. */
+  private nudge(dt: number): void {
+    this.nudgeWaitS = Math.max(0, this.nudgeWaitS - dt);
+    if (this.nudgeWaitS > 0 || this.race.coaching === undefined) return;
+    this.nudgeWaitS = NUDGE_EVERY_S;
+    this.feedback = { id: (this.feedback?.id ?? 0) + 1, kind: 'bad', text: gameText(this.language, 'MEXA OS BRAÇOS!', 'SWING YOUR ARMS!') };
+  }
+
   private announce(split: Split): void {
     if (split.metres === this.race.goal) this.saveRecord();
     else this.audio?.milestone();
@@ -268,7 +282,7 @@ export class AthleticsGame {
           ? { title: gameText(this.language, 'Ótimo!', 'Great!'), detail: gameText(this.language, 'Fique aí', 'Stay there') }
           : { title: gameText(this.language, 'Ajuste a câmera', 'Adjust the camera'), detail: race.displayAdvice ?? gameText(this.language, 'Ligue a câmera para correr', 'Turn on the camera to race') }
         : race.phase === 'warmup'
-          ? { title: gameText(this.language, 'CORRA COM TUDO!', 'RUN YOUR BEST!'), detail: `${race.retries ? gameText(this.language, 'Não senti você correr. De novo', 'I did not detect your run. Try again') : gameText(this.language, 'Aquecimento: mantenha o ritmo até o fim', 'Warm-up: keep your pace until the end')} · ${Math.ceil(race.warmupLeft)}` }
+          ? { title: gameText(this.language, 'CORRA COM TUDO!', 'RUN YOUR BEST!'), detail: `${race.retries ? gameText(this.language, 'Não senti você correr. De novo', 'I did not detect your run. Try again') : gameText(this.language, 'Aquecimento: mantenha o ritmo até o fim', 'Warm-up: keep your pace until the end')} · ${Math.ceil(race.warmupLeft)}`, cue: 'run' as const, tone: 'rhythm' as const }
           : race.phase === 'countdown' ? { title: String(Math.ceil(race.countdown)), detail: gameText(this.language, 'Pare. Corra quando zerar', 'Stop. Run when the countdown ends') } : undefined;
     const record = this.record?.isNew
       ? gameText(this.language, 'Novo recorde pessoal!', 'New personal record!')
@@ -294,6 +308,7 @@ export class AthleticsGame {
       ] : undefined,
       status: race.phase === 'racing' ? `${placeLabel(race.place, this.language)} · ${metres} / ${race.goal} m` : race.phase === 'finished' ? gameText(this.language, 'Chegada!', 'Finish!') : gameText(this.language, 'Corra no lugar, mexendo os braços', 'Run in place and swing your arms'),
       banner,
+      learn: race.phase === 'warmup' ? { progress01: Math.round(Math.max(0, Math.min(1, 1 - race.warmupLeft / WARMUP_S)) * 50) / 50, step: 1, steps: 1 } : undefined,
       feedback: this.feedback,
       finished,
       framing: race.phase === 'framing' || race.phase === 'warmup',

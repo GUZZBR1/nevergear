@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GIVE_UP_AFTER_S, HINT_AFTER_S, LEARNING_TRAVEL, TennisTutorial } from '../src/games/tennis/tutorial';
+import { HINT_AFTER_S, LEARNING_TRAVEL, TennisTutorial } from '../src/games/tennis/tutorial';
 
 const stroke = (side: 'forehand' | 'backhand', travel = 3, hand: 'left' | 'right' = 'right') => ({ hand, side, travel });
 
@@ -10,6 +10,19 @@ describe('tennis warm-up', () => {
     expect(tutorial.text.detail).toContain('of 3');
     tutorial.setLanguage('pt');
     expect(tutorial.text.title).toBe('Dê 3 raquetadas');
+  });
+
+  it('reports how far along the warm-up is and which movement it asks for', () => {
+    const tutorial = new TennisTutorial();
+    expect([tutorial.stepIndex, tutorial.stepCount, tutorial.progress01]).toEqual([0, 4, 0]);
+    tutorial.swing(stroke('forehand'));
+    expect(tutorial.progress01).toBeCloseTo(1 / 3);
+    tutorial.swing(stroke('forehand'));
+    tutorial.swing(stroke('forehand'));
+    expect(tutorial.stepIndex).toBe(1);
+    expect(tutorial.text.cue).toBe('swing-backhand');
+    tutorial.skip();
+    expect([tutorial.stepIndex, tutorial.progress01]).toEqual([3, 1]);
   });
 
   it('walks through the four steps as the movements are recognised', () => {
@@ -42,13 +55,15 @@ describe('tennis warm-up', () => {
     expect(short.strokeTravel).toBe(LEARNING_TRAVEL);
   });
 
-  it('explains, then moves on, only while the player is seen, and can be skipped', () => {
+  it('explains while the player is seen, never moves on by itself, and can be skipped', () => {
     const tutorial = new TennisTutorial();
     tutorial.tick(60, false);
     expect(tutorial.step).toBe('swings');
     tutorial.tick(HINT_AFTER_S, true);
     expect(tutorial.text.detail).toContain('braço');
-    tutorial.tick(GIVE_UP_AFTER_S - HINT_AFTER_S, true);
+    tutorial.tick(300, true);
+    expect(tutorial.step).toBe('swings');
+    for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand'));
     expect(tutorial.step).toBe('other-side');
     tutorial.skip();
     expect(tutorial.done).toBe(true);

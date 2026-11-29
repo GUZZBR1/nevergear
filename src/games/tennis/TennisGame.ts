@@ -89,6 +89,9 @@ const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   'BATA!': 'HIT!',
   '✔ LANÇAMENTO': '✔ TOSS',
   '✔ SAQUE': '✔ SERVE',
+  'OUTRO LADO!': 'OTHER SIDE!',
+  'LANCE A BOLA PRIMEIRO!': 'TOSS THE BALL FIRST!',
+  'USE A MÃO LIVRE!': 'USE YOUR FREE HAND!',
   'PRONTO! VAMOS JOGAR': "READY! LET'S PLAY",
   'LANCE A BOLA COM A MÃO LIVRE': 'TOSS THE BALL WITH YOUR FREE HAND',
   'BATA COM A RAQUETE': 'HIT WITH THE RACKET',
@@ -206,7 +209,13 @@ export class TennisGame {
   private swingTracking?: SwingTracking & { atMs: number };
   private deferredAssist?: DeferredAssist;
   private tutorial?: TennisTutorial;
-  private readonly skipTutorial = new RestartGesture();
+  private readonly skipGesture = new RestartGesture();
+  /** The skip button was pressed; the next warm-up step consumes it, like a completed gesture. */
+  private skipRequested = false;
+  /** Last hand seen raised in the warm-up, so a wrong arm is pointed out once per lift. */
+  private tutorialHand?: Hand;
+  /** Simulation time of the warm-up toss, for the ring that marks the top of the ball. */
+  private tutorialTossAtMs = 0;
   private framingAdvice?: string;
   private seen = false;
   /** Capture time of the newest pose label applied; older ones are dropped. */
@@ -370,7 +379,11 @@ export class TennisGame {
 
   setHandsRaised(raised: boolean, atMs: number | null): void {
     this.restart.setHandsRaised(raised, atMs);
-    this.skipTutorial.setHandsRaised(raised, atMs);
+    this.skipGesture.setHandsRaised(raised, atMs);
+  }
+
+  skipTutorial(): void {
+    if (this.tutorial) this.skipRequested = true;
   }
 
   setTracking(tracking: string): void {
@@ -506,7 +519,14 @@ export class TennisGame {
     const lifted = free && this.tossArmed;
     this.tossArmed = !free;
     const step = this.tutorial!.step;
+    const raisedNow = hand !== this.tutorialHand;
+    this.tutorialHand = hand;
+    // In the serve, the racket arm goes up for the stroke too: only before the toss is it a mistake.
+    if (raisedNow && hand === this.tutorial!.racketHand && (step === 'toss' || (step === 'serve' && !this.tutorial!.tossed))) {
+      this.setFeedback('USE A MÃO LIVRE!', 'bad');
+    }
     if (!lifted || !this.tutorial!.toss()) return;
+    this.tutorialTossAtMs = this.lastSimulationTimeMs;
     this.tossedWith = hand;
     this.ball = createBall({ x: this.playerX - SERVE_HOLD_X_OFFSET, y: SERVE_HOLD_HEIGHT, z: BASELINE_Z + 0.25 }, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
     this.setFeedback(step === 'serve' ? 'BATA!' : '✔ LANÇAMENTO', 'good');
@@ -516,7 +536,11 @@ export class TennisGame {
 
   private tutorialSwing(event: Extract<SportActionEvent, { type: 'swing' }>): void {
     const step = this.tutorial!.step;
-    if (!this.tutorial!.swing(event)) return;
+    if (!this.tutorial!.swing(event)) {
+      if (step === 'other-side') this.setFeedback('OUTRO LADO!', 'bad');
+      else if (step === 'serve') this.setFeedback(this.tutorial!.tossed ? 'BATA COM A RAQUETE' : 'LANCE A BOLA PRIMEIRO!', 'bad');
+      return;
+    }
     const name = event.side === 'forehand' ? 'FOREHAND' : 'BACKHAND';
     this.setFeedback(step === 'serve' ? '✔ SAQUE' : `✔ ${name}`, 'good');
     this.audio?.racket(0.6, panAt(this.playerX));
@@ -543,8 +567,9 @@ export class TennisGame {
   }
 
   private stepTutorial(dt: number, wallNow: number): void {
-    this.skipTutorial.step(dt, wallNow);
-    if (this.skipTutorial.progress01 >= 1) this.tutorial!.skip();
+    this.skipGesture.step(dt, wallNow);
+    if (this.skipRequested || this.skipGesture.progress01 >= 1) this.tutorial!.skip();
+    this.skipRequested = false;
     this.tutorial!.tick(dt, this.seen);
     if (this.ball) {
       this.ball = advanceBall(this.ball, dt);
@@ -1215,7 +1240,8 @@ export class TennisGame {
     // Low and just behind the player, drifting with them, as in the console game; it steps in closer
     // for the player's own serve, so the ball in the hand and the toss can be read.
     const follow = this.playerX * 0.45;
-    const closeUp = this.phase.kind === 'player-serve' || (this.serveStroke && this.swingAnimT < 1);
+    const practisingServe = this.tutorial?.step === 'serve' && this.tutorial.tossed && this.ball !== null;
+    const closeUp = practisingServe || this.phase.kind === 'player-serve' || (this.serveStroke && this.swingAnimT < 1);
     this.serveView += ((closeUp ? 1 : 0) - this.serveView) * Math.min(1, dt * 4);
     const blend = (rally: number, close: number) => rally + (close - rally) * this.serveView;
     this.camX = expDamp(this.camX, blend(follow, this.playerX * 0.85), 7, dt);
@@ -1231,6 +1257,7 @@ export class TennisGame {
     const incoming = ball && this.phase.kind === 'rally' && ball.lastHitter === 'opponent' && ball.velocity.z > 0.5;
     const toServeS = this.phase.kind === 'player-serve' && !this.holdingServe(this.lastSimulationTimeMs)
       ? (this.phase.idealHitMs - this.lastSimulationTimeMs) / 1000
+      : practisingServe ? (this.tutorialTossAtMs + SERVE_IDEAL_MS - this.lastSimulationTimeMs) / 1000
       : undefined;
     if (toServeS !== undefined && Math.abs(toServeS) <= FAST_SERVE_MS / 1000) {
       // The same ring as in a rally marks the top of the toss, where a stroke makes a fast serve.
@@ -1281,7 +1308,13 @@ export class TennisGame {
         speed01: 0,
         status: display(this.status),
         feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
-        banner: { title: text.title, detail: this.framingAdvice ? localizedFramingAdvice(this.language, this.framingAdvice) : text.detail },
+        banner: { ...text, detail: this.framingAdvice ? localizedFramingAdvice(this.language, this.framingAdvice) : text.detail },
+        learn: {
+          progress01: Math.round(this.tutorial.progress01 * 50) / 50,
+          step: this.tutorial.stepIndex + 1,
+          steps: this.tutorial.stepCount,
+          skip01: Math.round(this.skipGesture.progress01 * 20) / 20,
+        },
       });
       return;
     }

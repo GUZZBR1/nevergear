@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AvatarPose, Hand, SportActionEvent } from '../../cv/protocol';
+import type { AvatarPose, Hand, PunchMeasurement, SportActionEvent } from '../../cv/protocol';
 import { FaceCache } from '../../mii/faceCache';
 import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
@@ -14,7 +14,7 @@ import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
 import { applyLatePunch, applyOpponentPunch, applyPlayerPunch, createBoxing, MAX_HP, ROUND_COUNT, tickRound, type BoxingState } from './boxingRules';
 import type { BoxingMode } from './boxingModes';
-import { type BoxingStepKind, BoxingTutorial, LEARNING_PUNCH_TRAVEL } from './boxingTutorial';
+import { type BoxingStepKind, BoxingTutorial, LEARNING_PUNCH_TRAVEL, PROOF_WARN_S } from './boxingTutorial';
 import type { Lang } from '../../i18n';
 import { HEAVY_POWER01, HIT_FEEL, HitImpulse, type HitKind, type ImpactFlashTone, playerHitKind, type PunchShape } from './hitFeel';
 import { createImpactRing, createImpactSparkPool, createPunchTrail, type ImpactEffectKind, type ImpactSparkPool, type PunchTrailTone } from './impactEffects';
@@ -197,6 +197,7 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   'ERA PARA ABAIXAR': 'SHOULD HAVE DUCKED',
   'ERA PARA O LADO': 'SHOULD HAVE SLIPPED',
   'Afaste-se um pouco': 'Move a little farther away',
+  'Afaste-se um pouco: mostre os quadris': 'Move farther away: show your hips',
   'Mostre os quadris para esquivar de lado': 'Show your hips to dodge sideways',
 };
 
@@ -302,8 +303,6 @@ export interface BoxingTrainingScoreboard {
 }
 
 export type BoxingHudState = GameHudState & {
-  banner?: { title: string; detail?: string };
-  learn?: { progress01: number; step: number; steps: number };
   impact?: { id: number; tone: ImpactFlashTone; strength01: number };
   boxing: BoxingScoreboard;
 };
@@ -366,6 +365,10 @@ export class BoxingGame {
   private travelAdapted = false;
   private shownStep: BoxingStepKind | undefined;
   private readonly skipGesture = new RestartGesture();
+  /** The skip button was pressed; the next warm-up step consumes it, like a completed gesture. */
+  private skipRequested = false;
+  /** `tutorial.learned` as last celebrated. */
+  private shownLearned = 0;
   private fightMs = 0;
   private animTimeS = 0;
   /** Wall time the fight last (re)started; punches peaking before it belong to a frozen fight. */
@@ -729,29 +732,7 @@ export class BoxingGame {
     }
     if (this.mode === 'dodge') return;
     if (this.mode === 'tutorial') {
-      const tutorial = this.tutorial;
-      if (!tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
-      const punchResult = tutorial.punch(event.hand, event.measurement);
-      if (tutorial.learnedLeadHand && tutorial.learnedLeadHand !== this.leadHand) {
-        this.leadHand = tutorial.learnedLeadHand;
-        this.options.onLeadHand?.(this.leadHand);
-      }
-      if (punchResult === 'counted') {
-        this.landGlove(event.hand);
-        this.setFeedback('ISSO!', 'good');
-        this.feelImpact('hit', 'opponent', event.hand, undefined, () => {
-          this.audio?.punchImpact(0.3 + 0.4 * event.power01, false, handPan(event.hand));
-          this.opponentHitS = OPPONENT_HIT_S;
-          this.opponentHitHand = event.hand;
-          this.opponentHitState = 'hit';
-          this.opponentBoxer?.flashHit(event.power01);
-          this.spawnOpponentImpact(event.power01, 'hit');
-        });
-      } else if (punchResult === 'false-positive') {
-        this.setFeedback('BRAÇO LIDO COMO SOCO', 'bad');
-      } else if (punchResult === 'wrong-hand') {
-        this.setFeedback('ALTERNE OS BRAÇOS', 'bad');
-      }
+      this.tutorialPunch(event.hand, event.power01, event.measurement);
       return;
     }
 
@@ -804,6 +785,37 @@ export class BoxingGame {
     this.publishHud(true);
   }
 
+  private tutorialAcceptsPunch(): boolean {
+    return this.tutorial !== undefined && !this.tutorial.done && this.gate.phase === 'running' && this.restartMsLeft <= 0;
+  }
+
+  /** A punch thrown during the warm-up, read by the camera or typed. */
+  private tutorialPunch(hand: Hand, power01: number, measurement?: PunchMeasurement): void {
+    const tutorial = this.tutorial;
+    if (!tutorial || !this.tutorialAcceptsPunch()) return;
+    const result = tutorial.punch(hand, measurement);
+    if (tutorial.learnedLeadHand && tutorial.learnedLeadHand !== this.leadHand) {
+      this.leadHand = tutorial.learnedLeadHand;
+      this.options.onLeadHand?.(this.leadHand);
+    }
+    if (result === 'counted') {
+      this.landGlove(hand);
+      this.setFeedback('ISSO!', 'good');
+      this.feelImpact('hit', 'opponent', hand, undefined, () => {
+        this.audio?.punchImpact(0.3 + 0.4 * power01, false, handPan(hand));
+        this.opponentHitS = OPPONENT_HIT_S;
+        this.opponentHitHand = hand;
+        this.opponentHitState = 'hit';
+        this.opponentBoxer?.flashHit(power01);
+        this.spawnOpponentImpact(power01, 'hit');
+      });
+    } else if (result === 'false-positive') {
+      this.setFeedback('BRAÇO LIDO COMO SOCO', 'bad');
+    } else if (result === 'wrong-hand') {
+      this.setFeedback('ALTERNE OS BRAÇOS', 'bad');
+    }
+  }
+
   onKey(key: string): void {
     const pressed = key.toLowerCase();
     const move = pressed === 'arrowleft' ? -1 : pressed === 'arrowright' ? 1 : 0;
@@ -823,12 +835,13 @@ export class BoxingGame {
     }
     if (move !== 0) {
       this.zone = Math.max(-1, Math.min(1, this.zone + move)) as Zone;
-    } else if (hand && this.punchingActive() && this.fightMs - this.keyPunchAtMs[hand] >= KEY_PUNCH_COOLDOWN_MS) {
+    } else if (hand && (this.punchingActive() || this.tutorialAcceptsPunch()) && this.fightMs - this.keyPunchAtMs[hand] >= KEY_PUNCH_COOLDOWN_MS) {
       this.keyPunchAtMs[hand] = this.fightMs;
       this.nextKeyHand = hand === 'right' ? 'left' : 'right';
       this.startPunchAnimation(hand);
       this.audio?.whoosh(KEY_PUNCH_POWER01);
-      if (this.mode === 'bag') this.landBagPunch(KEY_PUNCH_POWER01, hand);
+      if (this.mode === 'tutorial') this.tutorialPunch(hand, KEY_PUNCH_POWER01);
+      else if (this.mode === 'bag') this.landBagPunch(KEY_PUNCH_POWER01, hand);
       else this.landPunch(hand, KEY_PUNCH_POWER01, this.fightMs);
     }
   }
@@ -1128,14 +1141,16 @@ export class BoxingGame {
     this.movePlayer(dtMs);
     tutorial.tick({
       dtS: dtMs / 1000,
-      seen: true,
+      seen: this.hipsHiddenForMs < HIPS_HINT_AFTER_MS,
       guard: this.guarding(),
       zone: this.zone,
       ducked: this.ducking(),
     });
     // Holding both hands up skips the rest of the warm-up, same gesture as the tennis one.
     this.skipGesture.step(dtMs / 1000, performance.now());
-    if (this.skipGesture.progress01 >= 1) tutorial.skip();
+    const skipped = this.skipRequested || this.skipGesture.progress01 >= 1;
+    if (skipped) tutorial.skip();
+    this.skipRequested = false;
     this.followTutorial(tutorial);
     const { title, detail } = tutorial.text;
     this.status = tutorial.done ? 'Tutorial completo!' : `${title} — ${detail}`;
@@ -1148,6 +1163,11 @@ export class BoxingGame {
           if (travel < PUNCH_THRESHOLDS.confirmForwardTravel) this.options.onPunchTravel?.(travel, hand);
         }
       }
+      if (skipped) {
+        if (this.options.onTutorialDone) this.options.onTutorialDone();
+        else this.resetTraining();
+        return;
+      }
       this.restartMsLeft = MATCH_PAUSE_MS;
       this.audio?.bell('ko');
     }
@@ -1156,12 +1176,17 @@ export class BoxingGame {
   /** Celebrates each step the player completed. */
   private followTutorial(tutorial: BoxingTutorial): void {
     if (tutorial.step === this.shownStep) return;
-    // Going back to repeat the dodges is not a success.
-    if (tutorial.done || tutorial.stepIndex > 0 && this.shownStep !== 'proof') {
+    // A skip, or being sent back to practise, is not a success.
+    if (tutorial.learned > this.shownLearned) {
       this.setFeedback('APRENDI!', 'good');
       this.audio?.milestone();
     }
+    this.shownLearned = tutorial.learned;
     this.shownStep = tutorial.step;
+  }
+
+  skipTutorial(): void {
+    if (this.tutorial && !this.tutorial.done) this.skipRequested = true;
   }
 
   private stepFight(dtMs: number): void {
@@ -1514,6 +1539,8 @@ export class BoxingGame {
     if (this.mode === 'tutorial') {
       this.tutorial = new BoxingTutorial(this.language, this.leadHand);
       this.shownStep = this.tutorial.step;
+      this.shownLearned = 0;
+      this.skipRequested = false;
       this.travelAdapted = false;
       // The travel floor is not lowered again: the next completion re-adapts it, and in the
       // meantime the player keeps whatever the last warm-up measured instead of the floor.
@@ -1795,9 +1822,18 @@ export class BoxingGame {
       speed01: 0,
       status: display(this.status),
       feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
-      banner: this.tutorial && this.gate.phase === 'running' ? this.tutorial.text : banner,
+      // Dodges do not count while the hips are out of view: the warm-up says why instead of waiting.
+      banner: this.tutorial && this.gate.phase === 'running'
+        ? { ...this.tutorial.text, ...(!this.tutorial.done && this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS ? { detail: display('Afaste-se um pouco: mostre os quadris') } : {}) }
+        : banner,
       learn: this.tutorial && !this.tutorial.done && this.gate.phase === 'running'
-        ? { progress01: Math.round(this.tutorial.progress01 * 50) / 50, step: this.tutorial.stepIndex + 1, steps: this.tutorial.stepCount }
+        ? {
+          progress01: Math.round(this.tutorial.progress01 * 50) / 50,
+          step: this.tutorial.stepIndex + 1,
+          steps: this.tutorial.stepCount,
+          skip01: Math.round(this.skipGesture.progress01 * 20) / 20,
+          ...(this.tutorial.attackInS !== undefined ? { timing01: Math.round((1 - this.tutorial.attackInS / PROOF_WARN_S) * 50) / 50 } : {}),
+        }
         : undefined,
       boxing: {
         streak: this.streak,

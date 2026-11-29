@@ -1,11 +1,9 @@
 import type { Hand, PunchMeasurement, PunchRejectionReason } from '../../cv/protocol';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { Lang } from '../../i18n';
-/** No progress for this long and the step explains itself; longer still and it moves on. */
+import type { HudBanner, TutorialTone } from '../core/hud';
+/** This long on one step and it explains itself. Only doing the movement, or skipping, moves on. */
 export const HINT_AFTER_S = 9;
-export const GIVE_UP_AFTER_S = 22;
-/** The guard is shown, not depended on: no detector of it is reliable enough to hold anyone back. */
-const GUARD_GIVE_UP_S = 8;
 /** Time to read the instruction and leave the previous pose before anything is taken. */
 export const SETTLE_S = 1.2;
 const GUARD_S = 0.8;
@@ -28,13 +26,16 @@ export type TutorialPunchAttemptResult = 'reach' | 'extension' | 'ignored' | 'wr
 
 export type BoxingStepKind = 'guard' | 'punch' | 'left' | 'right' | 'duck' | 'proof';
 
-const STEPS: readonly { kind: BoxingStepKind; title: { pt: string; en: string }; hint: { pt: string; en: string } }[] = [
-  { kind: 'guard', title: { pt: 'Defesa: punhos no rosto', en: 'Guard: fists by your face' }, hint: { pt: 'Levante os dois punhos até o queixo', en: 'Raise both fists to your chin' } },
-  { kind: 'punch', title: { pt: 'Soco: comece com sua mão da frente', en: 'Punch: start with your lead hand' }, hint: { pt: 'Estique o braço na direção da tela; depois alterne', en: 'Extend your arm toward the screen, then alternate' } },
-  { kind: 'left', title: { pt: 'Esquiva: incline para a esquerda', en: 'Dodge: lean left' }, hint: { pt: 'Incline o tronco, sem tirar os pés do lugar', en: 'Lean your torso without moving your feet' } },
-  { kind: 'right', title: { pt: 'Agora para a direita', en: 'Now to the right' }, hint: { pt: 'Incline o tronco, sem tirar os pés do lugar', en: 'Lean your torso without moving your feet' } },
-  { kind: 'duck', title: { pt: 'Agora abaixe', en: 'Now duck' }, hint: { pt: 'Dobre os joelhos e leve a cabeça para baixo', en: 'Bend your knees and lower your head' } },
-  { kind: 'proof', title: { pt: 'Prova: desvie dos socos', en: 'Test: dodge the punches' }, hint: { pt: 'Qualquer esquiva vale', en: 'Any dodge counts' } },
+type Text = { pt: string; en: string };
+
+/** `title` is the action verb, `short` what to do, `hint` the longer help for someone stuck. */
+const STEPS: readonly { kind: BoxingStepKind; tone: TutorialTone; title: Text; short: Text; hint: Text }[] = [
+  { kind: 'guard', tone: 'defense', title: { pt: 'DEFENDA!', en: 'GUARD!' }, short: { pt: 'Punhos no rosto', en: 'Fists by your face' }, hint: { pt: 'Levante os dois punhos até o queixo', en: 'Raise both fists to your chin' } },
+  { kind: 'punch', tone: 'attack', title: { pt: 'SOQUE!', en: 'PUNCH!' }, short: { pt: '', en: '' }, hint: { pt: 'Estique o braço na direção da tela; depois alterne', en: 'Extend your arm toward the screen, then alternate' } },
+  { kind: 'left', tone: 'dodge', title: { pt: 'ESQUERDA!', en: 'LEAN LEFT!' }, short: { pt: 'Incline o tronco', en: 'Lean your torso' }, hint: { pt: 'Incline o tronco, sem tirar os pés do lugar', en: 'Lean your torso without moving your feet' } },
+  { kind: 'right', tone: 'dodge', title: { pt: 'DIREITA!', en: 'LEAN RIGHT!' }, short: { pt: 'Incline o tronco', en: 'Lean your torso' }, hint: { pt: 'Incline o tronco, sem tirar os pés do lugar', en: 'Lean your torso without moving your feet' } },
+  { kind: 'duck', tone: 'dodge', title: { pt: 'ABAIXE!', en: 'DUCK!' }, short: { pt: 'Cabeça para baixo', en: 'Head down' }, hint: { pt: 'Dobre os joelhos e leve a cabeça para baixo', en: 'Bend your knees and lower your head' } },
+  { kind: 'proof', tone: 'timing', title: { pt: 'PROVA!', en: 'TEST!' }, short: { pt: '', en: '' }, hint: { pt: 'Qualquer esquiva vale', en: 'Any dodge counts' } },
 ];
 
 /** Continuous inputs sampled once per frame while the tutorial runs. */
@@ -62,11 +63,10 @@ export class BoxingTutorial {
   private proofDodged = 0;
   private proofJudged = 0;
   private dodgedThisAttack = false;
-  private retried = false;
   private readonly travelSamples: Record<Hand, number[]> = { left: [], right: [] };
   private readonly shortReachSamples: Record<Hand, number[]> = { left: [], right: [] };
   private readonly falsePunches: Record<Hand, number> = { left: 0, right: 0 };
-  /** Steps completed by doing them, not by giving up. */
+  /** Steps completed by doing them. */
   learned = 0;
 
   constructor(language: Lang = 'pt', initialLeadHand?: Hand) {
@@ -98,14 +98,14 @@ export class BoxingTutorial {
     return Math.min(1, this.heldS / DODGE_HOLD_S);
   }
 
-  get text(): { title: string; detail: string } {
+  get text(): HudBanner & { detail: string } {
     const step = STEPS[this.index];
     if (!step) return this.language === 'en'
-      ? { title: 'Ready!', detail: 'Hook: duck. Straight and uppercut: slip aside' }
-      : { title: 'Pronto!', detail: 'Gancho: abaixe. Direto e uppercut: saia de lado' };
+      ? { title: 'Ready!', detail: 'Hook: duck. Straight and uppercut: slip aside', tone: 'ready' }
+      : { title: 'Pronto!', detail: 'Gancho: abaixe. Direto e uppercut: saia de lado', tone: 'ready' };
     const title = step.title[this.language];
     const hint = step.hint[this.language];
-    let detail = this.language === 'en' ? 'Raise both hands to skip' : 'Levante as duas mãos para pular';
+    let detail = step.short[this.language];
     if (step.kind === 'punch') {
       const en = this.language === 'en';
       const count = `${this.punches} ${en ? 'of' : 'de'} ${PUNCHES_NEEDED}`;
@@ -116,7 +116,7 @@ export class BoxingTutorial {
     else if (step.kind === 'proof') detail = this.attackInS !== undefined
       ? (this.language === 'en' ? 'DODGE!' : 'ESQUIVE!')
       : `${this.proofDodged} ${this.language === 'en' ? 'of' : 'de'} ${PROOF_NEEDED}`;
-    return { title, detail: this.stepS >= HINT_AFTER_S ? hint : detail };
+    return { title, detail: this.stepS >= HINT_AFTER_S ? hint : detail, cue: step.kind, tone: step.tone };
   }
 
   /** Frame inputs only count while the camera can see the player. */
@@ -133,12 +133,8 @@ export class BoxingTutorial {
       || (step === 'right' && frame.zone === 1) || (step === 'duck' && frame.ducked);
     if (doing) {
       this.heldS += frame.dtS;
-      if (this.heldS >= (step === 'guard' ? GUARD_S : DODGE_HOLD_S)) {
-        this.advance(true);
-        return;
-      }
+      if (this.heldS >= (step === 'guard' ? GUARD_S : DODGE_HOLD_S)) this.advance();
     }
-    if (this.stepS >= (step === 'guard' ? GUARD_GIVE_UP_S : GIVE_UP_AFTER_S)) this.advance(false);
   }
 
   /** A confirmed punch trains the reach on its own hand; one seen during a defense step is a negative sample. */
@@ -151,7 +147,7 @@ export class BoxingTutorial {
       this.punches += 1;
       const travel = measurement?.forwardTravel;
       if (hand && travel !== undefined && Number.isFinite(travel) && travel > 0) this.travelSamples[hand].push(travel);
-      if (this.punches >= PUNCHES_NEEDED) this.advance(true);
+      if (this.punches >= PUNCHES_NEEDED) this.advance();
       return 'counted';
     }
     if (hand && this.step !== undefined) {
@@ -202,20 +198,16 @@ export class BoxingTutorial {
     this.proofJudged = judged;
     if (this.dodgedThisAttack) this.proofDodged += 1;
     this.dodgedThisAttack = false;
-    if (this.proofDodged >= PROOF_NEEDED) this.advance(true);
+    if (this.proofDodged >= PROOF_NEEDED) this.advance();
     else if (this.proofJudged >= PROOF_ATTACKS) {
-      if (this.retried) this.advance(false);
-      else {
-        // The dodges did not carry over: practise them once more.
-        this.retried = true;
-        this.index = STEPS.findIndex(({ kind }) => kind === 'left');
-        this.resetStep();
-      }
+      // The dodges did not carry over: practise them once more.
+      this.index = STEPS.findIndex(({ kind }) => kind === 'left');
+      this.resetStep();
     }
   }
 
-  private advance(learned: boolean): void {
-    if (learned) this.learned += 1;
+  private advance(): void {
+    this.learned += 1;
     this.index += 1;
     this.resetStep();
   }

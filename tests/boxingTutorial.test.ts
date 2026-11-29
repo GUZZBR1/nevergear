@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BoxingTutorial, DODGE_HOLD_S, GIVE_UP_AFTER_S, PROOF_WARN_S, PUNCHES_NEEDED, SETTLE_S, type TutorialFrame,
+  BoxingTutorial, DODGE_HOLD_S, PROOF_WARN_S, PUNCHES_NEEDED, SETTLE_S, type TutorialFrame,
 } from '../src/games/boxing/boxingTutorial';
 
 const STILL: TutorialFrame = { dtS: 0.05, seen: true, guard: false, zone: 0, ducked: false };
@@ -20,10 +20,10 @@ function reachProof(tutorial: BoxingTutorial) {
 describe('BoxingTutorial', () => {
   it('updates tutorial text when the game language changes', () => {
     const tutorial = new BoxingTutorial('en');
-    expect(tutorial.text.title).toBe('Guard: fists by your face');
-    expect(tutorial.text.detail).toBe('Raise both hands to skip');
+    expect(tutorial.text.title).toBe('GUARD!');
+    expect(tutorial.text.detail).toBe('Fists by your face');
     tutorial.setLanguage('pt');
-    expect(tutorial.text.title).toBe('Defesa: punhos no rosto');
+    expect(tutorial.text.title).toBe('DEFENDA!');
   });
 
   it('counts nothing while the instruction is being read, nor off camera', () => {
@@ -55,19 +55,24 @@ describe('BoxingTutorial', () => {
     expect(tutorial.learned).toBe(6);
   });
 
-  it('has the dodges practised once more when the test fails, then moves on', () => {
+  it('has the dodges practised once more every time the test fails', () => {
     const tutorial = new BoxingTutorial();
     reachProof(tutorial);
     for (let i = 0; i < 400 && tutorial.step === 'proof'; i += 1) run(tutorial, 0.1);
     expect(tutorial.step).toBe('left');
     for (const dodge of DODGES) run(tutorial, SETTLE_S + DODGE_HOLD_S + 0.1, dodge);
-    for (let i = 0; i < 400 && !tutorial.done; i += 1) run(tutorial, 0.1);
-    expect(tutorial.done).toBe(true);
+    for (let i = 0; i < 400 && tutorial.step === 'proof'; i += 1) run(tutorial, 0.1);
+    expect(tutorial.step).toBe('left');
   });
 
-  it('never traps a player the camera cannot satisfy', () => {
+  it('waits for the movement however long it takes, explaining it, until done or skipped', () => {
     const tutorial = new BoxingTutorial();
-    run(tutorial, GIVE_UP_AFTER_S * 12);
+    run(tutorial, 300);
+    expect(tutorial.step).toBe('guard');
+    expect(tutorial.text.detail).toBe('Levante os dois punhos até o queixo');
+    run(tutorial, 1, { guard: true });
+    expect(tutorial.step).toBe('punch');
+    tutorial.skip();
     expect(tutorial.done).toBe(true);
   });
 });

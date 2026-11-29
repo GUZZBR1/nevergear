@@ -46,7 +46,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const { lang, tr } = useLang();
   const [splash, setSplash] = useState(true);
   const [screen, setScreen] = useState<Screen>('home');
-  const [boxingSetup, setBoxingSetup] = useState<BoxingSetup>({ ...DEFAULT_BOXING_SETUP, mode: 'tutorial' });
+  const [boxingSetup, setBoxingSetup] = useState<BoxingSetup>(DEFAULT_BOXING_SETUP);
   const [sport, setSport] = useState<Sport>('athletics');
   const [ironResults, setIronResults] = useState<IronManResult[] | null>(null);
   const [goal, setGoal] = useState<Goal>(100);

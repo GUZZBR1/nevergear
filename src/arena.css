@@ -162,7 +162,48 @@
   .game-feedback.neutral span { color: var(--muted); }
 
   .boxing-streak { position: absolute; top: 100%; right: 0; margin-top: 8px; color: #ffe066; font-size: 28px; text-shadow: 0 2px 8px #000a; }
-  .learn-ring { position: absolute; left: 24px; bottom: 70px; display: grid; place-items: center; width: 110px; height: 110px; border-radius: 50%; z-index: 3; box-shadow: 0 4px 14px #0006; }
+  .learn-ring { position: absolute; left: 24px; bottom: 70px; display: grid; place-items: center; width: 110px; height: 110px; border: 3px solid #fff; border-radius: 50%; z-index: 5; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); animation: learn-step .5s ease-out; }
+  /* Warm-up banners: high-contrast plate so the instruction never disappears into the 3D arena. */
+  .game-banner[class*='tone-'] { --tone: #fff; animation: cue-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+  .game-banner.tone-defense { --tone: #6ec6ff; }
+  .game-banner.tone-attack { --tone: #ff8a5c; }
+  .game-banner.tone-dodge { --tone: #c9a2ff; }
+  .game-banner.tone-timing { --tone: #ffe066; }
+  .game-banner.tone-rhythm, .game-banner.tone-ready { --tone: #7be595; }
+  /* No card: the hand and the verb float over the court, outlined so they read on any background. */
+  .game-viewport .game-banner[class*='tone-'] strong { color: var(--tone); font-size: clamp(28px, 4vw, 46px); letter-spacing: .03em; -webkit-text-stroke: 5px #091826; paint-order: stroke fill; text-shadow: 0 4px 12px #000c; }
+  .game-viewport .game-banner[class*='tone-'] span { padding: 4px 14px; border-radius: 999px; background: rgba(10, 26, 40, .82); color: #f4f8fb; font-size: clamp(14px, 1.8vw, 18px); text-shadow: none; }
+  .cue-frame { position: relative; display: grid; place-items: center; width: 112px; height: 112px; }
+  /* Closes onto the frame at the instant to act. */
+  .approach-ring { position: absolute; inset: -4px; border: 4px solid #fff; border-radius: 50%; transition: transform .1s linear; }
+  .tutorial-cue { width: 112px; height: 112px; overflow: visible; fill: none; stroke: #091826; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .85)) drop-shadow(0 0 14px rgba(0, 0, 0, .65)); }
+  .tutorial-cue .cue-skin { fill: #fff; }
+  .tutorial-cue .cue-cuff { fill: var(--tone); }
+  .tutorial-cue .cue-ball { fill: #d8ff54; }
+  .tutorial-cue .cue-strings { fill: #ffffff80; stroke: var(--tone); stroke-width: 5; }
+  .tutorial-cue .cue-thin { stroke: #fff; stroke-width: 1.5; }
+  .tutorial-cue .cue-accent { fill: none; stroke: var(--tone); stroke-width: 6; }
+  .tutorial-cue [class] { transform-box: view-box; transform-origin: center; }
+  .tutorial-cue .cue-raise, .tutorial-cue .cue-rise { animation: cue-rise .8s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-jab { animation: cue-jab .6s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-left { animation: cue-left .6s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-right { animation: cue-right .6s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-down { animation: cue-down .6s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-sweep { animation: cue-sweep .7s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-target { animation: cue-jab .8s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-trail { stroke-dasharray: 8 10; animation: cue-trail .8s linear infinite; }
+  .tutorial-cue .cue-arm-a { animation: cue-down .3s ease-in-out infinite alternate; }
+  .tutorial-cue .cue-arm-b { animation: cue-down .3s ease-in-out -.3s infinite alternate; }
+  /* The judgement pop drops below the instruction while one is on screen. */
+  .game-viewport.is-learning .game-feedback { z-index: 6; }
+  .game-viewport.is-learning .game-feedback span { margin-top: 52vh; padding: 6px 20px; border: 2px solid currentColor; border-radius: 999px; background: rgba(10, 26, 40, .88); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+  .skip-pill { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border: 2px solid rgba(255, 255, 255, .75); border-radius: 999px; overflow: hidden; background: rgba(10, 26, 40, .92); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap; z-index: 9; }
+  .skip-pill > b { position: absolute; inset: 0 auto 0 0; background: #2f9be8; transition: width .1s linear; }
+  .skip-pill span, .skip-pill button { position: relative; }
+  .skip-pill button { padding: 6px 14px; border: 0; border-radius: 999px; background: #fff; color: #102d40; font-weight: 800; cursor: pointer; }
+  .skip-pill button:hover, .skip-pill button:focus-visible { background: #ffd23f; }
+  @media (max-width: 600px) { .skip-pill span { display: none; } .skip-pill { padding-left: 6px; } }
+  @media (prefers-reduced-motion: reduce) { .learn-ring, .game-banner[class*='tone-'], .tutorial-cue [class] { animation: none; } .approach-ring, .skip-pill > b { transition: none; } }
   .learn-ring span { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: #102d40; color: white; font-size: 24px; font-weight: 800; }
   .game-over { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(320px, 90vw); max-height: 90%; overflow: auto; padding: 20px; border: 3px solid var(--blue); border-radius: 24px; background: #fffffff5; box-shadow: var(--shadow); text-align: center; z-index: 9; }
   .game-over h2 { margin: 0 0 8px; font-size: 30px; color: #d64545; }
@@ -192,7 +233,10 @@
   .game-over ol { margin: 0 0 14px; padding: 0; list-style: none; }
   .game-over li { display: flex; justify-content: space-between; padding: 3px 14px; border-radius: 999px; }
   .game-over li.current { background: var(--orange); color: #fff; font-weight: 800; }
-  .game-over button { padding: 9px 22px; border: 3px solid var(--blue); border-radius: 999px; background: var(--gloss); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+  .game-over button { padding: 9px 22px; border: 3px solid var(--blue); border-radius: 999px; background: var(--gloss); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; cursor: pointer; }
+  .game-over button:hover { filter: brightness(1.08); }
+  .game-over button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+  .game-over .game-over-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 0 12px; }
 
   .hud-dock { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; z-index: 10; }
   .dock-btn { height: 38px; padding: 0 18px; white-space: nowrap; }
@@ -374,6 +418,15 @@
 
 @keyframes track-pop { 0% { opacity: 0; transform: translateY(12px) scale(.8); } 20% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px); } }
 @keyframes track-flash { from { background: #fa626266; } to { background: transparent; } }
+@keyframes cue-pop { from { opacity: 0; transform: scale(.6); } }
+@keyframes learn-step { 40% { transform: scale(1.18); } }
+@keyframes cue-rise { from { transform: translateY(4px); } to { transform: translateY(-8px); } }
+@keyframes cue-jab { from { transform: scale(.85); } to { transform: scale(1.2); } }
+@keyframes cue-left { to { transform: translateX(-7px); } }
+@keyframes cue-right { to { transform: translateX(7px); } }
+@keyframes cue-down { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
+@keyframes cue-trail { to { stroke-dashoffset: -18; } }
+@keyframes cue-sweep { from { transform: rotate(-22deg); } to { transform: rotate(18deg); } }
 @keyframes boxing-impact-pulse { 0% { opacity: var(--impact-strength, .7); } 100% { opacity: 0; } }
 @keyframes boxing-impact-taken { 0% { opacity: var(--impact-strength, .85); transform: scale(1.03); } 100% { opacity: 0; transform: scale(1); } }
 .boxing-impact-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 3; opacity: 0; }
