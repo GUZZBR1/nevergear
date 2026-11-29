@@ -64,10 +64,13 @@ const SERVE_HOLD_X_OFFSET = 0.85;
 /** Carries the toss over the head to the racket side by the top of its arc. */
 const TOSS_VX = (SERVE_HOLD_X_OFFSET + SERVE_CONTACT_X_OFFSET) / (TOSS_VY / 9.8); // apex ≈ 1.49 m above the release
 const SERVE_HOLD_HEIGHT = 1.15;
+const SERVE_REST_HEIGHT = 0.18;
 /** The ball goes up by itself if no lifted hand is seen for this long. */
 const SERVE_HOLD_MS = 6000;
 /** A tossed ball waits this long to be struck before it goes back to the hand. */
 const SERVE_WINDOW_MS = 2600;
+/** A missed toss is visibly collected instead of freezing in mid-air and snapping to the hand. */
+const SERVE_RETAKE_MS = 250;
 /** Ideal contact slightly past the apex on the way down. */
 const SERVE_IDEAL_MS = (TOSS_VY / 9.8 + 0.12) * 1000;
 const OPPONENT_TOSS_MS = 800;
@@ -91,7 +94,7 @@ const panAt = (x: number) => Math.max(-0.6, Math.min(0.6, x / 6));
 const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   'Faça uma raquetada para sacar': 'Swing the racket to serve',
   Aquecimento: 'Warm-up',
-  'Agora bata com a raquete!': 'Now hit with the racket!',
+  'Agora bata com a outra mão!': 'Now hit with the other hand!',
   'BATA!': 'HIT!',
   '✔ LANÇAMENTO': '✔ TOSS',
   '✔ SAQUE': '✔ SERVE',
@@ -99,8 +102,9 @@ const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   'LANCE A BOLA PRIMEIRO!': 'TOSS THE BALL FIRST!',
   'USE A MÃO LIVRE!': 'USE YOUR FREE HAND!',
   'PRONTO! VAMOS JOGAR': "READY! LET'S PLAY",
-  'LANCE A BOLA COM A MÃO LIVRE': 'TOSS THE BALL WITH YOUR FREE HAND',
-  'BATA COM A RAQUETE': 'HIT WITH THE RACKET',
+  'LANCE A BOLA COM UMA MÃO': 'TOSS THE BALL WITH ONE HAND',
+  'TOSS PERDIDO — TENTE DE NOVO': 'MISSED TOSS — TRY AGAIN',
+  'BATA COM A OUTRA MÃO': 'HIT WITH THE OTHER HAND',
   'CEDO DEMAIS': 'TOO EARLY',
   'TARDE DEMAIS': 'TOO LATE',
   'FORA DE ALCANCE': 'OUT OF REACH',
@@ -109,7 +113,7 @@ const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   'NO PONTO!': 'GREAT SHOT!',
   'SAQUE FORTE!': 'POWERFUL SERVE!',
   'Saque diagonal': 'Cross-court serve',
-  'Seu saque: lance com a mão livre e bata com a raquete': 'Your serve: toss with your free hand, then hit with the racket',
+  'Seu saque: lance com uma mão e bata com a outra': 'Your serve: toss with one hand, then hit with the other',
   'Saque do adversário — prepare-se': "Opponent's serve — get ready",
   'Saque do adversário…': "Opponent's serve…",
   'NA REDE!': 'INTO THE NET!',
@@ -167,6 +171,11 @@ interface TapeEntry {
   opponentVelocity?: number;
   rngState?: number;
   snapshot?: RallySnapshot;
+}
+
+interface ServeRetake {
+  readonly startedAtMs: number;
+  readonly from: BallState['position'];
 }
 
 interface RallySnapshot {
@@ -235,9 +244,9 @@ export class TennisGame {
   /** Capture time of the newest pose label applied; older ones are dropped. */
   private readonly trackingClock = new PoseTrackingClock();
   private tossArmed = false;
-  /** Learned from the rallies: whichever arm last returned a ball holds the racket. */
+  /** Last accepted strike, used to choose the hitter when a toss was automatic and unmeasured. */
   private racketHand: Hand;
-  /** The serving rule: this hand threw the ball, so the other one strikes it. Unset on an automatic toss. */
+  /** The hand that threw this serve; the other hand must strike. Unset on an automatic toss. */
   private tossedWith?: Hand;
   private swingLift: -1 | 0 | 1 = 0;
   private opponentBeaten = false;
@@ -285,6 +294,7 @@ export class TennisGame {
 
   private ball: BallState | null = null;
   private tape: TapeEntry[] = [];
+  private serveRetake?: ServeRetake;
   private phase: Phase = { kind: 'point-over', resumeAtMs: 0 };
   private score: TennisScoreState = createScore('player');
   private playerX = 0;
@@ -440,15 +450,15 @@ export class TennisGame {
   setFraming(advice: string | undefined): void { this.framingAdvice = advice; }
 
   /**
-   * First of the two serving gestures: lifting the free hand throws the ball at once, like letting a
-   * real one go. Only the free hand counts, so a racket stroke can never be read as a toss.
+   * A fresh one-hand lift starts the toss. The toss hand is chosen per serve; learned handedness
+   * must not prevent a player from switching which hand throws and which one strikes.
    */
   setTossHand(hand: Hand | undefined, atMs = nowMs()): void {
     if (this.tutorial) {
       this.tutorialToss(hand);
       return;
     }
-    if (hand === this.racketHand || !hand) {
+    if (!hand) {
       this.tossArmed = true;
       return;
     }
@@ -463,7 +473,7 @@ export class TennisGame {
     this.serveTossTracker.begin(hand, atMs);
     const fallbackWallIdealMs = this.serveTossTracker.fallbackIdealHitMs(atMs, SERVE_IDEAL_MS);
     this.phase = { kind: 'player-serve', idealHitMs: this.tossAtMs + fallbackWallIdealMs - atMs };
-    this.status = 'Agora bata com a raquete!';
+    this.status = 'Agora bata com a outra mão!';
     this.setFeedback('BATA!', 'good');
   }
 
@@ -488,9 +498,14 @@ export class TennisGame {
     this.options.onRacketHand?.(hand);
   }
 
+  private isServeHittingHand(hand: Hand): boolean {
+    if (this.phase.kind !== 'player-serve') return true;
+    return this.tossedWith === undefined ? hand === this.racketHand : hand !== this.tossedWith;
+  }
+
   setArmMotions(motions: readonly ArmMotion[]): void {
     // The arm that threw the serve is not the one hitting it.
-    const motion = motions.find((candidate) => !(this.phase.kind === 'player-serve' && candidate.hand === this.tossedWith));
+    const motion = motions.find((candidate) => this.isServeHittingHand(candidate.hand));
     if (motion) this.armMotion = { ...motion, atMs: nowMs() };
   }
 
@@ -503,7 +518,7 @@ export class TennisGame {
     if (!tracking || nowMs() - tracking.atMs > SWING_TRACKING_STALE_MS) return false;
     return tracking.wrists.some((wrist) => (
       (wrist.pending || wrist.arbitrating)
-      && !(this.phase.kind === 'player-serve' && wrist.hand === this.tossedWith)
+      && this.isServeHittingHand(wrist.hand)
     ));
   }
 
@@ -566,17 +581,26 @@ export class TennisGame {
   // ---------------------------------------------------------------- warm-up
 
   private tutorialToss(hand: Hand | undefined): void {
-    const free = hand !== undefined && hand !== this.tutorial!.racketHand;
-    const lifted = free && this.tossArmed;
-    this.tossArmed = !free;
     const step = this.tutorial!.step;
+    if (!hand) {
+      this.tossArmed = true;
+      this.tutorialHand = undefined;
+      return;
+    }
+    if (step !== 'toss' && step !== 'serve') {
+      this.tossArmed = false;
+      this.tutorialHand = hand;
+      return;
+    }
     const raisedNow = hand !== this.tutorialHand;
     this.tutorialHand = hand;
     // In the serve, the racket arm goes up for the stroke too: only before the toss is it a mistake.
     if (raisedNow && hand === this.tutorial!.racketHand && (step === 'toss' || (step === 'serve' && !this.tutorial!.tossed))) {
       this.setFeedback('USE A MÃO LIVRE!', 'bad');
     }
-    if (!lifted || !this.tutorial!.toss()) return;
+    const lifted = this.tossArmed;
+    this.tossArmed = false;
+    if (!lifted || !this.tutorial!.toss(hand)) return;
     this.tutorialTossAtMs = this.lastSimulationTimeMs;
     this.tossedWith = hand;
     this.ball = createBall({ x: this.playerX - SERVE_HOLD_X_OFFSET, y: SERVE_HOLD_HEIGHT, z: BASELINE_Z + 0.25 }, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
@@ -711,16 +735,26 @@ export class TennisGame {
     }
     if (this.holdingServe(now)) {
       this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'toss-not-released', undefined, source);
-      this.setFeedback('LANCE A BOLA COM A MÃO LIVRE', 'neutral');
+      this.setFeedback('LANCE A BOLA COM UMA MÃO', 'neutral');
+      return;
+    }
+    if (this.serveRetake && swing.peakTimestampMs >= this.serveRetake.startedAtMs) {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'serve-toss-recovering', undefined, source);
+      this.setFeedback('TOSS PERDIDO — TENTE DE NOVO', 'neutral');
       return;
     }
     if (swing.hand && swing.hand === this.tossedWith) {
       this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'toss-hand-used', undefined, source);
-      this.setFeedback('BATA COM A RAQUETE', 'neutral');
+      this.setFeedback('BATA COM A OUTRA MÃO', 'neutral');
       return;
     }
     const hitMs = Math.min(now, Math.max(this.tossAtMs, swing.peakTimestampMs));
     const tossBall = this.ballAtTapedTime(hitMs);
+    if (this.isRestingServeToss(tossBall)) {
+      this.recordSwingAdjudication(swing, eventId, sourcePeakTimestampMs, 'player-serve', 'ignored', 'serve-toss-landed', undefined, source);
+      this.setFeedback('TOSS PERDIDO — TENTE DE NOVO', 'neutral');
+      return;
+    }
     const hitX = this.avatarAt(hitMs)?.playerX ?? this.playerX;
     const contact = tossBall ?? createBall(
       { x: hitX + SERVE_CONTACT_X_OFFSET, y: SERVE_CONTACT_HEIGHT, z: BASELINE_Z + 0.35 },
@@ -735,6 +769,7 @@ export class TennisGame {
       timingErrorOverrideMs: Math.max(-SERVE_TIMING_SPREAD_MS, Math.min(SERVE_TIMING_SPREAD_MS, swing.peakTimestampMs - this.phase.idealHitMs)),
       geometry: { playerZ: BASELINE_Z + 1 },
     });
+    if (outcome.kind === 'contact' && swing.hand) this.learnRacketHand(swing.hand);
     this.applyPlayerOutcome(outcome, contact, hitMs, now, true, wallNow, swing.peakTimestampMs, {
       eventId,
       sourcePeakTimestampMs,
@@ -864,6 +899,7 @@ export class TennisGame {
       );
     }
     this.pendingPoint = undefined;
+    this.serveRetake = undefined;
     this.lastPlayerHitMs = peakMs;
     this.servingFlight = isServe;
     this.ball = createBall(ballAtPeak.position, outgoing, 'player', outcome.spin);
@@ -1099,10 +1135,13 @@ export class TennisGame {
         this.restart.step(dt, wallNow);
         break;
       case 'player-serve': {
-        // Toss missed and the ball came back down: re-toss quietly, no penalty.
-        if (now >= this.tossAtMs + SERVE_WINDOW_MS) {
-          this.tossBall(now);
-          this.status = 'Seu saque: lance com a mão livre e bata com a raquete';
+        // Let a queued swing land before collecting the missed toss.
+        if (now >= this.tossAtMs + SERVE_WINDOW_MS && !this.serveRetake && !this.hasSwingCandidate()) {
+          const position = this.ball?.position;
+          if (!position) break;
+          this.serveRetake = { startedAtMs: now, from: { ...position } };
+          this.setFeedback('TOSS PERDIDO — TENTE DE NOVO', 'neutral');
+          this.status = 'Seu saque: lance com uma mão e bata com a outra';
         }
         break;
       }
@@ -1149,7 +1188,7 @@ export class TennisGame {
     this.opponentBeaten = false;
     if (this.score.server === 'player') {
       this.tossBall(now);
-      this.status = 'Seu saque: lance com a mão livre e bata com a raquete';
+      this.status = 'Seu saque: lance com uma mão e bata com a outra';
     } else {
       this.ball = createBall({ x: this.serveX, y: SERVE_HOLD_HEIGHT, z: -BASELINE_Z - 0.35 }, { x: 0, y: 0, z: 0 }, 'opponent');
       this.phase = { kind: 'opponent-serve', hitAtMs: now + OPPONENT_TOSS_MS };
@@ -1159,6 +1198,7 @@ export class TennisGame {
   }
 
   private tossBall(now: number): void {
+    this.serveRetake = undefined;
     this.tossedWith = undefined;
     this.hotShot = false;
     const from = { x: this.playerX - SERVE_HOLD_X_OFFSET, y: SERVE_HOLD_HEIGHT, z: BASELINE_Z + 0.25 };
@@ -1179,15 +1219,26 @@ export class TennisGame {
       if (now >= deadAt + 650) this.endPoint(winner, label, now);
       return;
     }
+    if (this.phase.kind === 'player-serve' && this.serveRetake) {
+      this.stepServeRetake(now);
+      return;
+    }
     if (this.phase.kind === 'player-serve') {
       if (now < this.tossAtMs) return;
+      if (this.isRestingServeToss(this.ball)) return;
       // A held ball has no sideways speed either; a tossed one may have none upward at its very top.
       if (this.ball.velocity.x === 0) this.ball = createBall(this.ball.position, { x: TOSS_VX, y: TOSS_VY, z: 0 }, 'player');
     }
-    // Waiting to be struck, a fallen toss rests at knee height instead of bouncing about.
-    if (this.phase.kind === 'player-serve' && this.ball.velocity.y < 0 && this.ball.position.y <= 0.6) return;
     const before = this.ball;
-    const after = advanceBall(before, this.phase.kind === 'player-serve' ? this.tossStepSeconds(before, dt, now) : dt);
+    let after = advanceBall(before, this.phase.kind === 'player-serve' ? this.tossStepSeconds(before, dt, now) : dt);
+    const missedServeToss = this.phase.kind === 'player-serve' && after.bounces > before.bounces;
+    if (missedServeToss) {
+      after = createBall(
+        { x: after.position.x, y: SERVE_REST_HEIGHT, z: after.position.z },
+        { x: 0, y: 0, z: 0 },
+        'player',
+      );
+    }
     this.ball = after;
     this.tape.push({ tMs: now, ball: after, playerX: this.playerX, playerSpeed: this.playerLateralSpeed, opponentX: this.opponentX, opponentVelocity: this.opponentVelocity, rngState: this.randomState, snapshot: this.captureRallySnapshot() });
     while (this.tape.length > 0 && this.tape[0]!.tMs < now - TAPE_WINDOW_MS) this.tape.shift();
@@ -1244,6 +1295,39 @@ export class TennisGame {
     }
 
     this.stepOpponentPlan(now);
+  }
+
+  private isRestingServeToss(ball: BallState | null): boolean {
+    return Boolean(
+      ball
+      && ball.position.y <= SERVE_REST_HEIGHT
+      && ball.velocity.x === 0
+      && ball.velocity.y === 0
+      && ball.velocity.z === 0,
+    );
+  }
+
+  /** Collects a missed toss over a short, visible path instead of snapping it back to the hand. */
+  private stepServeRetake(now: number): void {
+    const retake = this.serveRetake;
+    if (!retake || this.phase.kind !== 'player-serve') return;
+    const progress = Math.max(0, Math.min(1, (now - retake.startedAtMs) / SERVE_RETAKE_MS));
+    if (progress >= 1) {
+      this.tossBall(now);
+      return;
+    }
+    const eased = progress * progress * (3 - 2 * progress);
+    const target = {
+      x: this.playerX - SERVE_HOLD_X_OFFSET,
+      y: SERVE_HOLD_HEIGHT,
+      z: BASELINE_Z + 0.25,
+    };
+    const position = {
+      x: retake.from.x + (target.x - retake.from.x) * eased,
+      y: retake.from.y + (target.y - retake.from.y) * eased,
+      z: retake.from.z + (target.z - retake.from.z) * eased,
+    };
+    this.ball = createBall(position, { x: 0, y: 0, z: 0 }, 'player');
   }
 
   /**
