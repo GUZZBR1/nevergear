@@ -59,7 +59,6 @@ export class PoseClient {
     const captureEpoch = this.captureEpoch;
     this.capturing = true;
     this.callbacks?.onStatus('ready', `MediaPipe pronto · ${this.activeDelegate} · capturando`);
-    if (!this.capturing || captureEpoch !== this.captureEpoch || !this.worker || !this.ready) return;
     this.capturePump.start(video, {
       onFrame: (timestampMs) => this.capture(video, timestampMs),
       onError: (error) => {
