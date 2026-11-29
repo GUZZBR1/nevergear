@@ -1,5 +1,5 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: The location label is keyboard-focusable so its hover detail is also available without a pointer.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   animate,
   m,
@@ -90,14 +90,42 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
     const ratio = compactFontSize() / startFontSize();
     return 1 + (ratio - 1) * amount;
   });
-  const brandBaseY = useTransform(progress, (amount) => {
-    const height = startFontSize() * 0.83;
-    const scale = 1 + (compactFontSize() / startFontSize() - 1) * amount;
-    const centered = -height / 2;
-    const compact = 18 + (height * scale) / 2 - height / 2 - window.innerHeight / 2;
+  // Layout sizes of the "wordmark · product" group, which ignore transforms.
+  const brandRef = useRef<HTMLDivElement>(null);
+  const productRef = useRef<HTMLDivElement>(null);
+  const brandHeight = useMotionValue(0);
+  const productGap = useMotionValue(0);
+  const productWidth = useMotionValue(0);
+  useLayoutEffect(() => {
+    const brand = brandRef.current;
+    const product = productRef.current;
+    if (!brand || !product) return;
+    const measure = () => {
+      brandHeight.set(brand.offsetHeight);
+      productGap.set(product.offsetLeft - brand.offsetWidth);
+      productWidth.set(product.offsetWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(brand);
+    observer.observe(product);
+    return () => observer.disconnect();
+  }, [brandHeight, productGap, productWidth]);
+  const brandBaseY = useTransform(() => {
+    const amount = progress.get();
+    const centered = -(startFontSize() * 0.83) / 2;
+    // Compact: centered on the nav bar, which sits 8px (top-2) below the viewport top.
+    const barCenter = 8 + (window.matchMedia('(max-width: 640px)').matches ? 46 : 52) / 2;
+    const compact = barCenter - window.innerHeight / 2 - brandHeight.get() / 2;
     return centered + (compact - centered) * amount;
   });
   const brandY = useTransform(() => brandBaseY.get() + homeLift.get());
+  // The product label hangs outside the wordmark box, so shift left by half of it to center the whole group.
+  const brandX = useTransform(() => {
+    const amount = progress.get();
+    const extent = productGap.get() * brandScale.get() + productWidth.get();
+    return `calc(-50% - ${(extent / 2) * amount}px)`;
+  });
   const productOpacity = 1;
   const productX = 0;
   const webcamOpacity = useTransform(scrollY, [0, 40], [1, 0]);
@@ -325,8 +353,9 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
       </m.header>
 
       <m.div
+        ref={brandRef}
         className={`brand-lockup${!isHome || isScrolled ? ' is-scrolled' : ''}`}
-        style={{ top: '50%', y: brandY, x: '-50%', scale: brandScale }}
+        style={{ top: '50%', y: brandY, x: brandX, scale: brandScale }}
       >
         <m.div
           className="wordmark-trigger"
@@ -437,6 +466,7 @@ export default function SiteHeader({ onRepeatProduct }: SiteHeaderProps) {
           )}
         </m.div>
         <m.div
+          ref={productRef}
           className={`product-label font-mono text-muted${isProduct ? ' is-active' : ''}`}
           style={{
             opacity: productOpacity,

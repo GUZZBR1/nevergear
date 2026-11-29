@@ -5,12 +5,17 @@ import { createMiiStage, type MiiStage } from '../miis/miiStage';
 import type { SiteMii } from '../miis/siteMii';
 import { useLang } from '../i18n';
 
+const WAVE_DELAY_MS = 900;
+const WAVE_MS = 1600;
+
 /** 3D preview of the draft; drag to rotate. Use one renderer per mount. */
-export default function MiiPreview({ mii }: { mii: SiteMii }) {
+export default function MiiPreview({ mii, greet = false }: { mii: SiteMii; greet?: boolean }) {
   const { tr } = useLang();
   const hostRef = useRef<HTMLDivElement>(null);
   const miiRef = useRef(mii);
   const rebuildRef = useRef<() => void>(() => {});
+  const waveRef = useRef(0);
+  const drawWaveRef = useRef<() => void>(() => {});
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -31,12 +36,18 @@ export default function MiiPreview({ mii }: { mii: SiteMii }) {
       model = createMiiModel(miiRef.current, 256);
       // The stage turns its content group; keep the model neutral inside it.
       stage.content.add(model.root);
+      model.wave(waveRef.current);
+      stage.render();
+    };
+    drawWaveRef.current = () => {
+      model?.wave(waveRef.current);
       stage.render();
     };
     rebuildRef.current = rebuild;
     rebuild();
     return () => {
       rebuildRef.current = () => {};
+      drawWaveRef.current = () => {};
       stage.dispose();
     };
   }, []);
@@ -45,6 +56,26 @@ export default function MiiPreview({ mii }: { mii: SiteMii }) {
     miiRef.current = mii;
     rebuildRef.current();
   }, [mii]);
+
+  // The greeting runs its own short frame loop; the preview stays on-demand otherwise.
+  useEffect(() => {
+    if (!greet) return;
+    let frame = 0;
+    let start = 0;
+    const step = (now: number) => {
+      start ||= now;
+      waveRef.current = Math.min(1, (now - start) / WAVE_MS);
+      drawWaveRef.current();
+      if (waveRef.current < 1) frame = requestAnimationFrame(step);
+    };
+    const timer = window.setTimeout(() => {
+      frame = requestAnimationFrame(step);
+    }, WAVE_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
+  }, [greet]);
 
   return (
     <div

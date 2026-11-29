@@ -76,7 +76,7 @@ export const historicDrawings: HistoricDrawing[] = [
     artist: { pt: 'Sony', en: 'Sony' },
     year: '2003',
     title: { pt: 'EyeToy', en: 'EyeToy' },
-    image: '/images/archive/eyetoy.jpg',
+    image: '/images/archive/eyetoy.webp',
     alt: {
       pt: 'Câmera EyeToy do PlayStation 2, que jogava com o corpo do jogador.',
       en: 'PlayStation 2 EyeToy camera, which played the game with the player’s body.',
@@ -88,7 +88,7 @@ export const historicDrawings: HistoricDrawing[] = [
     artist: { pt: 'Nintendo', en: 'Nintendo' },
     year: '2006',
     title: { pt: 'Wii Remote', en: 'Wii Remote' },
-    image: '/images/archive/wii-remote.jpg',
+    image: '/images/archive/wii-remote.webp',
     alt: {
       pt: 'Controle Wii Remote branco com o Nunchuk conectado por cabo.',
       en: 'White Wii Remote with the Nunchuk attached by cable.',
@@ -100,7 +100,7 @@ export const historicDrawings: HistoricDrawing[] = [
     artist: { pt: 'Microsoft', en: 'Microsoft' },
     year: '2010',
     title: { pt: 'Kinect', en: 'Kinect' },
-    image: '/images/archive/kinect.jpg',
+    image: '/images/archive/kinect.webp',
     alt: {
       pt: 'Sensor Kinect do Xbox 360, que dispensava o controle: o corpo era o controle.',
       en: 'Xbox 360 Kinect sensor, which dropped the controller: the body was the controller.',
