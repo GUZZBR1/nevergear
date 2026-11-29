@@ -1,4 +1,4 @@
-import type { PoseSnapshot, SportActionEvent } from './cv/protocol';
+import type { AvatarPose, Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
 import { diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
@@ -21,6 +21,8 @@ import { drawPose } from './ui/PoseOverlay';
 
 export interface PerceptionFrame {
   atMs: number;
+  /** The exact visual pose derived from this input frame, before render-time prediction. */
+  avatarPose?: AvatarPose;
   /** The camera/HUD label, with the activity and diagnostics suffixes when tracked. */
   trackingLabel: string;
   headCut: boolean;
@@ -51,7 +53,7 @@ export class Perception {
 
   recenterLane = () => this.actions.recenterLane();
   setStrokeTravel = (travel: number) => this.actions.setStrokeTravel(travel);
-  setPunchTravel = (travel: number) => this.actions.setPunchTravel(travel);
+  setPunchTravel = (travel: number, hand?: Hand) => this.actions.setPunchTravel(travel, hand);
   resetSwings = () => this.actions.resetSwings();
 
   get laneZone() {
@@ -119,6 +121,8 @@ export class Perception {
     engine?.setDodgeZone?.(result.controls.dodgeZone, atMs);
     engine?.setGuard?.(result.controls.guard, atMs);
     engine?.setDuck?.(result.controls.duck, atMs);
+    const avatarPose = result.controls.avatar;
+    engine?.setAvatarPose?.(avatarPose, atMs);
     engine?.setHipsHidden?.(hipsHidden(raw), atMs);
     engine?.setDepthMove?.(result.controls.ringDepthMove, atMs);
     engine?.setDepthSpeed?.(result.controls.ringDepth01, atMs);
@@ -126,6 +130,7 @@ export class Perception {
 
     return {
       atMs,
+      avatarPose,
       trackingLabel,
       headCut: this.headWarning.update(raw),
       crossedPose: gestureAtMs === null ? null : { active: wristsVisible && armsCrossed(snapshot), atMs: gestureAtMs },

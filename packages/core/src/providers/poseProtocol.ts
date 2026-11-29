@@ -33,6 +33,7 @@ export interface CalibrationProfile {
 
 export type PunchKind = 'unknown' | 'straight' | 'hook' | 'uppercut';
 export type PunchTargetZone = 'unknown' | 'head' | 'body';
+export type PunchRejectionReason = 'reach' | 'extension';
 
 /** One wrist trajectory sample in shoulder widths, in the body frame used by punch detection. */
 export interface PunchTrajectorySample {
@@ -48,12 +49,7 @@ export interface PunchTrajectorySample {
   /** Unfiltered articulation cosine: the filtered one lags brief extensions below their peak. */
   rawElbowCosine?: number;
   confidence: number;
-  /**
-   * Wrist position in the body basis frozen at the punch's onset, in shoulder widths. The
-   * shoulder-relative coordinates above rotate and translate with the torso, so a punch thrown
-   * with torso rotation manufactures lateral sweep that never happened in the world; the frozen
-   * frame keeps the wrist's true displacement geometry.
-   */
+  /** Camera-locked, shoulder-relative projection at the onset orientation; retained for diagnostics. */
   frozen?: { lateral: number; vertical: number; forward: number };
 }
 
@@ -61,8 +57,10 @@ export interface PunchTrajectorySample {
 export interface PunchMeasurement {
   readonly samples: readonly PunchTrajectorySample[];
   readonly origin: PunchTrajectorySample;
-  /** Sample with the highest forward speed. */
+  /** Sample with the highest 3D wrist speed. */
   readonly speedPeak: PunchTrajectorySample;
+  /** Furthest point from the movement origin, used for hooks and uppercuts. */
+  readonly motionPeak?: PunchTrajectorySample;
   /** Sample with the greatest forward extension, the contact proxy. */
   readonly contact: PunchTrajectorySample;
   readonly end: PunchTrajectorySample;
@@ -141,17 +139,17 @@ export type SportActionEvent =
       verticalSpeed: number;
     }
   /**
-   * Unconfirmed real-time notice that an arm started extending forward. Feints and aborted
-   * punches fire it too: use it for animation, never for adjudication.
+   * Unconfirmed real-time notice that an arm began a fast trajectory while the elbow opened.
+   * Feints and aborted punches fire it too: use it for animation, never for adjudication.
    */
   | ActionBase & { type: 'punch-start'; hand: Hand }
-  /** Confirmed punch: the arm reached extension with enough forward wrist travel. */
+  /** Confirmed punch: the arm completed a sufficiently large straight, lateral, or rising trajectory. */
   | ActionBase & {
       type: 'punch';
       hand: Hand;
-      /** Peak forward wrist speed mapped to 0..1. */
+      /** Peak 3D wrist speed mapped to 0..1. */
       power01: number;
-      /** Frame with the highest forward wrist speed. */
+      /** Frame with the highest 3D wrist speed. */
       peakTimestampMs: number;
       /** Frame where the onset conditions were met; the punch's physical start. */
       onsetTimestampMs: number;
@@ -161,9 +159,39 @@ export type SportActionEvent =
       punchTargetZone?: PunchTargetZone;
       /** Trajectory evidence behind the classification, compact enough for tests and tutorial feedback. */
       measurement?: PunchMeasurement;
+    }
+  /** A punch-like attempt that did not meet the shape gate; used for tutorial feedback only. */
+  | ActionBase & {
+      type: 'punch-rejected';
+      hand: Hand;
+      onsetTimestampMs: number;
+      reason: PunchRejectionReason;
+      measurement: PunchMeasurement;
     };
 
+/** One arm as it is now, in shoulder widths relative to its own shoulder. For drawing only. */
+export interface ArmPose {
+  /** Wrist height above the shoulder. */
+  raise: number;
+  /** Wrist distance outward from the shoulder; negative crosses the body. */
+  side: number;
+  extend01: number;
+  /** Minimum visibility/presence confidence of the shoulder, elbow and wrist, when available. */
+  confidence01?: number;
+}
+
+/** The player's body as it is now, for drawing their avatar. Rules never read it. */
+export interface AvatarPose {
+  /** -1..1 of the way into a lean dodge, signed like `dodgeZone`. */
+  lean: number;
+  /** 0..1 of the way into a duck. */
+  drop01: number;
+  left?: ArmPose;
+  right?: ArmPose;
+}
+
 export interface ContinuousControls {
+  avatar?: AvatarPose;
   /**
    * Decays smoothly through brief tracking blackouts (coasting) instead of dropping in a
    * step; neutral only once the coast has run out or the sprint never started.

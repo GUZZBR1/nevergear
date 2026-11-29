@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import type { SportActionEvent } from '../src/cv/protocol';
+import type { AvatarPose, SportActionEvent } from '../src/cv/protocol';
 import { ProceduralAudio } from '../src/games/audio';
 import type { BoxingGameOptions, BoxingHudState } from '../src/games/boxing/BoxingGame';
 import type { BoxingState } from '../src/games/boxing/boxingRules';
+import type { MiiBoxer } from '../src/games/boxing/miiBoxer';
 
 type UpdateFn = (dt: number) => void;
 const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined }));
@@ -169,6 +170,58 @@ describe('BoxingGame', () => {
     expect(read().label).toBe('100 × 91');
   });
 
+  it('lets the keyboard punch animation own its glove while the other arm still follows the camera', () => {
+    const { game } = start();
+    const avatar: AvatarPose = {
+      lean: 0,
+      drop01: 0,
+      left: { raise: 1, side: 0.4, extend01: 0.2 },
+      right: { raise: -1.5, side: -0.6, extend01: 0.1 },
+    };
+    game.setAvatarPose(avatar, wallMs);
+    const internals = game as unknown as { playerBoxer: MiiBoxer; poseBoxers(): void };
+    const setArms = vi.spyOn(internals.playerBoxer, 'setArms');
+
+    game.onKey('e');
+    internals.poseBoxers();
+    const keyboardArms = setArms.mock.calls.at(-1)?.[0];
+    expect(keyboardArms?.left).toBeDefined();
+    expect(keyboardArms?.right).toBeUndefined();
+
+    game.onAction({
+      id: 22, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv',
+      type: 'punch-start', hand: 'right',
+    });
+    internals.poseBoxers();
+    expect(setArms.mock.calls.at(-1)?.[0]?.right).toMatchObject({ raise: -1.5 });
+    game.dispose();
+  });
+
+  it('keeps the slow camera warning visible during the tutorial warm-up', () => {
+    const { game, run, read } = start({ mode: 'tutorial' });
+    const internals = game as unknown as {
+      cameraRate: { slow: boolean };
+      loop: { simulationClockMs: number };
+      tutorial: { index: number };
+    };
+    internals.loop.simulationClockMs = 0;
+    for (let sample = 0; sample < 72; sample += 1) {
+      game.setPoseTracking('TRACKING', wallMs);
+      run(0.15);
+    }
+
+    expect(internals.cameraRate.slow).toBe(true);
+    expect(read().notice).toBe('Câmera lenta: feche outros programas');
+    game.setLanguage('en');
+    internals.tutorial.index = 3;
+    internals.loop.simulationClockMs = 20_000;
+    expect(read()).toMatchObject({
+      banner: { title: 'Now to the right' },
+      notice: 'Slow camera: close other programs',
+    });
+    game.dispose();
+  });
+
   describe('at the bell', () => {
     it('judges a punch that peaked before the bell and arrives during the break', () => {
       const { game, run, read, setMatch } = start();
@@ -229,7 +282,7 @@ describe('BoxingGame', () => {
     it('warns to dodge throughout the preparation', () => {
       const { run, read } = start();
       run(1);
-      expect(read().banner).toMatchObject({ title: 'ESQUIVE!' });
+      expect(read().banner).toMatchObject({ title: 'SAIA DE LADO!' });
     });
 
     it('saves the player when the bell precedes the impact', () => {
@@ -476,16 +529,16 @@ describe('BoxingGame body controls and animation', () => {
     const { game, run } = start(); // rng 0 picks the left hand
     const setState = vi.spyOn(internals(game).opponentBoxer, 'setState');
     run(1);
-    expect(setState).toHaveBeenLastCalledWith('windup', 'left');
+    expect(setState).toHaveBeenLastCalledWith('windup', 'left', 'straight');
     run(0.4);
-    expect(setState).toHaveBeenLastCalledWith('punch', 'left');
+    expect(setState).toHaveBeenLastCalledWith('punch', 'left', 'straight');
   });
 
   it('shows the recover pose while the AI recovers', () => {
     const { game, run } = start();
     const setState = vi.spyOn(internals(game).opponentBoxer, 'setState');
     run(1.8);
-    expect(setState).toHaveBeenLastCalledWith('recover', undefined);
+    expect(setState).toHaveBeenLastCalledWith('recover', undefined, undefined);
   });
 
   it('starts the next round with a fresh opponent motion', () => {
@@ -803,10 +856,10 @@ it('rejects an old punch onset delivered after a tracking pause', () => {
   fight.game.setTracking('SEM POSE');
   fight.run(1.1);
   fight.game.setTracking('TRACKING');
-  const state = fight.game as unknown as { punchAnimS: { left: number } };
-  const before = state.punchAnimS.left;
+  const state = fight.game as unknown as { punchVisual: { age(hand: 'left'): number } };
+  const before = state.punchVisual.age('left');
   fight.game.onAction({ id: 99, timestampMs: oldAt, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'left' });
-  expect(state.punchAnimS.left).toBe(before);
+  expect(state.punchVisual.age('left')).toBe(before);
 });
 
 it('does not restore depth movement from a pose captured before loss', () => {
@@ -831,10 +884,10 @@ it('does not restart the animation from a duplicate punch onset', () => {
   const event = { id: 42, timestampMs: wallMs, confidence: 1, trackingState: 'tracked' as const, source: 'cv' as const, type: 'punch-start' as const, hand: 'left' as const };
   fight.game.onAction(event);
   fight.run(0.1);
-  const internal = fight.game as unknown as { punchAnimS: { left: number } };
-  const progress = internal.punchAnimS.left;
+  const internal = fight.game as unknown as { punchVisual: { age(hand: 'left'): number } };
+  const progress = internal.punchVisual.age('left');
   fight.game.onAction(event);
-  expect(internal.punchAnimS.left).toBe(progress);
+  expect(internal.punchVisual.age('left')).toBe(progress);
 });
 
 it('resolves a mid-round knockout after an earlier opponent impact in physical order', () => {
@@ -896,8 +949,8 @@ describe('BoxingGame counter signal and trail', () => {
 
   it('gives a tutorial punch the same impact as a fight', () => {
     const { game } = start({ mode: 'tutorial' });
-    const internals = game as unknown as { tutorial: { punch(): boolean }; feelImpact(...args: unknown[]): void };
-    vi.spyOn(internals.tutorial, 'punch').mockReturnValue(true);
+    const internals = game as unknown as { tutorial: { punch(): string }; feelImpact(...args: unknown[]): void };
+    vi.spyOn(internals.tutorial, 'punch').mockReturnValue('counted');
     const impact = vi.spyOn(internals, 'feelImpact');
     game.onAction(punch(wallMs));
     expect(impact).toHaveBeenCalledWith('hit', 'opponent', 'right', undefined, expect.any(Function));
@@ -950,5 +1003,106 @@ describe('BoxingGame final polish', () => {
     run(2);
     expect((game as unknown as { match: BoxingState }).match.winner).toBe('player');
     expect(pitch()).toBeLessThan(standing - 0.05);
+  });
+});
+
+describe('BoxingGame two-phase punch', () => {
+  const onset = (): SportActionEvent => ({
+    id: 7, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'right',
+  });
+  const glove = (game: object) => (game as unknown as { punchVisual: { age(hand: 'right'): number; held(hand: 'right'): boolean } }).punchVisual;
+
+  it('keeps the glove out until a late confirmation lands on it', () => {
+    const { game, run } = start();
+    run(1);
+    game.onAction(onset());
+    run(0.3);
+    expect(glove(game).age('right')).toBeCloseTo(0.08);
+    const impact = vi.spyOn(game as unknown as { triggerImpulse(...args: unknown[]): void }, 'triggerImpulse');
+    game.onAction(punch(wallMs - 100));
+    expect(impact).toHaveBeenCalledTimes(1);
+    expect(glove(game).held('right')).toBe(false);
+    game.dispose();
+  });
+
+  it('answers an unconfirmed punch with air, once', () => {
+    const { game, run } = start();
+    run(0.1);
+    const audio = new ProceduralAudio(); // never unlocked, so silent
+    Object.assign(game, { audio });
+    const whoosh = vi.spyOn(audio, 'whoosh');
+    game.onAction(onset());
+    run(1);
+    expect(whoosh.mock.calls.filter(([power]) => power === 0.2)).toHaveLength(1);
+    expect(glove(game).age('right')).toBeCloseTo(0.26);
+    game.dispose();
+  });
+});
+
+describe('BoxingGame defense by attack', () => {
+  // With rng 0 the default opponent throws a straight.
+  it('names the dodge the punch asks for and rejects the other', () => {
+    const { game, run, read } = start();
+    run(1);
+    expect(read().banner?.title).toBe('SAIA DE LADO!');
+    game.setDuck(true);
+    run(0.95);
+    expect(read().feedback?.text).toBe('ERA PARA O LADO');
+    expect(read().label).toBe('90 × 100');
+    game.dispose();
+  });
+
+  it('accepts any dodge from the rookie', () => {
+    const { game, run, read } = start({ opponent: 'rookie' });
+    run(1.2);
+    game.setDuck(true);
+    run(1.2);
+    expect(read().label).toBe('100 × 100');
+    game.dispose();
+  });
+});
+
+describe('BoxingGame rejected punches in a fight', () => {
+  const onset = (id: number): SportActionEvent => ({ id, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-start', hand: 'right' });
+  const rejected = (): SportActionEvent => ({
+    id: 90, timestampMs: wallMs, confidence: 1, trackingState: 'tracked', source: 'cv', type: 'punch-rejected',
+    hand: 'right', reason: 'reach', onsetTimestampMs: wallMs, measurement: {} as never,
+  });
+
+  it('drops the glove at once and explains after the second miss in a row', () => {
+    const { game, run, read } = start();
+    run(0.1);
+    game.onAction(onset(1));
+    game.onAction(rejected());
+    expect(read().feedback?.text).toBeUndefined();
+    run(0.4);
+    game.onAction(onset(2));
+    game.onAction(rejected());
+    expect(read().feedback?.text).toBe('LEVE O PUNHO MAIS LONGE');
+    game.dispose();
+  });
+});
+
+describe('BoxingGame review fixes', () => {
+  it('lets a keyboard player duck', () => {
+    const { game, run } = start();
+    run(1);
+    game.onKey('c');
+    const internals = game as unknown as { zoneHistory: { ducked: boolean }[] };
+    run(0.1);
+    expect(internals.zoneHistory.at(-1)!.ducked).toBe(true);
+    game.onKeyUp('c');
+    run(0.1);
+    expect(internals.zoneHistory.at(-1)!.ducked).toBe(false);
+    game.dispose();
+  });
+
+  it('does not carry a rejected punch into the next exchange', () => {
+    const { game } = start();
+    const internals = game as unknown as { rejections: Record<'left' | 'right', number>; resetExchange(): void };
+    internals.rejections.right = 1;
+    internals.resetExchange();
+    expect(internals.rejections.right).toBe(0);
+    game.dispose();
   });
 });

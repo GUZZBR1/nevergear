@@ -233,6 +233,12 @@ export class ProceduralAudio {
     });
   }
 
+  /** A rising blip for each further clean punch in a row. */
+  comboTick(streak: number): void {
+    const step = Math.min(Math.max(streak - 2, 0), 6);
+    this.tone(520 * 2 ** (step / 6), 0.07, 0.07, 'triangle', 0.04);
+  }
+
   /** The low weight under a heavy punch. */
   thud(pan = 0): void {
     if (!this.context || this.muted) return;
