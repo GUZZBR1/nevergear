@@ -30,7 +30,7 @@ function Bubble({ id }: { id: number }) {
   );
 }
 
-/** The closing scene of the home page: slogan and logo, bubbles, a 3D meadow with Miis, and one line of links. */
+/** The closing scene of the top-level site pages: slogan and logo, bubbles, a 3D meadow with Miis, and one line of links. */
 export default function SiteFooter() {
   const { tr } = useLang();
   const ref = useRef<HTMLElement>(null);

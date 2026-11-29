@@ -1071,14 +1071,27 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 }
 :is(.article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta):focus-visible { outline: 2px solid #1a8fc4; outline-offset: 3px; }
 /* Primary action: solid blue. */
-.games-showcase .vision-cta, .games-showcase .vision-cta:hover, .article-language button[aria-pressed="true"], .article-language button[aria-pressed="true"]:enabled:hover {
+.article-language button[aria-pressed="true"], .article-language button[aria-pressed="true"]:enabled:hover {
   border-color: #0b6f9e; background: linear-gradient(180deg, #35a9d3 0%, #1384b3 48%, #08719f 52%, #08648f 100%); color: #fff; text-shadow: 0 1px 2px #0b6f9e;
 }
-.games-showcase .vision-cta { padding: 12px 34px; font-weight: 700; }
+.games-showcase .vision-cta, .games-showcase .vision-cta:hover, .games-showcase .vision-cta[data-hand-hover="true"] {
+  gap: 14px; min-height: 52px; padding: 7px 8px 7px 28px; border: 2px solid #ade4f8; color: #fff;
+  background: linear-gradient(180deg, #1b7fae 0 48%, #08648f 52%, #0a76a6 100%);
+  box-shadow: 0 0 0 1px #0b6f9e, 0 8px 20px rgba(26, 143, 196, .32), inset 0 1px rgba(255, 255, 255, .75), inset 0 -4px 10px rgba(106, 214, 247, .45);
+  font: 500 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(5, 52, 76, .6);
+}
+.games-showcase .vision-cta .play-arrow {
+  display: grid; width: 32px; height: 32px; place-items: center; border-radius: 999px; color: #0b6f9e; text-shadow: none;
+  background: linear-gradient(#fff 0 48%, #e6f1f7 52%, #f4fafd); box-shadow: 0 2px 5px rgba(5, 52, 76, .35), inset 0 1px #fff;
+  font-size: 16px; transition: transform 300ms ease;
+}
+.games-showcase .vision-cta:is(:hover, [data-hand-hover="true"]) { transform: translateY(-2px); }
+.games-showcase .vision-cta:is(:hover, [data-hand-hover="true"]) .play-arrow { transform: translate(2px, -2px); }
+.games-showcase .vision-cta:active { transform: translateY(1px) scale(.98); box-shadow: 0 0 0 1px #0b6f9e, 0 2px 8px rgba(26, 143, 196, .3), inset 0 3px 8px rgba(5, 52, 76, .45); }
 .archive-art-surface { border-color: var(--aero-edge); }
 .archive-caption { border-radius: 0 0 12px 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta { transition: none; }
+  .article-download, .article-language button, .article-return, .article-retry, .gameplay-video-control, .games-showcase .vision-cta, .games-showcase .vision-cta .play-arrow { transition: none; }
 }
 
 /* Nevergear brand: always use the logo (public/images/nevergear-logo.webp), never retype the name in a font. */

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { historicDrawings } from '../data/historic-drawings';
 import GamesShowcase from '../components/GamesShowcase';
 import MiiCreator from '../components/MiiCreator';
-import SiteFooter from '../components/SiteFooter';
 import { useLang } from '../i18n';
 
 // Time each card stays highlighted (as on hover) before advancing to the next one.
@@ -80,7 +79,6 @@ export default function HomePage() {
       </section>
       <GamesShowcase />
       <MiiCreator />
-      <SiteFooter />
     </main>
   );
 }
