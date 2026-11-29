@@ -31,6 +31,41 @@ vi.mock('../src/games/tennis/TennisGame', () => ({
   },
 }));
 
+it('keeps the serve cue animation running when the toss changes the guide hand', async () => {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  tennisInstances.length = 0;
+
+  try {
+    await act(async () => {
+      root.render(<LangProvider><GameCanvas sport="tennis" onEngine={() => {}} tracking="TRACKING" /></LangProvider>);
+    });
+
+    const publish = (mirror: boolean) => tennisInstances[0]!.updateHud({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      banner: { title: 'Saque: lance e bata', cue: 'serve', mirror, tone: 'timing' },
+    });
+    await act(async () => publish(false));
+    const cue = container.querySelector('.tutorial-cue.serve');
+    const strike = cue?.querySelector('.move-serve-hit');
+    expect(cue).not.toBeNull();
+    expect(strike).not.toBeNull();
+
+    await act(async () => publish(true));
+
+    expect(container.querySelector('.tutorial-cue.serve')).toBe(cue);
+    expect(cue?.querySelector('.move-serve-hit')).toBe(strike);
+    expect(cue?.querySelector(':scope > g[fill]')?.getAttribute('transform')).toBe('translate(124 0) scale(-1 1)');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it('polls the crossed-arms pose on the result screen until it exits play', async () => {
   vi.useFakeTimers();
   const container = document.createElement('div');
