@@ -3,7 +3,7 @@ import type { PunchDiagnostics } from '../../kinematics/punchDetector';
 import type { PunchSuppressionDiagnostic } from '../../kinematics/actionPipeline';
 import type { BoxingDiagnosticEvent } from '../../games/boxing/boxingDiagnostics';
 
-export const BOXING_TRACE_SCHEMA_VERSION = 2;
+export const BOXING_TRACE_SCHEMA_VERSION = 3;
 export const BOXING_TRACE_WINDOW_MS = 20_000;
 export const BOXING_TRACE_MAX_EVENTS = 512;
 
@@ -69,7 +69,8 @@ type DetectorTraceEvent = {
   stream: 'detector';
   type: 'counters';
   observedAtMs: number;
-  captureAtMs: number;
+  /** Null for lifecycle changes that have no corresponding camera frame. */
+  captureAtMs: number | null;
   hand: Hand;
   epoch: number;
   counters: CounterSnapshot;
@@ -98,6 +99,8 @@ export interface BoxingTraceRecording {
 export class BoxingTraceRecorder {
   private readonly events: BoxingTraceEvent[] = [];
   private readonly previousCounters: Partial<Record<Hand, CounterSnapshot>> = {};
+  private readonly counterBaselines: Partial<Record<Hand, CounterSnapshot>> = {};
+  private readonly previousSessionCounters: Partial<Record<Hand, CounterSnapshot>> = {};
   private readonly epochs: Record<Hand, number> = { left: 0, right: 0 };
 
   get size(): number {
@@ -159,15 +162,23 @@ export class BoxingTraceRecorder {
   recordDetectorCounters(
     diagnostics: Readonly<Record<Hand, PunchDiagnostics>>,
     observedAtMs: number,
-    captureAtMs: number,
+    captureAtMs: number | null,
   ): void {
     for (const hand of ['left', 'right'] as const) {
-      const counters = Object.fromEntries(COUNTER_KEYS.map((key) => [key, diagnostics[hand][key]])) as CounterSnapshot;
-      const previous = this.previousCounters[hand];
-      if (previous && COUNTER_KEYS.every((key) => previous[key] === counters[key])) continue;
+      const rawCounters = Object.fromEntries(COUNTER_KEYS.map((key) => [key, diagnostics[hand][key]])) as CounterSnapshot;
+      const previousRaw = this.previousCounters[hand];
+      const rolledBack = previousRaw !== undefined && COUNTER_KEYS.some((key) => rawCounters[key] < previousRaw[key]);
+      if (!this.counterBaselines[hand] || rolledBack) {
+        this.counterBaselines[hand] = rawCounters;
+        if (rolledBack) this.epochs[hand] += 1;
+      }
 
-      if (previous && COUNTER_KEYS.some((key) => counters[key] < previous[key])) this.epochs[hand] += 1;
-      this.previousCounters[hand] = counters;
+      const baseline = this.counterBaselines[hand]!;
+      const counters = Object.fromEntries(COUNTER_KEYS.map((key) => [key, rawCounters[key] - baseline[key]])) as CounterSnapshot;
+      const previousSession = this.previousSessionCounters[hand];
+      this.previousCounters[hand] = rawCounters;
+      if (previousSession && !rolledBack && COUNTER_KEYS.every((key) => previousSession[key] === counters[key])) continue;
+      this.previousSessionCounters[hand] = counters;
       this.append({
         stream: 'detector',
         type: 'counters',
@@ -245,6 +256,10 @@ export class BoxingTraceRecorder {
     this.events.length = 0;
     delete this.previousCounters.left;
     delete this.previousCounters.right;
+    delete this.counterBaselines.left;
+    delete this.counterBaselines.right;
+    delete this.previousSessionCounters.left;
+    delete this.previousSessionCounters.right;
     this.epochs.left = 0;
     this.epochs.right = 0;
   }

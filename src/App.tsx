@@ -212,13 +212,17 @@ export default function App({ exit }: { exit?: ReactNode }) {
     handDetectorRef.current.reset();
     lastHandDeliveryAtRef.current = undefined;
     resetPerception();
+    if (sportRef.current === 'boxing' && boxingTraceActiveRef.current) {
+      // A camera stop is a detector transition without a pose capture to timestamp.
+      boxingTrace.recordDetectorCounters(perceptionRef.current.punchDiagnostics, performance.now(), null);
+    }
     engineRef.current?.resetLaneZone?.();
     engineRef.current?.setGuard?.(undefined, null);
     engineRef.current?.setDuck?.(undefined, null);
     engineRef.current?.setDepthMove?.(undefined, null);
     engineRef.current?.setDepthSpeed?.(undefined, null);
     engineRef.current?.setLateralDash?.(undefined);
-  }, [handStore, resetPerception]);
+  }, [boxingTrace, handStore, resetPerception]);
 
   const finishRecording = useCallback(() => {
     const recorder = recorderRef.current;

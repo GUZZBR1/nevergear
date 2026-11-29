@@ -36,4 +36,24 @@ describe('boxing trace analyzer', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Detector resets by hand: unavailable in schema version 1');
   });
+
+  it('reads schema 3 detector reset snapshots without a camera capture timestamp', () => {
+    const result = analyze({
+      schemaVersion: 3,
+      sport: 'boxing',
+      events: [{
+        stream: 'detector',
+        type: 'counters',
+        observedAtMs: 100,
+        captureAtMs: null,
+        hand: 'right',
+        epoch: 0,
+        counters: { resets: 1, resetsWithPendingPunch: 1 },
+      }],
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Detector resets by hand: right=1');
+    expect(result.stdout).toContain('Resets with pending punches by hand: right=1');
+  });
 });

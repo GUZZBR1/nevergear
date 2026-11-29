@@ -15,8 +15,8 @@ try {
   process.exit(2);
 }
 
-if (![1, 2].includes(trace?.schemaVersion) || trace?.sport !== 'boxing' || !Array.isArray(trace?.events)) {
-  console.error('Unsupported boxing trace: expected schemaVersion 1 or 2, sport "boxing", and an events array.');
+if (![1, 2, 3].includes(trace?.schemaVersion) || trace?.sport !== 'boxing' || !Array.isArray(trace?.events)) {
+  console.error('Unsupported boxing trace: expected schemaVersion 1, 2, or 3, sport "boxing", and an events array.');
   process.exit(2);
 }
 

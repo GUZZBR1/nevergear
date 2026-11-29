@@ -125,14 +125,36 @@ describe('BoxingTraceRecorder', () => {
     const snapshot = () => ({ left: counters(0), right: detector.diagnostics }) satisfies Readonly<Record<Hand, PunchDiagnostics>>;
     recorder.recordDetectorCounters(snapshot(), 100, 100);
     detector.reset();
-    recorder.recordDetectorCounters(snapshot(), 110, 110);
+    recorder.recordDetectorCounters(snapshot(), 110, null);
 
     const recording = JSON.parse(recorder.serialize(120)) as BoxingTraceRecording;
     const right = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'right');
     expect(right).toHaveLength(2);
     expect(right[1]).toMatchObject({
       epoch: 0,
+      captureAtMs: null,
       counters: { confirmed: 0, resets: 1, resetsWithPendingPunch: 0 },
     });
+  });
+
+  it('starts detector totals from zero each time a boxing trace is cleared', () => {
+    const recorder = new BoxingTraceRecorder();
+    const diagnostics = (left: number, right: number) =>
+      ({ left: counters(left), right: counters(right) }) satisfies Readonly<Record<Hand, PunchDiagnostics>>;
+
+    recorder.recordDetectorCounters(diagnostics(2, 1), 100, 100);
+    recorder.clear();
+    recorder.recordDetectorCounters(diagnostics(7, 4), 200, 200);
+    recorder.recordDetectorCounters(diagnostics(8, 5), 300, 300);
+
+    const recording = JSON.parse(recorder.serialize(310)) as BoxingTraceRecording;
+    const left = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'left');
+    const right = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'right');
+    expect(left).toHaveLength(2);
+    expect(right).toHaveLength(2);
+    expect(left[0]).toMatchObject({ epoch: 0, counters: { onsets: 0, confirmed: 0 } });
+    expect(left[1]).toMatchObject({ epoch: 0, counters: { onsets: 1, confirmed: 1 } });
+    expect(right[0]).toMatchObject({ epoch: 0, counters: { onsets: 0, confirmed: 0 } });
+    expect(right[1]).toMatchObject({ epoch: 0, counters: { onsets: 1, confirmed: 1 } });
   });
 });

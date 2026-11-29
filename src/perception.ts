@@ -73,6 +73,10 @@ export class Perception {
     return this.actions.swingDiagnostics;
   }
 
+  get punchDiagnostics(): Readonly<Record<Hand, PunchDiagnostics>> {
+    return this.actions.punchDiagnostics;
+  }
+
   resetSwingDiagnostics = () => this.actions.resetSwingDiagnostics();
 
   /**
