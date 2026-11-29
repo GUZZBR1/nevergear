@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { ActionPipeline } from '../src/kinematics/actionPipeline';
+import { pose, poseWithHipBounce } from './fixtures/syntheticPose';
+
+function drive(frameAt: (t: number) => ReturnType<typeof pose>, seconds = 6) {
+  const pipeline = new ActionPipeline();
+  const out = [];
+  for (let t = 0; t <= seconds * 1000; t += 33) out.push(pipeline.update(frameAt(t)));
+  return out;
+}
+
+function walking(t: number) {
+  const hz = 110 / 60;
+  return poseWithHipBounce(t, 0.0015 * Math.sin(2 * Math.PI * hz * t / 1000), undefined, 0.018 * Math.sin(2 * Math.PI * hz * t / 1000));
+}
+
+function running(t: number, armPump = 0.12) {
+  const hz = 175 / 60;
+  const snapshot = poseWithHipBounce(t, 0.016 * Math.sin(2 * Math.PI * hz * t / 1000));
+  const landmarks = snapshot.landmarks.map((point) => ({ ...point }));
+  const swing = armPump * Math.sin(2 * Math.PI * hz * t / 1000);
+  landmarks[15] = { ...landmarks[15]!, y: landmarks[15]!.y + swing };
+  landmarks[16] = { ...landmarks[16]!, y: landmarks[16]!.y - swing };
+  return { ...snapshot, landmarks };
+}
+
+describe('athletics locomotion intensity scale', () => {
+  it('keeps 110 spm walking clearly below 175 spm in-place running', () => {
+    const walk = drive(walking).at(-1)!.locomotion;
+    const run = drive((t) => running(t)).at(-1)!.locomotion;
+    expect(walk.gait).toBe('walk');
+    expect(run.gait).toBe('run');
+    expect(run.intensity01).toBeGreaterThan(walk.intensity01 + 0.2);
+    expect(run.intensity01).toBeGreaterThan(0.55);
+  });
+
+  it('measures anti-phase arm pumping instead of cancelling the two arms', () => {
+    const result = drive((t) => running(t, 0.16)).at(-1)!.locomotion;
+    expect(result.form.armSwing01).toBeGreaterThan(0.2);
+  });
+
+  it('keeps big arm waves without locomotion near zero intensity', () => {
+    const result = drive((t) => pose(t, { wristVertical: 0.5 * Math.sin(2 * Math.PI * 2.8 * t / 1000) })).at(-1)!.locomotion;
+    expect(result.gait).not.toBe('run');
+    expect(result.intensity01).toBe(0);
+  });
+});

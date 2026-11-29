@@ -9,8 +9,8 @@ function runningFrame(t: number) {
 describe('locomotion readings in the action pipeline', () => {
   it('returns a locomotion reading synchronized with the pose frame and sprint cadence', () => {
     const pipeline = new ActionPipeline();
-    let result;
-    for (let t = 0; t <= 3030; t += 33) result = pipeline.update(runningFrame(t));
+    let result = pipeline.update(runningFrame(0));
+    for (let t = 33; t <= 3030; t += 33) result = pipeline.update(runningFrame(t));
     expect(result!.locomotion.measuredAtMs).toBe(3003);
     expect(result!.locomotion.cadenceSpm).toBeCloseTo(result!.controls.cadenceSpm, 5);
     expect(result!.locomotion.gait).toBe('run');
@@ -20,7 +20,7 @@ describe('locomotion readings in the action pipeline', () => {
     const pipeline = new ActionPipeline();
     for (let t = 0; t <= 3000; t += 33) pipeline.update(runningFrame(t));
     const missing = pipeline.update(pose(3033, { hiddenLandmarks: [11, 12] }));
-    expect(missing.locomotion.measuredAtMs).toBe(3033);
+    expect(missing.locomotion.measuredAtMs).toBe(2970);
     expect(missing.locomotion.cadenceSpm).toBeGreaterThan(0);
   });
 

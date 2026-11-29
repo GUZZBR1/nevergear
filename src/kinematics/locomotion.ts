@@ -20,6 +20,9 @@ export interface LocomotionReading {
   cadenceSpm: number;
   cadenceConfidence01: number;
   stepPhaseRad: number;
+  /** Capture time when stepPhaseRad was last integrated, and its current smoothed rate. */
+  phaseUpdatedAtMs: number;
+  phaseRateSpm: number;
   step?: 'left' | 'right';
   intensity01: number;
   form: RunnerForm;
@@ -39,7 +42,8 @@ type FormWindowEntry = {
   t: number;
   vertical: number;
   lateral: number;
-  arm: number;
+  armLeft: number;
+  armRight: number;
   knee: number;
 };
 
@@ -91,13 +95,13 @@ function correctedTowardStepBoundary(phase: number): number {
 export class LocomotionAnalyzer {
   private readonly cadenceTracker = new CadenceTracker();
   private gait: LocomotionGait = 'still';
-  private gaitSince = Number.NEGATIVE_INFINITY;
   private belowRunSince?: number;
   private stillSince?: number;
   private phase = 0;
   private phaseAtMs?: number;
   private phaseRateSpm = 0;
   private formWindow: FormWindowEntry[] = [];
+  private lastMeasuredAtMs?: number;
 
   update(
     sample: TorsoVerticalSample | undefined,
@@ -105,6 +109,7 @@ export class LocomotionAnalyzer {
     nowMs: number,
     suspend = false,
   ): { cadence: CadenceResult; reading: LocomotionReading } {
+    if (sample) this.lastMeasuredAtMs = sample.timestampMs;
     const cadence = this.cadenceTracker.update(sample, nowMs, suspend);
     this.updateGait(cadence, nowMs);
     this.updatePhase(cadence, nowMs);
@@ -126,11 +131,13 @@ export class LocomotionAnalyzer {
     return {
       cadence,
       reading: {
-        measuredAtMs: sample?.timestampMs ?? nowMs,
+        measuredAtMs: this.lastMeasuredAtMs ?? nowMs,
         gait: this.gait,
         cadenceSpm: cadence.cadenceSpm,
         cadenceConfidence01,
         stepPhaseRad: this.phase,
+        phaseUpdatedAtMs: nowMs,
+        phaseRateSpm: this.phaseRateSpm,
         step: cadence.step,
         intensity01,
         form,
@@ -145,21 +152,22 @@ export class LocomotionAnalyzer {
     if (sample) {
       const torsoMid = (sample.shoulders.left + sample.shoulders.right) / 2;
       const width = Math.max(sample.shoulders.width, 1e-6);
-      const armValues = [sample.shoulders.leftWrist, sample.shoulders.rightWrist, sample.shoulders.leftElbow, sample.shoulders.rightElbow]
-        .filter(Number.isFinite)
-        .map((value) => (value - torsoMid) / width);
+      const relative = (value: number) => Number.isFinite(value) ? (value - torsoMid) / width : Number.NaN;
+      const leftArm = [sample.shoulders.leftWrist, sample.shoulders.leftElbow].filter(Number.isFinite);
+      const rightArm = [sample.shoulders.rightWrist, sample.shoulders.rightElbow].filter(Number.isFinite);
       this.formWindow.push({
         t: nowMs,
         vertical: torsoMid / width,
         lateral: sample.shoulders.x / width,
-        arm: armValues.length ? armValues.reduce((sum, value) => sum + value, 0) / armValues.length : Number.NaN,
+        armLeft: leftArm.length ? relative(leftArm[0]!) : Number.NaN,
+        armRight: rightArm.length ? relative(rightArm[0]!) : Number.NaN,
         knee: Number.isFinite(sample.shoulders.kneeDelta) ? sample.shoulders.kneeDelta / width : Number.NaN,
       });
     }
     this.formWindow = this.formWindow.filter((entry) => nowMs - entry.t <= FORM_WINDOW_MS);
     const verticalBounce01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.vertical)) / VERTICAL_BOUNCE_FULL_SW);
     const lateralSway01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.lateral)) / LATERAL_SWAY_FULL_SW);
-    const armSwing01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.arm)) / ARM_SWING_FULL_SW);
+    const armSwing01 = clamp01((rmsCentered(this.formWindow.map((entry) => entry.armLeft)) + rmsCentered(this.formWindow.map((entry) => entry.armRight))) / 2 / ARM_SWING_FULL_SW);
     const kneeLift01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.knee)) / KNEE_LIFT_FULL_SW);
 
     const elbows: number[] = [];
@@ -179,7 +187,7 @@ export class LocomotionAnalyzer {
       ? Math.max(-1, Math.min(1, (leftShoulder.z - rightShoulder.z) / shoulderSpan))
       : 0;
 
-    const armPoints = [13, 14, 15, 16].map((index) => visibleImagePoint(snapshot.landmarks[index], 0.3) ? 1 : 0);
+    const armPoints: number[] = [13, 14, 15, 16].map((index) => visibleImagePoint(snapshot.landmarks[index], 0.3) ? 1 : 0);
     const arms01 = armPoints.reduce((sum, value) => sum + value, 0) / armPoints.length;
     const legsVisible = Boolean(sample && Number.isFinite(sample.shoulders.kneeDelta)
       && visibleImagePoint(snapshot.landmarks[23], 0.55)
@@ -195,7 +203,7 @@ export class LocomotionAnalyzer {
 
   private updateGait(cadence: CadenceResult, nowMs: number): void {
     const spm = cadence.cadenceSpm;
-    const runEvidence = cadence.running || (spm >= RUN_ENTER_SPM && (cadence.evidence.periodic || cadence.evidence.knee));
+    const runEvidence = spm >= RUN_ENTER_SPM && (cadence.running || cadence.evidence.periodic || cadence.evidence.knee);
     const walkEvidence = cadence.evidence.walking || (spm >= WALK_MIN_SPM && spm < RUN_ENTER_SPM);
     const movingEvidence = runEvidence || walkEvidence || spm > 0;
 
@@ -229,10 +237,9 @@ export class LocomotionAnalyzer {
     if (nowMs - this.stillSince >= STILL_HOLD_MS) this.setGait('still', nowMs);
   }
 
-  private setGait(gait: LocomotionGait, nowMs: number): void {
+  private setGait(gait: LocomotionGait, _nowMs: number): void {
     if (this.gait === gait) return;
     this.gait = gait;
-    this.gaitSince = nowMs;
   }
 
   private updatePhase(cadence: CadenceResult, nowMs: number): void {
@@ -254,10 +261,10 @@ export class LocomotionAnalyzer {
   reset(): void {
     this.cadenceTracker.reset();
     this.gait = 'still';
-    this.gaitSince = Number.NEGATIVE_INFINITY;
     this.belowRunSince = this.stillSince = this.phaseAtMs = undefined;
     this.phase = 0;
     this.phaseRateSpm = 0;
     this.formWindow = [];
+    this.lastMeasuredAtMs = undefined;
   }
 }

@@ -74,10 +74,19 @@ describe('locomotion analyzer', () => {
 
   it('does not flap out of run on a brief cadence dip near the transition', () => {
     const h = harness();
-    let reading;
-    for (let t = 0; t <= 4500; t += 33) reading = h.feed(runningFrame(t, 170));
+    let reading = h.feed(runningFrame(0, 170));
+    for (let t = 33; t <= 4500; t += 33) reading = h.feed(runningFrame(t, 170));
     expect(reading!.gait).toBe('run');
     for (let t = 4533; t <= 5000; t += 33) reading = h.feed(runningFrame(t, 132));
     expect(reading!.gait).toBe('run');
   });
+  it('returns to still within a second after running actually stops', () => {
+    const h = harness();
+    let reading = h.feed(runningFrame(0, 170));
+    for (let t = 33; t <= 4000; t += 33) reading = h.feed(runningFrame(t, 170));
+    expect(reading.gait).toBe('run');
+    for (let t = 4033; t <= 5000; t += 33) reading = h.feed(pose(t));
+    expect(reading.gait).toBe('still');
+  });
+
 });

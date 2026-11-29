@@ -58,7 +58,19 @@ const strideStep = (dt: number, speedMps: number) => (dt * Math.PI * (1.4 + spee
 
 /** The player's visible stride follows the measured body phase when present; speed remains the fallback. */
 export function playerStridePhase(previous: number, dt: number, speedMps: number, measuredPhase?: number): number {
-  return measuredPhase ?? previous + strideStep(dt, speedMps);
+  if (measuredPhase !== undefined) return measuredPhase;
+  return speedMps > 0.2 ? previous + strideStep(dt, speedMps) : previous;
+}
+
+/** Form and phase are mirror inputs, not persistent state: after the input coasting window they fall back to speed-driven animation. */
+export function freshLocomotion<T extends { measuredAtMs: number }>(reading: T | undefined, wallTimeMs: number, freshnessMs = 600): T | undefined {
+  return reading && wallTimeMs - reading.measuredAtMs <= freshnessMs ? reading : undefined;
+}
+
+/** Camera frames arrive at their own rate; between them the runner continues at the measured step rate. */
+export function measuredPhaseAt(reading: Pick<LocomotionReading, 'stepPhaseRad' | 'phaseUpdatedAtMs' | 'phaseRateSpm'>, wallTimeMs: number): number {
+  const ageS = Math.max(0, wallTimeMs - reading.phaseUpdatedAtMs) / 1000;
+  return reading.stepPhaseRad + Math.PI * (reading.phaseRateSpm / 60) * ageS;
 }
 
 /**
@@ -199,12 +211,13 @@ export class AthleticsGame {
     return at;
   }
 
-  private drawAll(dt: number): void {
+  private drawAll(dt: number, wallTimeMs = 0): void {
     const { race } = this;
     race.rivals.forEach((rival, i) => { this.draw(this.rivals[i]!, rival.distance, this.rivalSpeeds[i]!, dt, rival.finishS); });
     // While warming up the Mii runs on the spot, at the speed the player shows.
     const shown = race.phase === 'warmup' ? race.effort01 * WARMUP_STRIDE_SPEED : race.speed;
-    const at = this.draw(this.player, race.distance, shown, dt, race.finishS, this.latestLocomotion?.form);
+    const locomotion = freshLocomotion(this.latestLocomotion, wallTimeMs);
+    const at = this.draw(this.player, race.distance, shown, dt, race.finishS, locomotion?.form);
     this.chasePosition.set(at.x - at.tangentX * 6, 3.2, at.z - at.tangentZ * 6);
     this.chaseTarget.set(at.x + at.tangentX * 5, 1.1, at.z + at.tangentZ * 5);
   }
@@ -221,10 +234,11 @@ export class AthleticsGame {
       for (const split of race.splits.slice(splits)) this.announce(split);
     }
     const shown = race.phase === 'warmup' ? race.effort01 * WARMUP_STRIDE_SPEED : race.speed;
-    this.player.stridePhase = playerStridePhase(this.player.stridePhase, dt, shown, this.latestLocomotion && this.latestLocomotion.gait !== 'still' ? this.latestLocomotion.stepPhaseRad : undefined);
+    const locomotion = freshLocomotion(this.latestLocomotion, wallTimeMs);
+    this.player.stridePhase = playerStridePhase(this.player.stridePhase, dt, shown, locomotion && locomotion.gait !== 'still' ? measuredPhaseAt(locomotion, wallTimeMs) : undefined);
     this.rivals.forEach((rival, i) => { if (this.rivalSpeeds[i]! > 0.2) rival.stridePhase += strideStep(dt, this.rivalSpeeds[i]!) * rival.strideRate; });
     this.playCues();
-    this.drawAll(dt);
+    this.drawAll(dt, wallTimeMs);
     this.effects.update(dt, race.phase === 'racing', [
       { x: this.player.mii.root.position.x, z: this.player.mii.root.position.z, phase: this.player.stridePhase, speed: race.speed },
       ...this.rivals.map((rival, i) => ({ x: rival.mii.root.position.x, z: rival.mii.root.position.z, phase: rival.stridePhase, speed: this.rivalSpeeds[i]! })),
