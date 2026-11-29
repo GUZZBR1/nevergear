@@ -33,6 +33,12 @@ const PUNCH_ONSET_ECHO_MS = 80;
 /** Peak overlap alone is not enough to suppress a punch: fast one-twos can peak together. */
 const PUNCH_ECHO_MS = 150;
 const travelOf = (punch: Extract<SportActionEvent, { type: 'punch' }>): number => punch.measurement?.netDisplacement ?? 0;
+const comparePunchesByPeak = (
+  a: Extract<SportActionEvent, { type: 'punch' }>,
+  b: Extract<SportActionEvent, { type: 'punch' }>,
+): number => a.peakTimestampMs - b.peakTimestampMs
+  || a.onsetTimestampMs - b.onsetTimestampMs
+  || (a.hand === b.hand ? 0 : a.hand === 'left' ? -1 : 1);
 
 /** MediaPipe extrapolates cropped hips; they anchor the body frame only while the tracker believes them. */
 function worldHipsVisible(snapshot: PoseSnapshot): boolean {
@@ -475,6 +481,7 @@ export class ActionPipeline {
     // A punch can twist the trunk enough to produce a cross-arm confirmation. Similar onset and
     // peak times identify that echo; a one-two with separated starts keeps both events.
     confirmed.sort((a, b) => travelOf(b) - travelOf(a));
+    const accepted: typeof confirmed = [];
     for (const punch of confirmed) {
       const { hand, onsetTimestampMs, peakTimestampMs } = punch;
       const last = this.lastPunch;
@@ -494,6 +501,13 @@ export class ActionPipeline {
         continue;
       }
       this.lastPunch = { hand, onsetMs: onsetTimestampMs, peakMs: peakTimestampMs };
+      accepted.push(punch);
+    }
+    // Travel decides which arm wins echo arbitration; physical peak time decides game order.
+    accepted.sort(comparePunchesByPeak);
+    const latest = accepted.at(-1);
+    if (latest) this.lastPunch = { hand: latest.hand, onsetMs: latest.onsetTimestampMs, peakMs: latest.peakTimestampMs };
+    for (const punch of accepted) {
       events.push({ ...punch, id: this.nextId++ });
     }
 

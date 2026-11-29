@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Hand, SportActionEvent } from '../src/cv/protocol';
+import { PunchDetector, type PunchDiagnostics } from '../src/kinematics/punchDetector';
 import {
   BOXING_TRACE_MAX_EVENTS,
   BOXING_TRACE_SCHEMA_VERSION,
   BoxingTraceRecorder,
   type BoxingTraceRecording,
 } from '../src/cv/diagnostics/boxingTrace';
-import type { PunchDiagnostics } from '../src/kinematics/punchDetector';
+import { calibration, pose } from './fixtures/syntheticPose';
 
 function counters(confirmed: number): PunchDiagnostics {
   return {
@@ -23,6 +24,8 @@ function counters(confirmed: number): PunchDiagnostics {
     missingTravel: 0,
     sampleGaps: 0,
     invalidSamples: 0,
+    resets: 0,
+    resetsWithPendingPunch: 0,
     lastOnsetSignal: { atMs: 10, lateralSpeed: 9, verticalSpeed: 8, forwardSpeed: 7, elbowOpeningRate: 6 },
   };
 }
@@ -97,7 +100,7 @@ describe('BoxingTraceRecorder', () => {
     expect(afterWindow.events[0]?.stream === 'game' && afterWindow.events[0].event.observedAtMs).toBe(20_001);
   });
 
-  it('emits detector counters only when they change and identifies resets by epoch', () => {
+  it('emits detector counters only when they change and tracks counter epochs', () => {
     const recorder = new BoxingTraceRecorder();
     const diagnostics = (left: number, right: number) =>
       ({ left: counters(left), right: counters(right) }) satisfies Readonly<Record<Hand, PunchDiagnostics>>;
@@ -113,5 +116,23 @@ describe('BoxingTraceRecorder', () => {
     expect(recording.events.filter((event) => event.stream === 'detector' && event.hand === 'right')).toHaveLength(1);
     expect(JSON.stringify(recording)).not.toContain('lastOnsetSignal');
     expect(JSON.stringify(recording)).not.toContain('forwardSpeed');
+  });
+
+  it('records a detector reset even when punch counters stay unchanged', () => {
+    const recorder = new BoxingTraceRecorder();
+    const detector = new PunchDetector('right');
+    detector.update(pose(0), calibration());
+    const snapshot = () => ({ left: counters(0), right: detector.diagnostics }) satisfies Readonly<Record<Hand, PunchDiagnostics>>;
+    recorder.recordDetectorCounters(snapshot(), 100, 100);
+    detector.reset();
+    recorder.recordDetectorCounters(snapshot(), 110, 110);
+
+    const recording = JSON.parse(recorder.serialize(120)) as BoxingTraceRecording;
+    const right = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'right');
+    expect(right).toHaveLength(2);
+    expect(right[1]).toMatchObject({
+      epoch: 0,
+      counters: { confirmed: 0, resets: 1, resetsWithPendingPunch: 0 },
+    });
   });
 });

@@ -14,6 +14,7 @@ const games = vi.hoisted(() => [] as {
   onLeadHand?: (hand: Hand) => void;
   onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
   updateHud?: (state: GameHudState) => void;
+  onKey: (key: string) => void;
   disposed: boolean;
 }[]);
 const released = vi.hoisted(() => [] as string[]);
@@ -22,11 +23,11 @@ vi.mock('../src/games/boxing/BoxingGame', () => ({
   BoxingGame: class {
     private readonly record: (typeof games)[number];
     constructor(_canvas: unknown, updateHud: (state: GameHudState) => void, _audio: unknown, _rng: unknown, options: { onLeadHand?: (hand: Hand) => void; onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void }) {
-      this.record = { onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, disposed: false };
+      this.record = { onLeadHand: options.onLeadHand, onDiagnosticEvent: options.onDiagnosticEvent, updateHud, onKey: vi.fn(), disposed: false };
       games.push(this.record);
     }
     dispose(): void { this.record.disposed = true; }
-    onKey(): void {}
+    onKey(key: string): void { this.record.onKey(key); }
     onKeyUp(key: string): void { released.push(key); }
   },
 }));
@@ -111,4 +112,28 @@ it('releases the held duck key when the window loses focus', async () => {
   window.dispatchEvent(new Event('blur'));
   expect(released).toContain('c');
   await act(async () => { root.unmount(); });
+});
+
+it('forwards boxing keys when focus returns to the play surface', async () => {
+  games.length = 0;
+  const stage = document.createElement('section');
+  stage.className = 'stage';
+  stage.tabIndex = -1;
+  document.body.appendChild(stage);
+  const root = createRoot(stage);
+
+  try {
+    await act(async () => {
+      root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>);
+    });
+    await vi.waitFor(() => expect(games).toHaveLength(1));
+    stage.focus();
+    await act(async () => {
+      stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', bubbles: true }));
+    });
+    expect(games[0]!.onKey).toHaveBeenCalledWith('E');
+  } finally {
+    await act(async () => root.unmount());
+    stage.remove();
+  }
 });

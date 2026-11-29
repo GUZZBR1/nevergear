@@ -119,6 +119,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   const [boxingTraceActive] = useState(() => boxingTraceEnabled());
   const boxingTraceActiveRef = useRef(boxingTraceActive);
   boxingTraceActiveRef.current = boxingTraceActive;
+  const stageRef = useRef<HTMLElement>(null);
   // Only `npm run auto-upgrade` offers it, and the player still has to turn it on.
   const autoUpgradeOffered = import.meta.env.DEV && import.meta.env.VITE_AUTO_UPGRADE === '1';
   const [autoUpgrade, setAutoUpgrade] = useState(false);
@@ -630,7 +631,12 @@ export default function App({ exit }: { exit?: ReactNode }) {
 
   const menu = inHandMenu(screen);
 
-  return <div className="stage">
+  return <section
+    className="stage"
+    ref={stageRef}
+    tabIndex={-1}
+    aria-label={screen === 'play' ? tr('Área do jogo', 'Game area') : tr('Área principal', 'Main area')}
+  >
     {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} onBoxingDiagnosticEvent={boxingTraceActive ? onBoxingDiagnosticEvent : undefined} />}
     {screen === 'home' && (
       <HomeMenu
@@ -669,7 +675,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     {screen === 'play' && <div className="hud-dock">
       <button type="button" className="dock-btn" onClick={exitGame}>{ironResults ? tr('‹ Sair do Iron Man', '‹ Leave Iron Man') : tr('‹ Menu', '‹ Menu')}</button>
       <button type="button" className="dock-btn round" onClick={toggleMute} title={muted ? tr('Áudio desligado', 'Audio off') : tr('Áudio ligado', 'Audio on')}>{muted ? '×' : '♫'}</button>
-      {boxingTraceActive && sport === 'boxing' && <button type="button" className="dock-btn" onClick={saveBoxingTrace} title={tr('Baixa localmente os últimos 20 s de eventos do boxe, sem poses ou fotos', 'Downloads the last 20 s of boxing events locally, without poses or photos')}>{tr('Salvar trace', 'Save trace')}</button>}
+      {boxingTraceActive && sport === 'boxing' && <button type="button" className="dock-btn" onClick={(event) => {
+        saveBoxingTrace();
+        // Pointer exports return focus to gameplay; keyboard activation keeps its visible button focus.
+        if (event.detail > 0) stageRef.current?.focus({ preventScroll: true });
+      }} title={tr('Baixa localmente os últimos 20 s de eventos do boxe, sem poses ou fotos', 'Downloads the last 20 s of boxing events locally, without poses or photos')}>{tr('Salvar trace', 'Save trace')}</button>}
       {autoUpgradeOffered && <button type="button" className="dock-btn" aria-pressed={autoUpgrade} onClick={() => setAutoUpgrade((on) => !on)} title={tr('Envia os pontos do corpo de cada rodada ou ponto para a IA do terminal', "Sends each round's or point's body points to the terminal AI")}>{autoUpgrade ? tr('● Auto aprimoramento', '● Auto improve') : tr('○ Auto aprimoramento', '○ Auto improve')}</button>}
     </div>}
 
@@ -690,5 +700,5 @@ export default function App({ exit }: { exit?: ReactNode }) {
     {showPerf && <PerfMeter videoRef={videoRef} poseFrames={poseFramesRef} poseDelay={poseDelayRef} />}
     {veil}
     {splash && <NevergearSplash onDone={endSplash} />}
-  </div>;
+  </section>;
 }

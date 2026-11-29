@@ -3,7 +3,7 @@ import type { PunchDiagnostics } from '../../kinematics/punchDetector';
 import type { PunchSuppressionDiagnostic } from '../../kinematics/actionPipeline';
 import type { BoxingDiagnosticEvent } from '../../games/boxing/boxingDiagnostics';
 
-export const BOXING_TRACE_SCHEMA_VERSION = 1;
+export const BOXING_TRACE_SCHEMA_VERSION = 2;
 export const BOXING_TRACE_WINDOW_MS = 20_000;
 export const BOXING_TRACE_MAX_EVENTS = 512;
 
@@ -58,6 +58,8 @@ const COUNTER_KEYS = [
   'missingTravel',
   'sampleGaps',
   'invalidSamples',
+  'resets',
+  'resetsWithPendingPunch',
 ] as const satisfies readonly (keyof PunchDiagnostics)[];
 
 type CounterKey = (typeof COUNTER_KEYS)[number];
@@ -153,7 +155,7 @@ export class BoxingTraceRecorder {
     });
   }
 
-  /** Emits only on changes, and marks a new epoch when detector counters reset mid-run. */
+  /** Emits only on changes; epoch records an explicit rollback of diagnostic counters. */
   recordDetectorCounters(
     diagnostics: Readonly<Record<Hand, PunchDiagnostics>>,
     observedAtMs: number,

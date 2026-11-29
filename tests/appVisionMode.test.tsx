@@ -123,6 +123,64 @@ it('switches the camera back to hand tracking when play exits to the channel men
   }
 });
 
+it('returns focus to boxing after a pointer trace export and keeps keyboard activation focused', async () => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const originalLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const createObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  window.history.replaceState(null, '', '/?boxingTrace=1');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:boxing-trace') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    const click = async (text: string) => {
+      const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+      expect(button, text).toBeDefined();
+      await act(async () => { button!.click(); });
+    };
+
+    await click('Boxe');
+    await click('Boxe');
+    await click('Jogar');
+
+    const saveButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Salvar trace');
+    const stage = container.querySelector<HTMLElement>('.stage');
+    expect(saveButton).toBeDefined();
+    expect(stage).toBeDefined();
+    expect(stage?.tagName).toBe('SECTION');
+    expect(stage?.getAttribute('aria-label')).toBe('Área do jogo');
+
+    saveButton!.focus();
+    await act(async () => {
+      saveButton!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    expect(document.activeElement).toBe(stage);
+
+    saveButton!.focus();
+    await act(async () => {
+      saveButton!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    });
+    expect(document.activeElement).toBe(saveButton);
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    anchorClick.mockRestore();
+    window.matchMedia = originalMatchMedia;
+    window.history.replaceState(null, '', originalLocation);
+    if (createObjectURLDescriptor) Object.defineProperty(URL, 'createObjectURL', createObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeObjectURLDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});
+
 
 it('runs the three Iron Man stages in order, shows the summary, and discards a cancelled challenge', async () => {
   window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;

@@ -58,7 +58,7 @@ function start(options: BoxingGameOptions = {}) {
   return { game, run, read, setMatch };
 }
 
-function punch(peakTimestampMs: number): SportActionEvent {
+function punch(peakTimestampMs: number): Extract<SportActionEvent, { type: 'punch' }> {
   return {
     id: 1, timestampMs: peakTimestampMs, confidence: 1, trackingState: 'tracked', source: 'cv',
     type: 'punch', hand: 'right', power01: 1, peakTimestampMs, onsetTimestampMs: peakTimestampMs - 100,
@@ -300,8 +300,8 @@ describe('BoxingGame', () => {
 });
 
 /** Dodges the first punch (impact ~1650 ms, resolved ~1800 ms) and leaves the fight just after it. */
-function dodgeFirst() {
-  const fight = start();
+function dodgeFirst(options: BoxingGameOptions = {}) {
+  const fight = start(options);
   fight.run(1);
   fight.game.setDodgeZone(1);
   fight.run(0.85);
@@ -315,6 +315,33 @@ describe('BoxingGame counter window', () => {
     expect(read()).toMatchObject({ label: '100 × 82', feedback: { text: 'CONTRA-ATAQUE!' } });
     game.onAction(punch(wallMs));
     expect(read()).toMatchObject({ label: '100 × 70', feedback: { text: 'EM CHEIO!' } });
+  });
+
+  it('gives a same-frame one-two bonus to the earlier physical peak', () => {
+    const diagnostics: BoxingDiagnosticEvent[] = [];
+    const { game } = dodgeFirst({ onDiagnosticEvent: (event) => diagnostics.push(event) });
+    const event = (id: number, hand: 'left' | 'right', power01: number, peakTimestampMs: number): SportActionEvent => ({
+      ...punch(peakTimestampMs),
+      id,
+      timestampMs: wallMs,
+      hand,
+      power01,
+      onsetTimestampMs: peakTimestampMs - 120,
+    });
+
+    game.onAction(event(1, 'left', 0.625, wallMs - 53));
+    game.onAction(event(2, 'right', 1, wallMs - 20));
+
+    const verdicts = diagnostics.filter((entry) => entry.type === 'verdict');
+    expect(verdicts.map((entry) => entry.type === 'verdict' && {
+      hand: entry.hand,
+      damage: entry.damage,
+      counter: entry.counter,
+    })).toEqual([
+      { hand: 'left', damage: 14, counter: true },
+      { hand: 'right', damage: 12, counter: false },
+    ]);
+    game.dispose();
   });
 
   it('goes through the guard while the window lasts, and not after it', () => {
@@ -1177,6 +1204,20 @@ describe('BoxingGame rejected punches in a fight', () => {
     run(0.1);
     game.onAction(rejected('torso-motion'));
     expect(read().feedback).toMatchObject({ text: 'TRONCO EM MOVIMENTO · REPITA FIRME', kind: 'bad' });
+    game.dispose();
+  });
+
+  it.each([
+    ['pt', 'extension', 'NÃO CONTOU · ESTIQUE MAIS'],
+    ['en', 'reach', 'NOT COUNTED · REACH FARTHER'],
+    ['en', 'extension', 'NOT COUNTED · EXTEND MORE'],
+    ['en', 'torso-motion', 'KEEP YOUR TORSO STEADY · TRY AGAIN'],
+  ] as const)('shows the %s translation for a %s rejection', (language, reason, text) => {
+    const { game, run, read } = start();
+    run(0.1);
+    game.setLanguage(language);
+    game.onAction(rejected(reason));
+    expect(read().feedback).toMatchObject({ text, kind: 'bad' });
     game.dispose();
   });
 });

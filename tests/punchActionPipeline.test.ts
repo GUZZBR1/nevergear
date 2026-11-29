@@ -176,6 +176,33 @@ describe('punch onset between the arms', () => {
 });
 
 describe('punch echo across frames', () => {
+  it('orders same-frame one-two confirmations by peak time after echo arbitration', () => {
+    const pipeline = new ActionPipeline();
+    const confirmations: Extract<SportActionEvent, { type: 'punch' }>[] = [];
+    const extensionAt = (time: number, start: number, duration: number, travel: number) => {
+      if (time < start) return 0;
+      if (time < start + duration) return ((time - start) / duration) * travel;
+      if (time < 540) return travel;
+      return Math.max(0, travel * (1 - (time - 540) / 150));
+    };
+
+    for (let time = 0; time <= 900; time += 33) {
+      const right = rightArm(time, extensionAt(time, 450, 90, 1));
+      const left = rightArm(time, extensionAt(time, 300, 240, 0.75)).worldLandmarks;
+      const world = [...right.worldLandmarks];
+      for (const [from, to] of [[14, 13], [16, 15]] as const) world[to] = { ...left[from]!, x: world[11]!.x };
+      const punches = pipeline.update({ ...right, worldLandmarks: world }, calibration()).events
+        .filter((event): event is Extract<SportActionEvent, { type: 'punch' }> => event.type === 'punch');
+      if (punches.length > 1) confirmations.push(...punches);
+    }
+
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations[0]!.peakTimestampMs).toBeLessThan(confirmations[1]!.peakTimestampMs);
+    expect(confirmations[0]!.measurement?.netDisplacement).toBeLessThan(confirmations[1]!.measurement?.netDisplacement ?? 0);
+    expect(confirmations[0]!.id).toBeLessThan(confirmations[1]!.id);
+    expect(confirmations.map(({ hand }) => hand)).toEqual(['left', 'right']);
+  });
+
   it('counts one punch when the weaker arm confirms a frame before the other', () => {
     const pipeline = new ActionPipeline();
     const hands: string[] = [];

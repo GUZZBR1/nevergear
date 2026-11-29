@@ -15,8 +15,8 @@ try {
   process.exit(2);
 }
 
-if (trace?.schemaVersion !== 1 || trace?.sport !== 'boxing' || !Array.isArray(trace?.events)) {
-  console.error('Unsupported boxing trace: expected schemaVersion 1, sport "boxing", and an events array.');
+if (![1, 2].includes(trace?.schemaVersion) || trace?.sport !== 'boxing' || !Array.isArray(trace?.events)) {
+  console.error('Unsupported boxing trace: expected schemaVersion 1 or 2, sport "boxing", and an events array.');
   process.exit(2);
 }
 
@@ -43,7 +43,13 @@ function printCounts(label, entries) {
 function percentile(values, fraction) {
   if (!values.length) return undefined;
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length - 1) * fraction))];
+  // Linear interpolation over the ordered sample (R-7), including the mean of even medians.
+  const index = (sorted.length - 1) * fraction;
+  const lowerIndex = Math.floor(index);
+  const upperIndex = Math.ceil(index);
+  const lower = sorted[lowerIndex];
+  const upper = sorted[upperIndex];
+  return lower + (upper - lower) * (index - lowerIndex);
 }
 
 function printLatency(label, values) {
@@ -107,12 +113,12 @@ const resolvedWithoutImpact = verdicts.filter(
   (verdict) => ['hit', 'blocked'].includes(verdict.outcome) && !impactKeys.has(correlationKey(verdict)),
 ).length;
 
-const epochs = new Map();
+const counterEpochs = new Map();
 const latestCounters = new Map();
 for (const event of detectorEvents) {
   if (!Number.isInteger(event.epoch)) continue;
   const key = event.hand;
-  epochs.set(key, Math.max(epochs.get(key) ?? 0, event.epoch));
+  counterEpochs.set(key, Math.max(counterEpochs.get(key) ?? 0, event.epoch));
   latestCounters.set(key, event.counters);
 }
 
@@ -135,10 +141,18 @@ printCounts(
   'Game verdicts',
   countBy(verdicts, (event) => `${event.outcome}${event.reason ? `/${event.reason}` : ''}`),
 );
-printCounts(
-  'Detector resets by hand',
-  [...epochs].filter(([, count]) => count > 0),
-);
+printCounts('Diagnostic counter epochs', [...counterEpochs].filter(([, count]) => count > 0));
+if (trace.schemaVersion === 1) {
+  console.log('Detector resets by hand: unavailable in schema version 1');
+} else if (latestCounters.size === 0) {
+  console.log('Detector resets by hand: unavailable (no detector snapshots)');
+} else {
+  printCounts('Detector resets by hand', [...latestCounters].map(([hand, counters]) => [hand, counters.resets ?? 0]));
+  printCounts(
+    'Resets with pending punches by hand',
+    [...latestCounters].map(([hand, counters]) => [hand, counters.resetsWithPendingPunch ?? 0]),
+  );
+}
 for (const [hand, counters] of latestCounters) {
   console.log(
     `Latest ${hand} detector counters: onsets=${counters.onsets} (speed-only=${counters.onsetSpeedOnly}, ` +
