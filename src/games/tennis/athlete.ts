@@ -143,7 +143,7 @@ export function createAthlete(shirt: number, facing: number) {
         // Ready: racket drawn back on the side the ball is coming to, forehand open, backhand across,
         // its head tipped up so the face shows from behind.
         const back = 1.35 * ready;
-        if (ready !== 0) handTarget.set(racketSide * Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
+        if (ready !== 0) handTarget.set(Math.sin(back) * 0.72, 0.4, -Math.cos(back) * 0.72);
         else handTarget.set(racketSide * 0.46, 0.2, -0.06);
         const settle = (current: number, target: number) => expDamp(current, target, SETTLE_RATE, dtS);
         torso.rotation.set(lean, settle(torso.rotation.y, -ready * 0.55), bank);

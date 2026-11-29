@@ -46,4 +46,14 @@ describe('tennis athlete motion', () => {
     expect(tossArm.position.x).toBeGreaterThan(0);
     expect(tossArm.position.y).toBeCloseTo(1.45, 5);
   });
+
+  it.each([-1, 1] as const)('readies a left-handed racket on the side of the incoming ball (%i)', (incomingSide) => {
+    const athlete = createAthlete(0xffffff, 0);
+    const racketArm = athlete.grips.left.parent as THREE.Group;
+    for (let frame = 0; frame < 90; frame += 1) {
+      athlete.animate(0, 0, 1, 1, incomingSide, undefined, 0, FRAME_S, 0.6, 'left');
+    }
+
+    expect(Math.sign(racketArm.position.x)).toBe(incomingSide);
+  });
 });

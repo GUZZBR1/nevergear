@@ -105,7 +105,7 @@ const TENNIS_TEXT_EN: Readonly<Record<string, string>> = {
   '✔ SAQUE': '✔ SERVE',
   'OUTRO LADO!': 'OTHER SIDE!',
   'LANCE A BOLA PRIMEIRO!': 'TOSS THE BALL FIRST!',
-  'USE A MÃO LIVRE!': 'USE YOUR FREE HAND!',
+  'ABAIXE A MÃO E LEVANTE DE NOVO!': 'LOWER YOUR HAND AND LIFT AGAIN!',
   'PRONTO! VAMOS JOGAR': "READY! LET'S PLAY",
   'LANCE A BOLA COM UMA MÃO': 'TOSS THE BALL WITH ONE HAND',
   'TOSS PERDIDO — TENTE DE NOVO': 'MISSED TOSS — TRY AGAIN',
@@ -621,13 +621,13 @@ export class TennisGame {
     }
     const raisedNow = hand !== this.tutorialHand;
     this.tutorialHand = hand;
-    // In the serve, the racket arm goes up for the stroke too: only before the toss is it a mistake.
-    if (raisedNow && hand === this.tutorial!.racketHand && (step === 'toss' || (step === 'serve' && !this.tutorial!.tossed))) {
-      this.setFeedback('USE A MÃO LIVRE!', 'bad');
-    }
     const lifted = this.tossArmed;
     this.tossArmed = false;
-    if (!lifted || !this.tutorial!.toss(hand)) return;
+    if (!lifted) {
+      if (raisedNow) this.setFeedback('ABAIXE A MÃO E LEVANTE DE NOVO!', 'neutral');
+      return;
+    }
+    if (!this.tutorial!.toss(hand)) return;
     this.tutorialTossAtMs = this.lastSimulationTimeMs;
     this.tossedWith = hand;
     this.serveTossHand = hand;
@@ -1596,7 +1596,7 @@ export class TennisGame {
     const serving = this.phase.kind === 'player-serve' ? (this.holdingServe(this.lastSimulationTimeMs) ? 'hold' : 'toss') : undefined;
     const struck = this.serveStroke && this.swingAnimT < 1;
     const avatarRacketHand = this.tutorial?.step === 'serve'
-      ? oppositeHand(this.tossedWith ?? this.serveTossHand)
+      ? this.tutorial.serveRacketHand
       : this.tutorial
         ? this.tutorial.racketHand
         : (playerServing || struck)

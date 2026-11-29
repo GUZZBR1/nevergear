@@ -10,6 +10,7 @@ const DEFAULT_TRAVEL = 1.9;
 
 type Side = 'forehand' | 'backhand';
 export type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
+const oppositeHand = (hand: Hand): Hand => hand === 'left' ? 'right' : 'left';
 
 const STEPS: readonly { kind: StepKind; needed: number; title: { pt: string; en: string }; hint: { pt: string; en: string } }[] = [
   { kind: 'swings', needed: 3, title: { pt: 'Dê 3 raquetadas', en: 'Swing the racket 3 times' }, hint: { pt: 'Mostre o braço inteiro e bata de um lado ao outro', en: 'Show your whole arm and swing from side to side' } },
@@ -43,6 +44,10 @@ export class TennisTutorial {
     const fromServes = this.majorityHand(this.serveHands);
     return fromServes ?? this.majorityHand(this.hands) ?? 'right';
   }
+  /** A live serve toss switches the guide and avatar to the opposite striking hand. */
+  get serveRacketHand(): Hand {
+    return this.tossedWith ? oppositeHand(this.tossedWith) : this.racketHand;
+  }
 
   /** Most of this player's stroke length, never stricter than the default nor loose enough to misfire. */
   get strokeTravel(): number {
@@ -67,11 +72,12 @@ export class TennisTutorial {
     const cue = step.kind === 'swings' ? 'swing-forehand'
       : step.kind === 'other-side' ? (this.usualSide === 'forehand' ? 'swing-backhand' : 'swing-forehand')
       : step.kind;
+    const guideHand = step.kind === 'serve' ? this.serveRacketHand : this.racketHand;
     return {
       title: step.title[this.language],
       detail: `${this.count} ${this.language === 'en' ? 'of' : 'de'} ${step.needed}${this.idleS >= HINT_AFTER_S ? ` · ${step.hint[this.language]}` : ''}`,
       cue,
-      mirror: this.racketHand === 'left',
+      mirror: guideHand === 'left',
       tone: step.kind === 'toss' || step.kind === 'serve' ? 'timing' : 'attack',
     };
   }

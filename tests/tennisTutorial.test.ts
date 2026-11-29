@@ -32,6 +32,25 @@ describe('tennis warm-up', () => {
     expect(tutorial.text.mirror).toBe(true);
   });
 
+  it('mirrors the live serve guide to the hand opposite the current toss', () => {
+    const tutorial = new TennisTutorial();
+    for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.toss();
+    tutorial.toss();
+
+    expect(tutorial.racketHand).toBe('right');
+    expect(tutorial.text.mirror).toBe(false);
+    expect(tutorial.toss('right')).toBe(true);
+    expect(tutorial.serveRacketHand).toBe('left');
+    expect(tutorial.text.mirror).toBe(true);
+
+    tutorial.missToss();
+    expect(tutorial.toss('right')).toBe(true);
+    expect(tutorial.text.mirror).toBe(true);
+  });
+
   it('walks through the four steps as the movements are recognised', () => {
     const tutorial = new TennisTutorial();
     for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand'));

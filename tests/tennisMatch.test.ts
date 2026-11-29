@@ -1077,11 +1077,12 @@ it('says what was wrong with a warm-up movement instead of ignoring it', () => {
     swing('backhand');
     swing('backhand');
     game.setTossHand('right');
-    expect(state.feedback?.text).toBe('USE A MÃO LIVRE!');
-    for (let i = 0; i < 2; i += 1) {
-      game.setTossHand(undefined);
-      game.setTossHand('left');
-    }
+    expect(state.feedback?.text).toBe('ABAIXE A MÃO E LEVANTE DE NOVO!');
+    game.setTossHand(undefined);
+    game.setTossHand('right');
+    expect(state.feedback?.text).toBe('✔ LANÇAMENTO');
+    game.setTossHand(undefined);
+    game.setTossHand('left');
     game.setTossHand(undefined);
     swing('forehand');
     expect(state.feedback?.text).toBe('LANCE A BOLA PRIMEIRO!');
@@ -1274,7 +1275,7 @@ it('keeps serve and toss prompts translated through the HUD in both languages', 
     ['BATA COM A OUTRA MÃO', 'HIT WITH THE OTHER HAND'],
     ['BATA COM A RAQUETE', 'HIT WITH THE RACKET'],
     ['LANCE A BOLA PRIMEIRO!', 'TOSS THE BALL FIRST!'],
-    ['USE A MÃO LIVRE!', 'USE YOUR FREE HAND!'],
+    ['ABAIXE A MÃO E LEVANTE DE NOVO!', 'LOWER YOUR HAND AND LIFT AGAIN!'],
     ['Seu saque: lance com uma mão e bata com a outra', 'Your serve: toss with one hand, then hit with the other'],
     ['Saque do adversário…', "Opponent's serve…"],
   ] as const;
