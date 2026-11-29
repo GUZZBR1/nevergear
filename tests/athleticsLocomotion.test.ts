@@ -25,7 +25,15 @@ describe('Athletics locomotion integration', () => {
     const setEffort = vi.fn();
     (game as unknown as { race: { setEffort: typeof setEffort } }).race = { setEffort };
     game.setLocomotion(reading());
-    expect(setEffort).toHaveBeenCalledWith(0.82, 1000);
+    expect(setEffort).toHaveBeenCalledWith(0.82, 1000, { warmupEligible: true, normalized01: true });
+  });
+
+  it('marks walking as race input but not sprint warm-up evidence', () => {
+    const game = Object.create(AthleticsGame.prototype) as AthleticsGame;
+    const setEffort = vi.fn();
+    (game as unknown as { race: { setEffort: typeof setEffort } }).race = { setEffort };
+    game.setLocomotion(reading({ gait: 'walk', intensity01: 0.43 }));
+    expect(setEffort).toHaveBeenCalledWith(0.43, 1000, { warmupEligible: false, normalized01: true });
   });
 
   it('expires stale locomotion for animation after the input coasting window', () => {

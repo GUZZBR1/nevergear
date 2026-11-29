@@ -11,8 +11,9 @@ function drive(frameAt: (t: number) => ReturnType<typeof pose>, seconds = 6) {
 }
 
 function walking(t: number) {
-  const hz = 110 / 60;
-  return poseWithHipBounce(t, 0.0015 * Math.sin(2 * Math.PI * hz * t / 1000), undefined, 0.018 * Math.sin(2 * Math.PI * hz * t / 1000));
+  const stepHz = 110 / 60;
+  const strideHz = stepHz / 2;
+  return poseWithHipBounce(t, 0.0015 * Math.sin(2 * Math.PI * stepHz * t / 1000), undefined, 0.018 * Math.sin(2 * Math.PI * strideHz * t / 1000));
 }
 
 function running(t: number, armPump = 0.12) {
@@ -57,7 +58,10 @@ describe('athletics locomotion intensity scale', () => {
         nextPoseAt += 67;
         const moving = race.phase === 'warmup' || race.phase === 'countdown' || race.phase === 'racing';
         const out = pipeline.update(moving ? running(wallMs) : pose(wallMs));
-        race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs);
+        race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs, {
+          warmupEligible: out.locomotion.gait === 'run',
+          normalized01: true,
+        });
       }
       race.step(1 / 60, wallMs);
       if (race.phase === 'finished') break;
@@ -65,6 +69,24 @@ describe('athletics locomotion intensity scale', () => {
     expect(race.retries).toBe(0);
     expect(race.phase).toBe('finished');
     expect(race.finishS).toBeDefined();
+  });
+
+
+  it('does not calibrate the sprint reference from walking locomotion', () => {
+    const pipeline = new ActionPipeline();
+    const race = new Race(100);
+    race.setFraming(undefined, false);
+    for (let step = 0; step < 60 * 8; step += 1) {
+      const wallMs = step * (1000 / 60);
+      const out = pipeline.update(walking(wallMs));
+      race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs, {
+        warmupEligible: out.locomotion.gait === 'run',
+        normalized01: true,
+      });
+      race.step(1 / 60, wallMs);
+    }
+    expect(race.retries).toBeGreaterThan(0);
+    expect(race.phase).toBe('warmup');
   });
 
 });

@@ -171,7 +171,10 @@ export class AthleticsGame {
   setLocomotion(reading: LocomotionReading): void {
     if (this.latestLocomotion && reading.measuredAtMs < this.latestLocomotion.measuredAtMs) return;
     this.latestLocomotion = reading;
-    this.race.setEffort(reading.intensity01, reading.measuredAtMs);
+    this.race.setEffort(reading.intensity01, reading.measuredAtMs, {
+      warmupEligible: reading.gait === 'run',
+      normalized01: true,
+    });
   }
 
   setFraming(advice: string | undefined, handsHidden?: boolean): void { this.race.setFraming(advice, handsHidden); }

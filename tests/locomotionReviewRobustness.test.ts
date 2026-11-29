@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { Race, HEADROOM } from '../src/games/athletics/race';
+import { ArmCadenceTracker } from '../src/kinematics/armCadence';
+import { ActionPipeline } from '../src/kinematics/actionPipeline';
+import { pose, poseWithHipBounce } from './fixtures/syntheticPose';
+
+function withArmDepth(snapshot: ReturnType<typeof pose>, t: number, periodMs: number, amplitudeM = 0.14) {
+  const world = snapshot.worldLandmarks.map((point) => ({ ...point }));
+  const phase = (2 * Math.PI * t) / periodMs;
+  const left = amplitudeM * Math.sin(phase);
+  const right = -left;
+  for (const [index, z] of [[13, left], [14, right], [15, left * 1.15], [16, right * 1.15]] as const) {
+    world[index] = { ...world[index]!, z, visibility: 0.95, presence: 0.95 };
+  }
+  return { ...snapshot, worldLandmarks: world };
+}
+
+function runningFrame(t: number, spm = 175) {
+  const hz = spm / 60;
+  return withArmDepth(poseWithHipBounce(t, 0.016 * Math.sin((2 * Math.PI * hz * t) / 1000)), t, 500);
+}
+
+function walkingFrame(t: number, spm = 110) {
+  const stepHz = spm / 60;
+  const strideHz = stepHz / 2;
+  return withArmDepth(poseWithHipBounce(
+    t,
+    0.0015 * Math.sin((2 * Math.PI * stepHz * t) / 1000),
+    undefined,
+    0.018 * Math.sin((2 * Math.PI * strideHz * t) / 1000),
+  ), t, 500);
+}
+
+function driveTransition() {
+  const pipeline = new ActionPipeline();
+  const readings = [];
+  for (let t = 0; t <= 9000; t += 33) {
+    readings.push(pipeline.update(t < 4000 ? runningFrame(t) : walkingFrame(t)).locomotion);
+  }
+  return readings;
+}
+
+function driveWarmup(effort: number, options?: { warmupEligible?: boolean; normalized01?: boolean }) {
+  const race = new Race(100);
+  race.setFraming(undefined, false);
+  for (let step = 0; step < 60 * 8; step += 1) {
+    const wallMs = step * (1000 / 60);
+    race.setEffort(effort, wallMs, options);
+    race.step(1 / 60, wallMs);
+  }
+  return race;
+}
+
+describe('review robustness: arm-depth cadence boundaries', () => {
+  it('measures a synthetic 500 ms arm cycle as 240 spm', () => {
+    const tracker = new ArmCadenceTracker();
+    let measurement = tracker.update(withArmDepth(pose(0), 0, 500));
+    for (let t = 33; t <= 3000; t += 33) measurement = tracker.update(withArmDepth(pose(t), t, 500));
+    expect(measurement.confidence01).toBeGreaterThan(0.45);
+    expect(measurement.cadenceSpm).toBeGreaterThan(220);
+    expect(measurement.cadenceSpm).toBeLessThan(260);
+  });
+
+  it('rejects world-only arm oscillation when the image elbows are cropped', () => {
+    const tracker = new ArmCadenceTracker();
+    const cropped = (t: number) => {
+      const base = withArmDepth(pose(t), t, 500);
+      const landmarks = base.landmarks.map((point) => ({ ...point }));
+      for (const index of [13, 14, 15, 16]) landmarks[index] = { ...landmarks[index]!, y: 1.02, visibility: 0.95, presence: 0.95 };
+      return { ...base, landmarks };
+    };
+    let measurement = tracker.update(cropped(0));
+    for (let t = 33; t <= 3000; t += 33) measurement = tracker.update(cropped(t));
+    expect(measurement.cadenceSpm).toBe(0);
+    expect(measurement.confidence01).toBe(0);
+  });
+
+  it('lets walking pace take the runner out of run even when fast arm pumping continues', () => {
+    const readings = driveTransition();
+    const settled = readings.at(-1)!;
+    expect(settled.gait).toBe('walk');
+    expect(settled.cadenceSpm).toBeLessThan(140);
+    expect(settled.intensity01).toBeLessThan(0.55);
+  });
+
+  it('decays locomotion effort through a torso blackout instead of holding it flat', () => {
+    const pipeline = new ActionPipeline();
+    for (let t = 0; t <= 4000; t += 33) pipeline.update(runningFrame(t));
+    const active = pipeline.update(runningFrame(4033)).locomotion.intensity01;
+    const hidden = (t: number) => pose(t, { hiddenLandmarks: [11, 12] });
+    const blackedOut = [];
+    for (let t = 4066; t <= 4533; t += 33) blackedOut.push(pipeline.update(hidden(t)).locomotion.intensity01);
+    expect(active).toBeGreaterThan(0.55);
+    expect(blackedOut[0]!).toBeLessThan(active * 0.95);
+    expect(blackedOut.at(-1)!).toBeLessThan(active * 0.25);
+  });
+});
+
+describe('review robustness: race calibration input semantics', () => {
+  it('does not let locomotion samples marked as walking satisfy sprint warm-up', () => {
+    const race = driveWarmup(0.43, { warmupEligible: false, normalized01: true });
+    expect(race.retries).toBeGreaterThan(0);
+    expect(race.phase).toBe('warmup');
+  });
+
+  it('keeps top speed reachable after a strong bounded warm-up', () => {
+    const race = driveWarmup(0.99, { warmupEligible: true, normalized01: true });
+    expect(race.reference).toBeLessThanOrEqual(1 / HEADROOM + 1e-9);
+    race.setEffort(1, 9000, { warmupEligible: true, normalized01: true });
+    expect(race.effort01).toBe(1);
+  });
+});

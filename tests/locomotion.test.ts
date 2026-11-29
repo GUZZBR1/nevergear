@@ -14,12 +14,13 @@ function harness() {
 }
 
 function walkingFrame(t: number, spm = 110) {
-  const hz = spm / 60;
+  const stepHz = spm / 60;
+  const strideHz = stepHz / 2;
   return poseWithHipBounce(
     t,
-    0.0015 * Math.sin((2 * Math.PI * hz * t) / 1000),
+    0.0015 * Math.sin((2 * Math.PI * stepHz * t) / 1000),
     undefined,
-    0.018 * Math.sin((2 * Math.PI * hz * t) / 1000),
+    0.018 * Math.sin((2 * Math.PI * strideHz * t) / 1000),
   );
 }
 
@@ -46,6 +47,8 @@ describe('locomotion analyzer', () => {
     expect(settledRun.cadenceSpm).toBeGreaterThan(145);
     expect(settledRun.intensity01).toBeGreaterThan(0.55);
     expect(settledWalk.intensity01).toBeLessThan(settledRun.intensity01);
+    expect(settledWalk.cadenceSpm).toBeGreaterThan(90);
+    expect(settledWalk.cadenceSpm).toBeLessThan(130);
   });
 
   it('settles a still player to zero intensity', () => {

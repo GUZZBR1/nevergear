@@ -82,6 +82,8 @@ const STEP_CORRECTION = 0.35;
 /** One or two bad frames must not falsify a fresh cadence measurement into zero. */
 const CADENCE_MEASUREMENT_COAST_MS = 400;
 const ARM_MEASUREMENT_MIN_CONFIDENCE = 0.45;
+/** Prediction may bridge a stride, but unobserved effort fades quickly instead of staying flat. */
+const MEASUREMENT_FRESHNESS_HALF_LIFE_MS = 150;
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -121,14 +123,16 @@ export class LocomotionAnalyzer {
     const torsoCadence = this.cadenceTracker.update(sample, nowMs, suspend);
     const armCadence = this.armCadenceTracker.update(snapshot, nowMs);
     const cadence = this.fuseCadence(torsoCadence, armCadence, nowMs, sample !== undefined);
+    const measurementAgeMs = sample || this.lastMeasuredAtMs === undefined ? 0 : Math.max(0, nowMs - this.lastMeasuredAtMs);
+    const freshness01 = 0.5 ** (measurementAgeMs / MEASUREMENT_FRESHNESS_HALF_LIFE_MS);
     this.updateGait(cadence, nowMs);
-    this.updatePhase(cadence, nowMs);
+    this.updatePhase(cadence, nowMs, freshness01);
 
     const measured = this.measureForm(sample, snapshot, nowMs);
     const form = measured.form;
     const cadence01 = speedFromCadence(cadence.cadenceSpm);
     const formPower01 = 0.45 * form.verticalBounce01 + 0.35 * form.armSwing01 + 0.2 * form.kneeLift01;
-    const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01));
+    const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01) * freshness01);
     const cadenceConfidence01 = cadence.cadenceSpm <= 0 ? 0 : clamp01(cadence.measurementConfidence01);
 
     return {
@@ -179,7 +183,12 @@ export class LocomotionAnalyzer {
       };
     }
     const somaticEvidence = torso.running || torso.evidence.walking || sustainedSomatic;
+    // A measured walk is explicit low-cadence evidence. Arm rhythm may corroborate a current run,
+    // but it must not override walking merely because the player keeps pumping fast with the arms.
+    const explicitWalk = torso.measurementSource === 'walk';
+    const currentRunEvidence = torso.evidence.somatic || torso.evidence.periodic || torso.evidence.knee;
     const armUsable = somaticEvidence
+      && (!explicitWalk || currentRunEvidence)
       && arm.cadenceSpm > 0
       && arm.confidence01 >= ARM_MEASUREMENT_MIN_CONFIDENCE;
 
@@ -340,14 +349,14 @@ export class LocomotionAnalyzer {
     this.gait = gait;
   }
 
-  private updatePhase(cadence: CadenceResult, nowMs: number): void {
+  private updatePhase(cadence: CadenceResult, nowMs: number, freshness01 = 1): void {
     const previousAt = this.phaseAtMs;
     const dtMs = previousAt === undefined ? 0 : Math.max(0, nowMs - previousAt);
     this.phaseAtMs = nowMs;
     if (dtMs > 0) {
       if (cadence.cadenceSpm > 0) {
         const alpha = 1 - Math.exp(-dtMs / 180);
-        this.phaseRateSpm += (cadence.cadenceSpm - this.phaseRateSpm) * alpha;
+        this.phaseRateSpm += (cadence.cadenceSpm * freshness01 - this.phaseRateSpm) * alpha;
       } else {
         this.phaseRateSpm *= 0.5 ** (dtMs / PHASE_DECAY_HALF_LIFE_MS);
       }

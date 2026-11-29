@@ -1,5 +1,5 @@
 import type { PoseSnapshot } from '@nevergear/spatial-core';
-import { clamp, isFinitePoint, landmarkConfidence, median } from './math';
+import { clamp, isFinitePoint, landmarkConfidence, median, visibleImagePoint } from './math';
 import { analyzePeriodicity } from './periodicity';
 
 /**
@@ -261,6 +261,10 @@ export class ArmCadenceTracker {
     const rightElbow = world[14];
     if (!isFinitePoint(leftShoulder) || !isFinitePoint(rightShoulder) || !isFinitePoint(leftElbow) || !isFinitePoint(rightElbow)) return undefined;
     if (landmarkConfidence(leftShoulder, rightShoulder) < MIN_SHOULDER_CONFIDENCE) return undefined;
+    // World landmarks can remain confident extrapolations after a joint leaves the image. This channel
+    // measures observed arm swing, so both image elbows must be inside the frame before z is evidence.
+    if (!visibleImagePoint(snapshot.landmarks[13], MIN_ELBOW_CONFIDENCE)
+      || !visibleImagePoint(snapshot.landmarks[14], MIN_ELBOW_CONFIDENCE)) return undefined;
 
     const width = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
     if (Number.isFinite(width) && width >= MIN_SHOULDER_WIDTH && width <= MAX_SHOULDER_WIDTH) {
@@ -275,7 +279,9 @@ export class ArmCadenceTracker {
 
     const leftWrist = world[15];
     const rightWrist = world[16];
-    const wristsFinite = isFinitePoint(leftWrist) && isFinitePoint(rightWrist);
+    const wristsFinite = isFinitePoint(leftWrist) && isFinitePoint(rightWrist)
+      && visibleImagePoint(snapshot.landmarks[15], MIN_WRIST_CONFIDENCE)
+      && visibleImagePoint(snapshot.landmarks[16], MIN_WRIST_CONFIDENCE);
     const wristConfidence = wristsFinite ? landmarkConfidence(leftWrist, rightWrist) : 0;
     return {
       t: snapshot.timestampMs,

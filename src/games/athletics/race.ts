@@ -156,7 +156,7 @@ export class Race {
   private seenFor = 0;
   /** The camera reading that counts as this player's full effort. */
   reference = DEFAULT_REFERENCE;
-  private readonly warmup: number[] = [];
+  private readonly warmup: { value: number; normalized01: boolean }[] = [];
   private warmupSampleAtMs?: number;
   private warmupLastActiveAtMs?: number;
   private warmupActiveS = 0;
@@ -173,6 +173,8 @@ export class Race {
   private effort = 0;
   private effortAgeS = 0;
   private effortSampleAtMs?: number | null;
+  private effortWarmupEligible = true;
+  private effortNormalized01 = false;
 
   constructor(readonly goal: Goal = 100, rng: () => number = () => 0.5, language: Lang = 'pt') {
     this.language = language;
@@ -189,9 +191,14 @@ export class Race {
     });
   }
 
-  /** The camera's latest raw effort, which can exceed 1. */
-  setEffort(effort: number, sampleAtMs?: number | null): void {
+  /**
+   * The camera's latest effort. Legacy raw effort can exceed 1 and stays warmup-eligible; the
+   * locomotion input is normalized and carries whether the current gait is sprint calibration evidence.
+   */
+  setEffort(effort: number, sampleAtMs?: number | null, options: { warmupEligible?: boolean; normalized01?: boolean } = {}): void {
     this.effort = Number.isFinite(effort) ? Math.max(0, effort) : 0;
+    this.effortWarmupEligible = options.warmupEligible ?? true;
+    this.effortNormalized01 = options.normalized01 ?? false;
     if (sampleAtMs === null || (sampleAtMs !== undefined && !Number.isFinite(sampleAtMs))) this.effortAgeS = Infinity;
     else if (sampleAtMs === undefined || sampleAtMs !== this.effortSampleAtMs) this.effortAgeS = 0;
     this.effortSampleAtMs = sampleAtMs;
@@ -253,7 +260,12 @@ export class Race {
       if (this.warmupLeft < WARMUP_S - 2) this.sampleWarmup();
       if (this.warmupLeft <= 1e-9) {
         // Near the top of what was read, ignoring one-off spikes.
-        const peak = [...this.warmup].sort((a, b) => a - b)[Math.floor(this.warmup.length * 0.8)] ?? 0;
+        const samples = [...this.warmup].sort((a, b) => a.value - b.value);
+        const measuredPeak = samples[Math.floor(samples.length * 0.8)]?.value ?? 0;
+        const normalized01 = samples.some((sample) => sample.normalized01);
+        // A normalized input cannot exceed 1, so reserving 15% above a stronger reference would make
+        // the top unreachable. Cap only that input class; legacy raw effort keeps its >1 headroom.
+        const peak = normalized01 ? Math.min(measuredPeak, 1 / HEADROOM) : measuredPeak;
         const ready = this.warmupActiveS >= MIN_ACTIVE_WARMUP_S && peak >= MIN_TRIED_EFFORT;
         if (!ready && this.retries < WARMUP_RETRIES) {
           this.retries += 1;
@@ -305,8 +317,12 @@ export class Race {
     if (this.warmupSampleAtMs !== undefined && atMs <= this.warmupSampleAtMs) return;
     this.warmupSampleAtMs = atMs;
 
+    if (!this.effortWarmupEligible) {
+      this.warmupLastActiveAtMs = undefined;
+      return;
+    }
     const reading = this.reading;
-    this.warmup.push(reading);
+    this.warmup.push({ value: reading, normalized01: this.effortNormalized01 });
     if (reading < MIN_TRIED_EFFORT) {
       this.warmupLastActiveAtMs = undefined;
       return;

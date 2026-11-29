@@ -16,7 +16,9 @@ function neutral(): RunnerForm {
 function compare(form: RunnerForm): { plain: number[]; measured: number[] } {
   const plain = createMiiRunner();
   const measured = createMiiRunner();
-  plain.animate(1, 0.8, 0);
+  // Neutral measured form is the correct baseline: it already rescales channels away from the
+  // speed-derived legacy pose. Comparing against it isolates the channel under test.
+  plain.animate(1, 0.8, 0, 0, neutral());
   measured.animate(1, 0.8, 0, 0, form);
   const result = { plain: values(plain), measured: values(measured) };
   disposeObjectTree(plain.root);
@@ -47,13 +49,18 @@ describe('Mii runner measured form', () => {
     disposeObjectTree(neutralRunner.root);
   });
   it('falls back to speed-derived legs and arms when those channels are not visible', () => {
-    const hidden = compare({
+    const legacy = createMiiRunner();
+    const hiddenRunner = createMiiRunner();
+    legacy.animate(1, 0.8, 0);
+    hiddenRunner.animate(1, 0.8, 0, 0, {
       ...neutral(),
       kneeLift01: 0,
       armSwing01: 0,
       visibility: { torso01: 0, arms01: 0, legs01: 0 },
     });
-    expect(hidden.measured).toEqual(hidden.plain);
+    expect(values(hiddenRunner)).toEqual(values(legacy));
+    disposeObjectTree(legacy.root);
+    disposeObjectTree(hiddenRunner.root);
   });
 
 });
