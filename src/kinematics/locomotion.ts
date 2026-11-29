@@ -1,6 +1,7 @@
-import type { PoseSnapshot } from '@nevergear/spatial-core';
+import type { Point3, PoseSnapshot } from '@nevergear/spatial-core';
 import { CadenceTracker, speedFromCadence, type CadenceResult } from './cadenceTracker';
 import type { TorsoVerticalSample } from './torsoVertical';
+import { isFinitePoint, landmarkConfidence, visibleImagePoint } from './math';
 
 export type LocomotionGait = 'still' | 'walk' | 'run';
 
@@ -24,6 +25,44 @@ export interface LocomotionReading {
   form: RunnerForm;
   visibility: { torso01: number; arms01: number; legs01: number };
   coasting: boolean;
+}
+
+
+const FORM_WINDOW_MS = 1200;
+const VERTICAL_BOUNCE_FULL_SW = 0.05;
+const LATERAL_SWAY_FULL_SW = 0.06;
+const ARM_SWING_FULL_SW = 0.25;
+const KNEE_LIFT_FULL_SW = 0.15;
+const FORM_MIN_CONFIDENCE = 0.4;
+
+type FormWindowEntry = {
+  t: number;
+  vertical: number;
+  lateral: number;
+  arm: number;
+  knee: number;
+};
+
+function rmsCentered(values: readonly number[]): number {
+  const finite = values.filter(Number.isFinite);
+  if (finite.length < 2) return 0;
+  const mean = finite.reduce((sum, value) => sum + value, 0) / finite.length;
+  return Math.sqrt(finite.reduce((sum, value) => sum + (value - mean) ** 2, 0) / finite.length);
+}
+
+function jointCosine(previous: Point3 | undefined, joint: Point3 | undefined, next: Point3 | undefined): number | undefined {
+  if (!isFinitePoint(previous) || !isFinitePoint(joint) || !isFinitePoint(next)) return undefined;
+  const incoming = { x: joint.x - previous.x, y: joint.y - previous.y, z: joint.z - previous.z };
+  const outgoing = { x: next.x - joint.x, y: next.y - joint.y, z: next.z - joint.z };
+  const incomingLength = Math.hypot(incoming.x, incoming.y, incoming.z);
+  const outgoingLength = Math.hypot(outgoing.x, outgoing.y, outgoing.z);
+  if (incomingLength <= 1e-8 || outgoingLength <= 1e-8) return undefined;
+  return (incoming.x * outgoing.x + incoming.y * outgoing.y + incoming.z * outgoing.z) / (incomingLength * outgoingLength);
+}
+
+function confidentWorld(snapshot: PoseSnapshot, index: number): Point3 | undefined {
+  const point = snapshot.worldLandmarks[index];
+  return isFinitePoint(point) && landmarkConfidence(point) >= FORM_MIN_CONFIDENCE ? point : undefined;
 }
 
 const WALK_MIN_SPM = 40;
@@ -58,6 +97,7 @@ export class LocomotionAnalyzer {
   private phase = 0;
   private phaseAtMs?: number;
   private phaseRateSpm = 0;
+  private formWindow: FormWindowEntry[] = [];
 
   update(
     sample: TorsoVerticalSample | undefined,
@@ -69,14 +109,8 @@ export class LocomotionAnalyzer {
     this.updateGait(cadence, nowMs);
     this.updatePhase(cadence, nowMs);
 
-    const form: RunnerForm = {
-      verticalBounce01: 0,
-      lateralSway01: 0,
-      armSwing01: 0,
-      kneeLift01: 0,
-      elbowBend01: 0,
-      torsoTwist: 0,
-    };
+    const measured = this.measureForm(sample, _snapshot, nowMs);
+    const form = measured.form;
     const cadence01 = speedFromCadence(cadence.cadenceSpm);
     const formPower01 = 0.45 * form.verticalBounce01 + 0.35 * form.armSwing01 + 0.2 * form.kneeLift01;
     const intensity01 = this.gait === 'still' ? 0 : clamp01(cadence01 * (0.85 + 0.3 * formPower01));
@@ -100,9 +134,62 @@ export class LocomotionAnalyzer {
         step: cadence.step,
         intensity01,
         form,
-        visibility: { torso01: sample ? 1 : 0, arms01: 0, legs01: 0 },
+        visibility: measured.visibility,
         coasting: !sample && cadence.cadenceSpm > 0,
       },
+    };
+  }
+
+
+  private measureForm(sample: TorsoVerticalSample | undefined, snapshot: PoseSnapshot, nowMs: number): { form: RunnerForm; visibility: LocomotionReading['visibility'] } {
+    if (sample) {
+      const torsoMid = (sample.shoulders.left + sample.shoulders.right) / 2;
+      const width = Math.max(sample.shoulders.width, 1e-6);
+      const armValues = [sample.shoulders.leftWrist, sample.shoulders.rightWrist, sample.shoulders.leftElbow, sample.shoulders.rightElbow]
+        .filter(Number.isFinite)
+        .map((value) => (value - torsoMid) / width);
+      this.formWindow.push({
+        t: nowMs,
+        vertical: torsoMid / width,
+        lateral: sample.shoulders.x / width,
+        arm: armValues.length ? armValues.reduce((sum, value) => sum + value, 0) / armValues.length : Number.NaN,
+        knee: Number.isFinite(sample.shoulders.kneeDelta) ? sample.shoulders.kneeDelta / width : Number.NaN,
+      });
+    }
+    this.formWindow = this.formWindow.filter((entry) => nowMs - entry.t <= FORM_WINDOW_MS);
+    const verticalBounce01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.vertical)) / VERTICAL_BOUNCE_FULL_SW);
+    const lateralSway01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.lateral)) / LATERAL_SWAY_FULL_SW);
+    const armSwing01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.arm)) / ARM_SWING_FULL_SW);
+    const kneeLift01 = clamp01(rmsCentered(this.formWindow.map((entry) => entry.knee)) / KNEE_LIFT_FULL_SW);
+
+    const elbows: number[] = [];
+    for (const [shoulder, elbow, wrist] of [[11, 13, 15], [12, 14, 16]] as const) {
+      const shoulderPoint = confidentWorld(snapshot, shoulder);
+      const elbowPoint = confidentWorld(snapshot, elbow);
+      const wristPoint = confidentWorld(snapshot, wrist);
+      const cosine = jointCosine(shoulderPoint, elbowPoint, wristPoint);
+      if (cosine !== undefined) elbows.push(clamp01((0.95 - cosine) / 0.95));
+    }
+    const elbowBend01 = elbows.length ? elbows.reduce((sum, value) => sum + value, 0) / elbows.length : 0;
+
+    const leftShoulder = confidentWorld(snapshot, 11);
+    const rightShoulder = confidentWorld(snapshot, 12);
+    const shoulderSpan = leftShoulder && rightShoulder ? Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y) : 0;
+    const torsoTwist = leftShoulder && rightShoulder && shoulderSpan > 0.05
+      ? Math.max(-1, Math.min(1, (leftShoulder.z - rightShoulder.z) / shoulderSpan))
+      : 0;
+
+    const armPoints = [13, 14, 15, 16].map((index) => visibleImagePoint(snapshot.landmarks[index], 0.3) ? 1 : 0);
+    const arms01 = armPoints.reduce((sum, value) => sum + value, 0) / armPoints.length;
+    const legsVisible = Boolean(sample && Number.isFinite(sample.shoulders.kneeDelta)
+      && visibleImagePoint(snapshot.landmarks[23], 0.55)
+      && visibleImagePoint(snapshot.landmarks[24], 0.55)
+      && visibleImagePoint(snapshot.landmarks[25], 0.6)
+      && visibleImagePoint(snapshot.landmarks[26], 0.6));
+
+    return {
+      form: { verticalBounce01, lateralSway01, armSwing01, kneeLift01, elbowBend01, torsoTwist },
+      visibility: { torso01: sample ? 1 : 0, arms01, legs01: legsVisible ? 1 : 0 },
     };
   }
 
@@ -171,5 +258,6 @@ export class LocomotionAnalyzer {
     this.belowRunSince = this.stillSince = this.phaseAtMs = undefined;
     this.phase = 0;
     this.phaseRateSpm = 0;
+    this.formWindow = [];
   }
 }
