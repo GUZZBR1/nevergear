@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PoseSnapshot } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { IntensityMeter, type Body } from '../src/kinematics/intensity';
+import { TorsoVerticalChannel } from '../src/kinematics/torsoVertical';
 import { FRAMED_S, Race, WARMUP_S } from '../src/games/athletics/race';
 import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
@@ -194,6 +195,53 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     expect(stoppedEfforts.every((e) => e < 0.02)).toBe(true);
   });
 
+  it('keeps kneeDelta valid and tracks high-knee lifts when a raised knee reaches or passes hip height, including at low FPS with 300 ms gaps', () => {
+    // In syntheticPose, hips sit at y = 0.55 and resting knees at y = 0.75 (0.20 separation).
+    // A 0.20 lift places the raised knee level with the hip; 0.25 carries it above hip height (y = 0.50 < 0.55).
+    const channel = new TorsoVerticalChannel();
+    const levelFrame = runnerPose(250, { bounce: 0, sway: 0, kneeLift: 0.2 });
+    expect(levelFrame.landmarks[25]!.y).toBeCloseTo(levelFrame.landmarks[23]!.y, 6);
+    const levelSample = channel.update(levelFrame);
+    expect(levelSample).toBeDefined();
+    expect(Number.isFinite(levelSample!.shoulders.kneeDelta)).toBe(true);
+    expect(levelSample!.shoulders.kneeDelta).toBeLessThan(0);
+
+    const peakFrame = runnerPose(500, { bounce: 0, sway: 0, kneeLift: 0.25 });
+    expect(peakFrame.landmarks[25]!.y).toBeLessThan(peakFrame.landmarks[23]!.y);
+    const sample = channel.update(peakFrame);
+    expect(sample).toBeDefined();
+    expect(Number.isFinite(sample!.shoulders.kneeDelta)).toBe(true);
+    expect(sample!.shoulders.kneeDelta).toBeLessThan(levelSample!.shoulders.kneeDelta);
+
+    // Full ActionPipeline at 30 fps with knees repeatedly rising above hip height, then stopping cleanly.
+    const smooth = new ActionPipeline();
+    const highKneeEfforts: number[] = [];
+    const stoppedEfforts: number[] = [];
+    for (let t = 0; t <= 8600; t += 33) {
+      const kneeLift = t <= 4800 ? 0.25 * Math.sin((2 * Math.PI * 1.4 * t) / 1000) : 0;
+      const res = smooth.update(runnerPose(t, { bounce: 0, sway: 0, kneeLift }));
+      if (t >= 2200 && t <= 4800) highKneeEfforts.push(res.rawEffort);
+      if (t >= 8200) stoppedEfforts.push(res.rawEffort);
+    }
+    expect(highKneeEfforts.every((e) => e > 0.3)).toBe(true);
+    expect(stoppedEfforts.every((e) => e < 0.02)).toBe(true);
+
+    // Same high-knee posture on an irregular ~10 fps stream with recurring 300 ms gaps.
+    const choppy = new ActionPipeline();
+    const steps = [85, 115, 95, 110, 95];
+    const choppyEfforts: number[] = [];
+    let t = 0;
+    let i = 0;
+    while (t <= 6000) {
+      const kneeLift = 0.25 * Math.sin((2 * Math.PI * 1.35 * t) / 1000);
+      const res = choppy.update(runnerPose(t, { bounce: 0, sway: 0, kneeLift }));
+      if (t >= 2600) choppyEfforts.push(res.rawEffort);
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
+    expect(choppyEfforts.every((e) => e > 0.25)).toBe(true);
+  });
+
   it('preserves arm effort via elbows when wrists drop below the laptop webcam frame', () => {
     const pipeline = new ActionPipeline();
     const visibleEfforts: number[] = [];
@@ -232,6 +280,87 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       if (t >= 2600) lowFpsEfforts.push(res.rawEffort);
     }
     expect(lowFpsEfforts.every((e) => e > 0.25)).toBe(true);
+  });
+
+  it('keeps cadence detection, effort, and race warm-up aligned under irregular ~10 fps frames with recurring 300 ms gaps', () => {
+    const steps = [85, 115, 95, 110, 95];
+
+    // 1. Standard running through ActionPipeline on irregular ~10 fps with 300 ms gaps every 10 frames.
+    const standard = new ActionPipeline();
+    const standardEfforts: number[] = [];
+    const standardSpm: number[] = [];
+    let t = 0;
+    let i = 0;
+    while (t <= 6500) {
+      const bounce = 0.018 * Math.sin((2 * Math.PI * 2.65 * t) / 1000);
+      const armPump = 0.07 * Math.sin((2 * Math.PI * 1.325 * t) / 1000);
+      const res = standard.update(runnerPose(t, { bounce, armPump, hipsHidden: true }));
+      if (t >= 2800) {
+        standardEfforts.push(res.rawEffort);
+        standardSpm.push(res.controls.cadenceSpm);
+      }
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
+    expect(standardEfforts.every((e) => e > 0.25)).toBe(true);
+    expect(standardSpm.every((spm) => spm >= 135 && spm <= 185)).toBe(true);
+
+    // 2. Gaze-stabilized centered periodic running (relies directly on analyzePeriodicity staying active
+    // across the 300 ms gaps, because standalone BounceDetector stays below MIN_HEAD_SPREAD_SW).
+    const periodicOnly = new ActionPipeline();
+    const periodicEfforts: number[] = [];
+    const periodicSpm: number[] = [];
+    t = 0;
+    i = 0;
+    while (t <= 7000) {
+      const bounce = 0.014 * Math.sin((2 * Math.PI * 2.65 * t) / 1000);
+      const res = periodicOnly.update(runnerPose(t, { bounce, headRatio: 0.72, hipsHidden: true }));
+      if (t >= 3200) {
+        periodicEfforts.push(res.rawEffort);
+        periodicSpm.push(res.controls.cadenceSpm);
+      }
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
+    expect(periodicEfforts.every((e) => e > 0.12)).toBe(true);
+    expect(periodicSpm.every((spm) => spm >= 135 && spm <= 185)).toBe(true);
+
+    // 3. Full Race (framing -> warm-up -> countdown -> racing -> finish) driven by ActionPipeline
+    // under the same irregular ~10 fps + 300 ms gap stream.
+    const racePipe = new ActionPipeline();
+    const race = new Race(100);
+    race.setFraming(undefined, false);
+    const dt = 1 / 60;
+    let wallMs = 0;
+    let nextPoseAt = 0;
+    let poseIdx = 0;
+    for (let step = 0; step < 60 * 30; step += 1) {
+      wallMs = step * (1000 / 60);
+      if (wallMs >= nextPoseAt) {
+        const running = race.phase === 'warmup' || race.phase === 'racing';
+        const bounce = running ? 0.018 * Math.sin((2 * Math.PI * 2.65 * wallMs) / 1000) : 0;
+        const armPump = running ? 0.07 * Math.sin((2 * Math.PI * 1.325 * wallMs) / 1000) : 0;
+        const out = racePipe.update(runnerPose(wallMs, { bounce, armPump, hipsHidden: true }));
+        race.setEffort(out.rawEffort, out.effortSampleAtMs);
+        poseIdx += 1;
+        nextPoseAt += poseIdx % 10 === 0 ? 300 : steps[poseIdx % steps.length]!;
+      }
+      race.step(dt, wallMs);
+      if (race.phase === 'finished') break;
+    }
+    expect(race.retries).toBe(0);
+    expect(race.phase).toBe('finished');
+
+    // 4. Slow 520 ms bob on the exact same irregular ~10 fps + 300 ms gap stream must still stay at 0.
+    const slow = new ActionPipeline();
+    t = 0;
+    i = 0;
+    while (t <= 7000) {
+      const bounce = 0.018 * Math.sin((2 * Math.PI * t) / 520);
+      expect(slow.update(runnerPose(t, { bounce, hipsHidden: true })).rawEffort).toBe(0);
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
   });
 
   it('tolerates natural ~55 degree sprint torso rotation without dropping frames', () => {

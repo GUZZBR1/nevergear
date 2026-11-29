@@ -10,6 +10,13 @@ export interface PeriodicityOptions {
   minSpanMs?: number;
   /** Maximum allowed gap between consecutive samples before trimming earlier history, in ms. */
   maxGapMs?: number;
+  /**
+   * Maximum gap linearly interpolated onto the uniform grid, in ms. Brief hitches between
+   * `interpGapMs` and `maxGapMs` (e.g., 200–350 ms dropped-frame holes on 10 fps CPU cameras)
+   * are masked out of the autocorrelation rather than invented by linear chords or breaking
+   * the entire lookback window.
+   */
+  interpGapMs?: number;
   /** Uniform resampling grid step, in ms (40 Hz = 25 ms). */
   stepMs?: number;
   /** Maximum lag searched to find the true first positive local peak, in ms. */
@@ -34,39 +41,54 @@ export interface PeriodicityResult {
 
 const DEFAULT_WINDOW_MS = 1800;
 const DEFAULT_MIN_SPAN_MS = 1400;
-const DEFAULT_MAX_GAP_MS = 250;
+const DEFAULT_MAX_GAP_MS = 350;
+const DEFAULT_INTERP_GAP_MS = 180;
 const DEFAULT_STEP_MS = 25;
 const DEFAULT_MAX_LAG_MS = 750;
 const DEFAULT_MIN_TROUGH = -0.25;
 const DEFAULT_MIN_R1 = 0.65;
 const DEFAULT_MIN_R2 = 0.58;
 const DEFAULT_MIN_HALF = 0.55;
+const MIN_OBSERVED_COVERAGE = 0.6;
+const MIN_PAIR_COVERAGE = 0.35;
+const MIN_ENERGY_SHARE = 0.08;
 const MIN_SAMPLES = 8;
 const EMPTY: PeriodicityResult = { periodic: false, periodMs: 0, regularity: 0 };
 
-function normalizedDot(x: Float64Array, k: number, start: number, end: number): number {
+function normalizedDot(
+  x: Float64Array,
+  valid: Uint8Array,
+  k: number,
+  start: number,
+  end: number,
+  minPairs: number,
+): number {
   let dot = 0;
   let e1 = 0;
   let e2 = 0;
+  let pairs = 0;
   for (let i = start; i < end; i += 1) {
+    if (!valid[i] || !valid[i + k]) continue;
     const a = x[i]!;
     const b = x[i + k]!;
     dot += a * b;
     e1 += a * a;
     e2 += b * b;
+    pairs += 1;
   }
-  if (e1 < 1e-12 || e2 < 1e-12) return 0;
+  if (pairs < minPairs || e1 < 1e-12 || e2 < 1e-12) return 0;
   return dot / Math.sqrt(e1 * e2);
 }
 
 /**
  * Unbiased normalized autocorrelation for irregularly timestamped biomechanical signals.
  *
- * Linearly resamples the contiguous recent tail onto a uniform grid so cadence estimation works
- * identically from 10 fps CPU pipelines to 30 fps webcams with uneven frame timing, then locates
- * the first positive local maximum after a clear negative half-cycle trough using 3-point
- * parabolic interpolation. Finding the true local peak (rather than thresholding inside the band)
- * prevents slow bobs just above `maxPeriodMs` from leaking in on their rising flank.
+ * Linearly resamples contiguous intervals onto a uniform grid while masking brief dropped-frame
+ * hitches (`interpGapMs < gap <= maxGapMs`) instead of interpolating synthetic chords across them
+ * or discarding the entire lookback history, then locates the first positive local maximum after a
+ * clear negative half-cycle trough using 3-point parabolic interpolation. Finding the true local
+ * peak (rather than thresholding inside the band) prevents slow bobs just above `maxPeriodMs` from
+ * leaking in on their rising flank.
  */
 export function analyzePeriodicity(
   samples: readonly TimedValue[],
@@ -78,6 +100,7 @@ export function analyzePeriodicity(
   const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
   const minSpanMs = options.minSpanMs ?? DEFAULT_MIN_SPAN_MS;
   const maxGapMs = options.maxGapMs ?? DEFAULT_MAX_GAP_MS;
+  const interpGapMs = options.interpGapMs ?? Math.min(maxGapMs, DEFAULT_INTERP_GAP_MS);
   const dt = options.stepMs ?? DEFAULT_STEP_MS;
   const maxLagMs = options.maxLagMs ?? Math.max(DEFAULT_MAX_LAG_MS, maxPeriodMs * 1.4);
   const minTrough = options.minTrough ?? DEFAULT_MIN_TROUGH;
@@ -104,33 +127,54 @@ export function analyzePeriodicity(
   const n = Math.floor(span / dt) + 1;
   const t0 = endT - (n - 1) * dt;
   const x = new Float64Array(n);
+  const valid = new Uint8Array(n);
+  let validCount = 0;
   let cursor = first;
   for (let i = 0; i < n; i += 1) {
     const t = t0 + i * dt;
     while (cursor < samples.length - 2 && samples[cursor + 1]!.t < t) cursor += 1;
     const a = samples[cursor]!;
     const b = samples[cursor + 1]!;
-    const frac = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
-    x[i] = a.value + (b.value - a.value) * frac;
+    const gap = b.t - a.t;
+    if (gap <= interpGapMs) {
+      const frac = gap > 0 ? Math.min(1, Math.max(0, (t - a.t) / gap)) : 0;
+      x[i] = a.value + (b.value - a.value) * frac;
+      valid[i] = 1;
+      validCount += 1;
+    } else if (t - a.t <= dt * 0.5) {
+      x[i] = a.value;
+      valid[i] = 1;
+      validCount += 1;
+    } else if (b.t - t <= dt * 0.5) {
+      x[i] = b.value;
+      valid[i] = 1;
+      validCount += 1;
+    }
   }
+  if (validCount < Math.ceil(n * MIN_OBSERVED_COVERAGE)) return EMPTY;
 
-  // Linear detrending removes slow leaning or camera drift before computing lag correlation.
+  // Linear detrending over observed points only removes slow leaning or camera drift.
   let sumI = 0;
   let sumY = 0;
   let sumII = 0;
   let sumIY = 0;
   for (let i = 0; i < n; i += 1) {
+    if (!valid[i]) continue;
     const y = x[i]!;
     sumI += i;
     sumY += y;
     sumII += i * i;
     sumIY += i * y;
   }
-  const denomLine = n * sumII - sumI * sumI;
-  const slope = denomLine > 1e-12 ? (n * sumIY - sumI * sumY) / denomLine : 0;
-  const intercept = (sumY - slope * sumI) / n;
+  const denomLine = validCount * sumII - sumI * sumI;
+  const slope = denomLine > 1e-12 ? (validCount * sumIY - sumI * sumY) / denomLine : 0;
+  const intercept = (sumY - slope * sumI) / validCount;
   let totalEnergy = 0;
   for (let i = 0; i < n; i += 1) {
+    if (!valid[i]) {
+      x[i] = 0;
+      continue;
+    }
     const centered = x[i]! - intercept - slope * i;
     x[i] = centered;
     totalEnergy += centered * centered;
@@ -147,15 +191,22 @@ export function analyzePeriodicity(
     let dot = 0;
     let e1 = 0;
     let e2 = 0;
+    let pairs = 0;
     for (let i = 0; i < m; i += 1) {
+      if (!valid[i] || !valid[i + k]) continue;
       const a = x[i]!;
       const b = x[i + k]!;
       dot += a * b;
       e1 += a * a;
       e2 += b * b;
+      pairs += 1;
     }
-    // Reject vanishing energy in either half so a transient pulse cannot correlate with flat noise.
-    acf[k] = e1 >= 0.1 * totalEnergy && e2 >= 0.1 * totalEnergy ? dot / Math.sqrt(e1 * e2) : 0;
+    // Reject sparse or vanishing-energy lags so masked holes or transient pulses cannot fake periodicity.
+    acf[k] = pairs >= Math.max(6, Math.floor(m * MIN_PAIR_COVERAGE))
+      && e1 >= MIN_ENERGY_SHARE * totalEnergy
+      && e2 >= MIN_ENERGY_SHARE * totalEnergy
+      ? dot / Math.sqrt(e1 * e2)
+      : 0;
   }
 
   // Require a genuine negative half-cycle trough before accepting the first positive peak.
@@ -202,11 +253,16 @@ export function analyzePeriodicity(
   }
 
   const k2 = Math.round(2 * (peakK + offset));
-  const r2 = k2 < n - 8 ? normalizedDot(x, k2, 0, n - k2) : r1;
+  const r2 = k2 < n - 8
+    ? normalizedDot(x, valid, k2, 0, n - k2, Math.max(5, Math.floor((n - k2) * MIN_PAIR_COVERAGE)))
+    : r1;
   const overlap = n - peakK;
   const half = Math.floor(overlap / 2);
   const halfReg = half >= 6
-    ? Math.min(normalizedDot(x, peakK, 0, half), normalizedDot(x, peakK, half, overlap))
+    ? Math.min(
+      normalizedDot(x, valid, peakK, 0, half, Math.max(4, Math.floor(half * MIN_PAIR_COVERAGE))),
+      normalizedDot(x, valid, peakK, half, overlap, Math.max(4, Math.floor((overlap - half) * MIN_PAIR_COVERAGE))),
+    )
     : r1;
   const regularity = Math.min(r1, r2, halfReg);
   return {

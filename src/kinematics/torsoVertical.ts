@@ -84,13 +84,13 @@ export class TorsoVerticalChannel {
 
     const leftKnee = l[25];
     const rightKnee = l[26];
+    // Allow knees to reach or pass hip height during high-knee running; confidence and in-frame
+    // checks still reject off-frame hallucinated legs while preserving the signed knee lift peak.
     const kneesValid = hipsValid
       && visibleImagePoint(leftHip, KNEE_MIN_CONFIDENCE)
       && visibleImagePoint(rightHip, KNEE_MIN_CONFIDENCE)
       && visibleImagePoint(leftKnee, KNEE_MIN_CONFIDENCE)
-      && visibleImagePoint(rightKnee, KNEE_MIN_CONFIDENCE)
-      && leftKnee.y > leftHip.y
-      && rightKnee.y > rightHip.y;
+      && visibleImagePoint(rightKnee, KNEE_MIN_CONFIDENCE);
     const kneeDelta = kneesValid
       ? ((leftKnee.y - leftHip.y) - (rightKnee.y - rightHip.y)) * aspect
       : Number.NaN;

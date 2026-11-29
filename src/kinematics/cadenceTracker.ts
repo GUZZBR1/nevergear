@@ -85,7 +85,8 @@ const VERTICAL_PERIODIC_WINDOW_MS = 2000;
 const PERIODIC_MIN_MS = 185;
 const PERIODIC_MAX_MS = 495;
 const PERIODIC_SUSTAIN_MS = 250;
-const PERIODIC_GAP_MS = 120;
+const PERIODIC_FALSE_GAP_MS = 220;
+const PERIODIC_DROPOUT_MS = 350;
 /** Gentle vertical bounce floor when corroborated by lateral sway and running periodicity (farther-from-camera runners). */
 const GLIDING_MIN_SPREAD_SW = 0.022;
 /** Shoulder spread floor for centered periodic running when gaze stabilization damps head bounce into [0.020, 0.035). */
@@ -99,7 +100,8 @@ const RECENT_VERTICAL_FLOOR_SW = 0.012;
  */
 const KNEE_WINDOW_MS = 1600;
 const KNEE_RECENT_MS = 450;
-const KNEE_GAP_MS = 250;
+const KNEE_FALSE_GAP_MS = 250;
+const KNEE_DROPOUT_MS = 350;
 const KNEE_MIN_SPREAD_SW = 0.1;
 const KNEE_QUIET_SPREAD_SW = 0.04;
 const KNEE_MIN_CYCLE_MS = 370;
@@ -165,6 +167,7 @@ export class CadenceTracker {
   private verticalWindow: TimedValue[] = [];
   private periodicSince?: number;
   private periodicAt = Number.NEGATIVE_INFINITY;
+  private lastPeriodicSpm = 0;
   private kneeWindow: TimedValue[] = [];
   private kneeSince?: number;
   private kneeAt = Number.NEGATIVE_INFINITY;
@@ -264,14 +267,19 @@ export class CadenceTracker {
         })
         : { periodic: false, periodMs: 0, regularity: 0 };
       if (periodicity.periodic) {
-        if (this.periodicSince === undefined || t - this.periodicAt > PERIODIC_GAP_MS) this.periodicSince = t;
+        if (this.periodicSince === undefined || t - this.periodicAt > PERIODIC_DROPOUT_MS) this.periodicSince = t;
         this.periodicAt = t;
+        this.lastPeriodicSpm = 60_000 / periodicity.periodMs;
         if (t - this.periodicSince >= PERIODIC_SUSTAIN_MS) {
           periodicEvidence = true;
-          periodicSpm = 60_000 / periodicity.periodMs;
+          periodicSpm = this.lastPeriodicSpm;
         }
-      } else if (t - this.periodicAt > PERIODIC_GAP_MS) {
+      } else if (!verticalLive || t - this.periodicAt > PERIODIC_FALSE_GAP_MS) {
         this.periodicSince = undefined;
+      } else if (this.periodicSince !== undefined && this.periodicAt - this.periodicSince >= PERIODIC_SUSTAIN_MS) {
+        // Hold an already-sustained periodic lock across a 1–2 frame blip while vertical motion is still live.
+        periodicEvidence = true;
+        periodicSpm = this.lastPeriodicSpm;
       }
 
       glidingRun = !this.moving
@@ -293,25 +301,26 @@ export class CadenceTracker {
           const kneePeriod = analyzePeriodicity(this.kneeWindow, KNEE_MIN_CYCLE_MS, KNEE_MAX_CYCLE_MS, {
             windowMs: KNEE_WINDOW_MS,
             minSpanMs: 950,
+            maxGapMs: KNEE_DROPOUT_MS,
             maxLagMs: 1100,
             minTrough: -0.35,
             minR1: 0.55,
             checkStationarity: false,
           });
           if (kneePeriod.periodic) {
-            if (this.kneeSince === undefined || t - this.kneeAt > KNEE_GAP_MS) this.kneeSince = t;
+            if (this.kneeSince === undefined || t - this.kneeAt > KNEE_DROPOUT_MS) this.kneeSince = t;
             this.kneeAt = t;
             if (t - this.kneeSince >= KNEE_SUSTAIN_MS) {
               kneeRunning = true;
               kneeSpm = 120_000 / kneePeriod.periodMs;
             }
-          } else if (t - this.kneeAt > KNEE_GAP_MS) {
+          } else if (t - this.kneeAt > KNEE_FALSE_GAP_MS) {
             this.kneeSince = undefined;
           }
         } else {
           this.kneeSince = undefined;
         }
-      } else if (this.kneeWindow.length > 0 && t - this.kneeWindow[this.kneeWindow.length - 1]!.t > KNEE_GAP_MS) {
+      } else if (this.kneeWindow.length > 0 && t - this.kneeWindow[this.kneeWindow.length - 1]!.t > KNEE_DROPOUT_MS) {
         this.kneeWindow = [];
         this.kneeSince = undefined;
       }
@@ -394,6 +403,7 @@ export class CadenceTracker {
     this.verticalWindow = [];
     this.periodicSince = undefined;
     this.periodicAt = Number.NEGATIVE_INFINITY;
+    this.lastPeriodicSpm = 0;
     this.kneeWindow = [];
     this.kneeSince = undefined;
     this.kneeAt = Number.NEGATIVE_INFINITY;

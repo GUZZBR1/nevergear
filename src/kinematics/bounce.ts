@@ -42,6 +42,8 @@ const MIN_HIP_MID_CORR = 0.7;
 const SUSTAIN_MS = 200;
 /** A noisy frame or two does not restart the wait. */
 const CANDIDATE_GAP_MS = 100;
+/** Irregular low-FPS frame spacing or brief dropped-frame hitches do not restart a continuous candidate streak. */
+const CANDIDATE_DROPOUT_MS = 350;
 /** A run confirmed this recently (a tracking hole, a stumble) resumes without waiting again. */
 const RESUME_MS = 1000;
 /** The long window remembers the last strides; a flat recent stretch means the player already stopped. */
@@ -193,19 +195,25 @@ export class BounceDetector {
     // Old strides alone prove nothing: the body must also be moving in the latest frames.
     const candidate = corroborated && spread >= MIN_SPREAD_SW && coherent && recentMovedSw >= QUIET_SPREAD_SW;
     if (candidate) {
-      if (this.candidateSince === undefined || t - this.candidateAt > CANDIDATE_GAP_MS) this.candidateSince = t;
+      if (this.candidateSince === undefined || t - this.candidateAt > CANDIDATE_DROPOUT_MS) this.candidateSince = t;
       this.candidateAt = t;
       // Entering takes persistence; a run confirmed moments ago stays confirmed on any good frame.
       if (t - this.until <= RESUME_MS || t - this.candidateSince >= SUSTAIN_MS) this.until = t + HOLD_MS;
+    } else if (t - this.candidateAt > CANDIDATE_GAP_MS) {
+      this.candidateSince = undefined;
     }
 
     const recentTimes = recent.map((sample) => sample.t);
     const recentMid = detrend(recentTimes, recent.map((sample) => (sample.left + sample.right) / 2));
-    const recentSpread = recentMid.length > 0
+    const rawRecentSpread = recentMid.length > 0
       ? Math.sqrt(recentMid.reduce((sum, value) => sum + value * value, 0) / recentMid.length) / width
       : 0;
-    // Two frames straddling a tracking hole always look flat after detrending, so they prove nothing.
-    const quiet = recent.length >= 4 && t - recentTimes[0]! >= QUIET_WINDOW_MS * 0.7 && recentSpread < QUIET_SPREAD_SW;
+    // Two or three frames straddling a tracking hole look flat after detrending, so they prove
+    // neither quietness nor absence of bounce; fall back to the full-window spread until enough
+    // recent samples arrive.
+    const hasRecentWindow = recent.length >= 4 && t - recentTimes[0]! >= QUIET_WINDOW_MS * 0.7;
+    const quiet = hasRecentWindow && rawRecentSpread < QUIET_SPREAD_SW;
+    const recentSpread = hasRecentWindow ? rawRecentSpread : spread;
     if (quiet) this.until = Number.NEGATIVE_INFINITY;
 
     // One step per rise through the window's middle (image y falls as the body rises).

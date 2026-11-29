@@ -24,8 +24,10 @@ const POSITION_SMOOTHING_MS = 50;
 const AVERAGE_MS = 750;
 const ATTACK_MS = 200;
 const RELEASE_MS = 700;
-/** A longer hole than this means the two positions are not one movement. */
+/** A longer hole than this means two consecutive frames must not be differentiated into one velocity. */
 const MAX_FRAME_GAP_MS = 250;
+/** Brief dropped-frame hitches on 10–12 fps CPU streams preserve the rolling speed buffer rather than slamming to zero. */
+const MAX_DROPOUT_PRESERVE_MS = 350;
 /** Bent-arm running moves the elbows ~60–70% as far vertically as the wrists when hands dip out of frame. */
 const ELBOW_TO_WRIST_SCALE = 1.5;
 /** Alternating knee lift (when legs are visible) scales directly with running leg speed. */
@@ -71,9 +73,9 @@ export class IntensityMeter {
     if (!moving) {
       this.speeds.length = 0;
     } else if (speed === undefined) {
-      // Preserve the rolling speed window across brief 1–3 frame dropouts (<= MAX_FRAME_GAP_MS) so
-      // a single blurred frame never slams effort to zero; expire it once tracking has truly dropped.
-      if (this.measuredAtMs === null || t - this.measuredAtMs > MAX_FRAME_GAP_MS) {
+      // Preserve the rolling speed window across brief dropped-frame hitches (<= MAX_DROPOUT_PRESERVE_MS)
+      // so a single blurred frame or 300 ms CPU stall never slams effort to zero; expire it once tracking has truly dropped.
+      if (this.measuredAtMs === null || t - this.measuredAtMs > MAX_DROPOUT_PRESERVE_MS) {
         this.speeds.length = 0;
       } else {
         this.speeds = this.speeds.filter((sample) => t - sample.t <= AVERAGE_MS);

@@ -62,6 +62,42 @@ describe('unbiased normalized autocorrelation periodicity', () => {
     expect(analyzePeriodicity(flat, 185, 495).periodic).toBe(false);
   });
 
+  it('tracks running periodicity across irregular ~10 fps frames with recurring 300 ms dropped-frame gaps', () => {
+    const periodMs = 380;
+    const steps = [85, 115, 95, 110, 95];
+    const samples: TimedValue[] = [];
+    let t = 0;
+    let i = 0;
+    while (t <= 6000) {
+      samples.push({ t, value: Math.sin((2 * Math.PI * t) / periodMs) });
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
+    const postWarmup = [];
+    for (let end = 12; end <= samples.length; end += 1) {
+      if (samples[end - 1]!.t < 2000) continue;
+      postWarmup.push(analyzePeriodicity(samples.slice(0, end), 185, 495));
+    }
+    const periodicResults = postWarmup.filter((r) => r.periodic);
+    expect(periodicResults.length).toBeGreaterThan(postWarmup.length * 0.75);
+    for (const r of periodicResults) {
+      expect(Math.abs(r.periodMs - periodMs)).toBeLessThan(15);
+    }
+
+    // Slow bobs on the exact same irregular 10 fps + 300 ms gap stream must still be rejected.
+    const slow: TimedValue[] = [];
+    t = 0;
+    i = 0;
+    while (t <= 6000) {
+      slow.push({ t, value: Math.sin((2 * Math.PI * t) / 520) });
+      i += 1;
+      t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
+    }
+    for (let end = 12; end <= slow.length; end += 1) {
+      expect(analyzePeriodicity(slow.slice(0, end), 185, 495).periodic).toBe(false);
+    }
+  });
+
   it('breaks across tracking gaps larger than maxGapMs instead of interpolating across dead air', () => {
     const before = collect((t) => Math.sin((2 * Math.PI * t) / 350), [33], 2000);
     const after = collect((t) => Math.sin((2 * Math.PI * t) / 350), [33], 800).map((s) => ({
