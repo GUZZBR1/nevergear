@@ -161,6 +161,10 @@ export interface BoxingGameOptions {
   mode?: BoxingMode;
   holdResult?: boolean;
   opponent?: OpponentProfileId;
+  /** Hand learned during the warm-up, retained when the tutorial screen remounts into a fight. */
+  initialLeadHand?: Hand;
+  /** Stores the player's lead hand outside the game instance so it survives that remount. */
+  onLeadHand?: (hand: Hand) => void;
   /**
    * Randomness for the opponent's footwork, kept apart from the AI's `rng` so player punches never
    * shift the attack sequence. Defaults to no random footwork (the opponent never dashes).
@@ -207,6 +211,7 @@ export type BoxingHudState = GameHudState & { banner?: { title: string; detail?:
 interface QueuedPunch {
   hand: Hand; power01: number; atMs: number; onsetMs: number;
   kind: 'unknown' | 'straight' | 'hook' | 'uppercut'; target: 'unknown' | 'head' | 'body';
+  role?: 'jab' | 'cross';
 }
 
 interface PendingImpact {
@@ -236,6 +241,7 @@ export class BoxingGame {
   private readonly holdResult: boolean;
   private readonly motionRng: () => number;
   private readonly profile: OpponentProfile;
+  private leadHand: Hand | undefined;
 
   private match: BoxingState = createBoxing();
   private ai: OpponentAiState;
@@ -337,6 +343,7 @@ export class BoxingGame {
     this.holdResult = options.holdResult ?? false;
     this.motionRng = options.motionRng ?? (() => 0);
     this.profile = opponentProfile(options.opponent);
+    this.leadHand = options.initialLeadHand;
     this.status = this.initialStatus();
     this.ai = createOpponentAi(this.fightMs, this.rng, this.profile.skill);
     this.scene.background = new THREE.Color(0x0b1522);
@@ -365,7 +372,7 @@ export class BoxingGame {
     }
     if (this.mode === 'dodge') this.dodgeChallenge = new DodgeChallenge();
     if (this.mode === 'tutorial') {
-      this.tutorial = new BoxingTutorial();
+      this.tutorial = new BoxingTutorial(this.leadHand);
       this.shownStep = this.tutorial.step;
       this.options.onPunchTravel?.(LEARNING_PUNCH_TRAVEL);
     }
@@ -537,6 +544,10 @@ export class BoxingGame {
       const tutorial = this.tutorial;
       if (!tutorial || tutorial.done || this.gate.phase !== 'running' || this.restartMsLeft > 0) return;
       const punchResult = tutorial.punch(event.hand, event.measurement);
+      if (tutorial.learnedLeadHand && tutorial.learnedLeadHand !== this.leadHand) {
+        this.leadHand = tutorial.learnedLeadHand;
+        this.options.onLeadHand?.(this.leadHand);
+      }
       if (punchResult === 'counted') {
         this.setFeedback('ISSO!', 'good');
         this.audio?.punchImpact(0.3 + 0.4 * event.power01, false);
@@ -558,9 +569,10 @@ export class BoxingGame {
         hand: event.hand, power01: event.power01, atMs: this.fightMs - ageMs,
         onsetMs: this.fightMs - Math.max(0, performance.now() - event.onsetTimestampMs),
         kind: event.punchKind ?? 'unknown', target: event.punchTargetZone ?? 'unknown',
+        role: this.punchRole(event.hand, event.punchKind ?? 'unknown'),
       };
       if (this.pendingImpact) this.pendingImpact.punches.push(hit);
-      else this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
+      else this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs, hit.role);
       return;
     }
     // Confirmation lags the peak: a punch that peaked before the bell still counts. The fight
@@ -575,10 +587,11 @@ export class BoxingGame {
     const onsetMs = bellFightMs - Math.max(0, this.roundEndedWallMs - event.onsetTimestampMs);
     const kind = event.punchKind ?? 'unknown';
     const target = event.punchTargetZone ?? 'unknown';
+    const role = this.punchRole(event.hand, kind);
     if (this.pendingBell) {
-      this.pendingBell.punches.push({ hand: event.hand, power01: event.power01, atMs, onsetMs, kind, target });
+      this.pendingBell.punches.push({ hand: event.hand, power01: event.power01, atMs, onsetMs, kind, target, role });
     } else {
-      this.landPunch(event.hand, event.power01, atMs, applyLatePunch, kind, target, onsetMs);
+      this.landPunch(event.hand, event.power01, atMs, applyLatePunch, kind, target, onsetMs, role);
     }
   }
 
@@ -630,15 +643,21 @@ export class BoxingGame {
     return this.mode === 'fight' ? this.fighting() : this.mode === 'bag' && this.trainingActive();
   }
 
-  private landPunch(hand: Hand, power01: number, atMs: number, apply = applyPlayerPunch, kind: 'unknown' | 'straight' | 'hook' | 'uppercut' = 'unknown', target: 'unknown' | 'head' | 'body' = 'unknown', onsetMs = atMs): void {
+  private punchRole(hand: Hand, kind: QueuedPunch['kind']): 'jab' | 'cross' | undefined {
+    if (kind !== 'straight' || !this.leadHand) return undefined;
+    return hand === this.leadHand ? 'jab' : 'cross';
+  }
+
+  private landPunch(hand: Hand, power01: number, atMs: number, apply = applyPlayerPunch, kind: 'unknown' | 'straight' | 'hook' | 'uppercut' = 'unknown', target: 'unknown' | 'head' | 'body' = 'unknown', onsetMs = atMs, role?: 'jab' | 'cross'): void {
+    const callout = role ? `${role === 'jab' ? 'JAB' : 'CRUZADO'} · ` : '';
     const sample = [...this.zoneHistory].reverse().find((entry) => entry.atMs <= atMs);
     if (!(sample?.inRange ?? inPunchRange(this.playerPos, this.opponentPos))) {
-      this.setFeedback('LONGE DEMAIS', 'neutral');
+      this.setFeedback(`${callout}LONGE DEMAIS`, 'neutral');
       return;
     }
     const onset = [...this.zoneHistory].reverse().find((entry) => entry.atMs <= onsetMs);
     if (onset && sample && onset.atMs < sample.atMs && evadedByFootwork(onset.playerPos, onset.opponentPos, sample.opponentPos)) {
-      this.setFeedback('ADVERSÁRIO ESQUIVOU', 'neutral');
+      this.setFeedback(`${callout}ADVERSÁRIO ESQUIVOU`, 'neutral');
       this.audio?.whoosh(0.6);
       return;
     }
@@ -654,14 +673,14 @@ export class BoxingGame {
       this.opponentHitS = OPPONENT_HIT_S;
       this.streak += 1;
       this.feelImpact(contact, 'opponent', hand);
-      this.setFeedback(result.ko ? 'NOCAUTE!' : counter ? 'CONTRA-ATAQUE!' : contact === 'heavy' ? 'EM CHEIO!' : 'ACERTOU!', 'good');
+      this.setFeedback(`${callout}${result.ko ? 'NOCAUTE!' : counter ? 'CONTRA-ATAQUE!' : contact === 'heavy' ? 'EM CHEIO!' : 'ACERTOU!'}`, 'good');
       this.audio?.punchImpact(0.4 + 0.6 * power01, false);
       if (contact === 'heavy') this.audio?.thud();
       if (counter || result.ko) this.audio?.crowdReact(result.ko ? 1 : 0.7);
     } else {
       this.streak = 0;
       this.feelImpact(contact, 'opponent', hand);
-      this.setFeedback('BLOQUEADO', 'neutral');
+      this.setFeedback(`${callout}BLOQUEADO`, 'neutral');
       this.audio?.punchImpact(0.3 + 0.4 * power01, true);
     }
     if (result.ko || this.match.winner !== decided) this.endMatch();
@@ -921,13 +940,13 @@ export class BoxingGame {
     const { attack, punches } = pending;
     punches.sort((a, b) => a.atMs - b.atMs);
     for (const hit of punches.filter((item) => !attack || item.atMs <= attack.impactAtMs)) {
-      this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
+      this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs, hit.role);
       if (this.match.winner) return;
     }
     if (attack) this.resolveAttack(attack);
     if (this.match.winner) return;
     if (attack) for (const hit of punches.filter((item) => item.atMs > attack.impactAtMs)) {
-      this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs);
+      this.landPunch(hit.hand, hit.power01, hit.atMs, applyPlayerPunch, hit.kind, hit.target, hit.onsetMs, hit.role);
       if (this.match.winner) return;
     }
   }
@@ -1150,7 +1169,7 @@ export class BoxingGame {
     }
     if (this.mode === 'dodge') this.dodgeChallenge = new DodgeChallenge();
     if (this.mode === 'tutorial') {
-      this.tutorial = new BoxingTutorial();
+      this.tutorial = new BoxingTutorial(this.leadHand);
       this.shownStep = this.tutorial.step;
       this.travelAdapted = false;
       // The travel floor is not lowered again: the next completion re-adapts it, and in the

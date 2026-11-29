@@ -70,10 +70,15 @@ export class BoxingTutorial {
   /** Steps completed by doing them, not by giving up. */
   learned = 0;
 
+  constructor(initialLeadHand?: Hand) {
+    this.leadHand = initialLeadHand;
+  }
+
   get done(): boolean { return this.index >= STEPS.length; }
   get step(): BoxingStepKind | undefined { return STEPS[this.index]?.kind; }
   get stepCount(): number { return STEPS.length; }
   get stepIndex(): number { return Math.min(this.index, STEPS.length - 1); }
+  get learnedLeadHand(): Hand | undefined { return this.leadHand; }
 
   /** Seconds until the test punch lands; undefined when none is on its way. */
   get attackInS(): number | undefined {
