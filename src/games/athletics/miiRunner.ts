@@ -27,6 +27,7 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
   const body = new THREE.Group();
+  body.name = 'runnerBody';
   body.scale.setScalar(0.75);
   root.add(body);
 
@@ -73,15 +74,20 @@ export function createMiiRunner(shirtColor = 0xffffff, face: MiiFaceSpec = DEFAU
     new THREE.CapsuleGeometry(0.1, 0.2, 4, 12).rotateX(Math.PI / 2).scale(width, height, length);
 
   const limbs = [-1, 1].map((side) => {
+    const label = side < 0 ? 'left' : 'right';
     const hip = joint(side * 0.17, 0.9, body);
+    hip.name = `${label}Hip`;
     part(new THREE.CapsuleGeometry(0.13, 0.22, 4, 10), 0x35516e, -0.2, hip);
     const knee = joint(0, -0.42, hip);
+    knee.name = `${label}Knee`;
     part(new THREE.CapsuleGeometry(0.1, 0.24, 4, 10), skin, -0.2, knee);
     part(shoe(1.15, 0.75, 1), style.shoes, -0.42, knee, -0.07);
     part(shoe(1.2, 0.3, 1.04), 0xffffff, -0.48, knee, -0.07);
     const shoulder = joint(side * 0.4, 1.5, body);
+    shoulder.name = `${label}Shoulder`;
     part(new THREE.CapsuleGeometry(0.095, 0.18, 4, 10), shirtColor, -0.16, shoulder);
     const elbow = joint(0, -0.34, shoulder);
+    elbow.name = `${label}Elbow`;
     part(new THREE.CapsuleGeometry(0.075, 0.18, 4, 10), skin, -0.14, elbow);
     part(new THREE.SphereGeometry(0.11, 12, 10), skin, -0.32, elbow);
     return { side, hip, knee, shoulder, elbow };

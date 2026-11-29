@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
+import { WalkDetector } from '../src/kinematics/walk';
 import { gaitFor } from '../src/games/track/gait';
 import { calibration, pose } from './fixtures/syntheticPose';
 
@@ -14,6 +15,21 @@ function drive(frame: (time: number) => ReturnType<typeof pose>, until = 6000) {
 const sway = (time: number, amplitudeSw = 0.1) => amplitudeSw * Math.sin((2 * Math.PI * time) / 1100);
 
 describe('walking from the side-to-side weight shift', () => {
+
+  it('measures one full side-to-side sway cycle as two steps', () => {
+    const detector = new WalkDetector();
+    const width = 0.14;
+    const cycleMs = 120_000 / 110;
+    let out = detector.update(0, 0.5, 0.3, width);
+    for (let t = 33; t <= 6000; t += 33) {
+      const x = 0.5 + 0.018 * Math.sin((2 * Math.PI * t) / cycleMs);
+      out = detector.update(t, x, 0.3, width);
+    }
+    expect(out.walking).toBe(true);
+    expect(out.spm).toBeGreaterThan(100);
+    expect(out.spm).toBeLessThan(120);
+  });
+
   it('walks, never runs, while the shoulders sway without bouncing', () => {
     const results = drive((time) => pose(time, { shiftUserRightSw: sway(time) }));
     const settled = results.filter((r) => r.time > 3000);

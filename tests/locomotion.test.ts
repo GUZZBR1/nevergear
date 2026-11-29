@@ -47,8 +47,8 @@ describe('locomotion analyzer', () => {
     expect(settledRun.cadenceSpm).toBeGreaterThan(145);
     expect(settledRun.intensity01).toBeGreaterThan(0.55);
     expect(settledWalk.intensity01).toBeLessThan(settledRun.intensity01);
-    expect(settledWalk.cadenceSpm).toBeGreaterThan(90);
-    expect(settledWalk.cadenceSpm).toBeLessThan(130);
+    expect(settledWalk.cadenceSpm).toBeGreaterThan(100);
+    expect(settledWalk.cadenceSpm).toBeLessThan(120);
   });
 
   it('settles a still player to zero intensity', () => {

@@ -17,8 +17,10 @@ describe('cadence evidence surfaced for locomotion analysis', () => {
     const { feed } = cadenceHarness();
     const results = [];
     for (let t = 0; t <= 6000; t += 33) {
-      const sway = 0.018 * Math.sin((2 * Math.PI * (110 / 60) * t) / 1000);
-      results.push(feed(poseWithHipBounce(t, 0.0015 * Math.sin((2 * Math.PI * (110 / 60) * t) / 1000), undefined, sway)));
+      const stepHz = 110 / 60;
+      const strideHz = stepHz / 2;
+      const sway = 0.018 * Math.sin((2 * Math.PI * strideHz * t) / 1000);
+      results.push(feed(poseWithHipBounce(t, 0.0015 * Math.sin((2 * Math.PI * stepHz * t) / 1000), undefined, sway)));
     }
     expect(results.some((r) => r.evidence.walking)).toBe(true);
     expect(results.at(-1)!.running).toBe(false);

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Race, HEADROOM } from '../src/games/athletics/race';
 import { ArmCadenceTracker } from '../src/kinematics/armCadence';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
+import { LocomotionAnalyzer } from '../src/kinematics/locomotion';
+import { TorsoVerticalChannel } from '../src/kinematics/torsoVertical';
 import { pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
 function withArmDepth(snapshot: ReturnType<typeof pose>, t: number, periodMs: number, amplitudeM = 0.14) {
@@ -57,8 +59,49 @@ describe('review robustness: arm-depth cadence boundaries', () => {
     let measurement = tracker.update(withArmDepth(pose(0), 0, 500));
     for (let t = 33; t <= 3000; t += 33) measurement = tracker.update(withArmDepth(pose(t), t, 500));
     expect(measurement.confidence01).toBeGreaterThan(0.45);
+    expect(measurement.periodMs).toBeGreaterThan(475);
+    expect(measurement.periodMs).toBeLessThan(525);
     expect(measurement.cadenceSpm).toBeGreaterThan(220);
     expect(measurement.cadenceSpm).toBeLessThan(260);
+    expect(measurement.cadenceSpm * measurement.periodMs).toBeGreaterThan(115_000);
+    expect(measurement.cadenceSpm * measurement.periodMs).toBeLessThan(125_000);
+  });
+
+
+  it('fuses agreeing torso step rhythm and arm stride rhythm at the same cadence', () => {
+    const channel = new TorsoVerticalChannel();
+    const analyzer = new LocomotionAnalyzer();
+    const cadence = 200;
+    const torsoStepPeriodMs = 60_000 / cadence;
+    const armStridePeriodMs = 120_000 / cadence;
+    const frame = (t: number) => withArmDepth(
+      poseWithHipBounce(t, 0.016 * Math.sin((2 * Math.PI * t) / torsoStepPeriodMs)),
+      t,
+      armStridePeriodMs,
+    );
+    let out = analyzer.update(channel.update(frame(0)), frame(0), 0);
+    for (let t = 33; t <= 6000; t += 33) {
+      const snapshot = frame(t);
+      out = analyzer.update(channel.update(snapshot), snapshot, t);
+    }
+    expect(out.measurement.measurementSource).toBe('fused');
+    expect(out.measurement.cadenceSpm).toBeGreaterThan(185);
+    expect(out.measurement.cadenceSpm).toBeLessThan(215);
+  });
+
+  it('keeps a flat torso with only arm-depth oscillation out of locomotion', () => {
+    const channel = new TorsoVerticalChannel();
+    const analyzer = new LocomotionAnalyzer();
+    const frame = (t: number) => withArmDepth(pose(t), t, 500);
+    let out = analyzer.update(channel.update(frame(0)), frame(0), 0);
+    for (let t = 33; t <= 4000; t += 33) {
+      const snapshot = frame(t);
+      out = analyzer.update(channel.update(snapshot), snapshot, t);
+    }
+    expect(out.measurement.measurementSource).toBe('none');
+    expect(out.reading.cadenceSpm).toBe(0);
+    expect(out.reading.gait).not.toBe('run');
+    expect(out.reading.intensity01).toBe(0);
   });
 
   it('rejects world-only arm oscillation when the image elbows are cropped', () => {
@@ -103,7 +146,7 @@ describe('review robustness: race calibration input semantics', () => {
     expect(race.phase).toBe('warmup');
   });
 
-  it('keeps top speed reachable after a strong bounded warm-up', () => {
+  it('keeps top speed reachable after a strong normalized warm-up', () => {
     const race = driveWarmup(0.99, { warmupEligible: true, normalized01: true });
     expect(race.reference).toBeLessThanOrEqual(1 / HEADROOM + 1e-9);
     race.setEffort(1, 9000, { warmupEligible: true, normalized01: true });
