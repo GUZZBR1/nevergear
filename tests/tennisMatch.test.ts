@@ -110,59 +110,74 @@ it('uses serve swing intensity for pace while timing quality trims it', () => {
 });
 
 it.each([
-  ['low on the rise', 2],
-  ['after the toss falls', -2],
-] as const)('keeps a strong serve above the net when contact is %s', (_when, verticalSpeed) => {
-  const { game, state } = match();
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
-  const timing = state as typeof state & {
-    lastSimulationTimeMs: number;
-    lastWallTimeMs: number;
-    wallToSimulationOffsetMs: number;
-    tossAtMs: number;
-    tossedWith?: 'left' | 'right';
-  };
-  try {
-    timing.lastSimulationTimeMs = 1000;
-    timing.lastWallTimeMs = 1000;
-    timing.wallToSimulationOffsetMs = 0;
-    timing.tossAtMs = 900;
-    timing.tossedWith = 'left';
-    state.phase = { kind: 'player-serve', idealHitMs: 1000 };
-    const lowToss = createBall(
-      { x: 0.35, y: 0.6, z: 9.75 },
-      { x: 0, y: verticalSpeed, z: 0 },
-      'player',
-    );
-    state.ball = lowToss;
-    state.tape = [{ tMs: 1000, ball: lowToss }];
+  ['low on the rise', 0.6, 2],
+  ['after the toss falls', 0.6, -2],
+  ['at 1.55 units while rising', 1.55, 5.8],
+] as const)('keeps stronger serves faster and both bands legal when contact is %s', (_when, height, verticalSpeed) => {
+  const serve = (power01: number) => {
+    const { game, state } = match();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const timing = state as typeof state & {
+      lastSimulationTimeMs: number;
+      lastWallTimeMs: number;
+      wallToSimulationOffsetMs: number;
+      tossAtMs: number;
+      tossedWith?: 'left' | 'right';
+    };
+    try {
+      timing.lastSimulationTimeMs = 1000;
+      timing.lastWallTimeMs = 1000;
+      timing.wallToSimulationOffsetMs = 0;
+      timing.tossAtMs = 900;
+      timing.tossedWith = 'left';
+      state.phase = { kind: 'player-serve', idealHitMs: 1000 };
+      const lowToss = createBall(
+        { x: 0.35, y: height, z: 9.75 },
+        { x: 0, y: verticalSpeed, z: 0 },
+        'player',
+      );
+      state.ball = lowToss;
+      state.tape = [{ tMs: 1000, ball: lowToss }];
 
-    state.resolveSwing({
-      hand: 'right',
-      side: 'forehand',
-      power01: 1,
-      verticalSpeed: 0,
-      contactY: 0,
-      peakTimestampMs: 1000,
-    }, 84);
+      state.resolveSwing({
+        hand: 'right',
+        side: 'forehand',
+        power01,
+        verticalSpeed: 0,
+        contactY: 0,
+        peakTimestampMs: 1000,
+      }, 84);
 
-    expect(state.phase.kind).toBe('rally');
-    expect(state.servingFlight).toBe(true);
-    const outgoing = state.ball!;
-    const atNet = advanceBall(outgoing, -outgoing.position.z / outgoing.velocity.z);
-    expect(atNet.bounces).toBe(0);
-    expect(atNet.position.y).toBeGreaterThanOrEqual(NET_HEIGHT + 0.14);
+      expect(state.phase.kind).toBe('rally');
+      expect(state.servingFlight).toBe(true);
+      const outgoing = state.ball!;
+      const atNet = advanceBall(outgoing, -outgoing.position.z / outgoing.velocity.z);
+      expect(atNet.bounces).toBe(0);
+      expect(atNet.position.y).toBeGreaterThanOrEqual(NET_HEIGHT + 0.14);
 
-    for (let now = 1017; now < 3500 && state.ball?.bounces === 0 && state.faults === 0; now += 1000 / 60) {
-      state.stepBall(1 / 60, now);
+      for (let now = 1017; now < 3500 && state.ball?.bounces === 0 && state.faults === 0; now += 1000 / 60) {
+        state.stepBall(1 / 60, now);
+      }
+      expect(state.faults).toBe(0);
+      expect(state.score.points.opponent).toBe(0);
+      expect(state.ball?.bounces).toBe(1);
+      return {
+        pace: Math.hypot(outgoing.velocity.x, outgoing.velocity.z),
+        flightSeconds: (-4 - outgoing.position.z) / outgoing.velocity.z,
+      };
+    } finally {
+      clock.mockRestore();
+      game.dispose();
     }
-    expect(state.faults).toBe(0);
-    expect(state.score.points.opponent).toBe(0);
-    expect(state.ball?.bounces).toBe(1);
-  } finally {
-    clock.mockRestore();
-    game.dispose();
-  }
+  };
+
+  const light = serve(0.1);
+  const medium = serve(0.5);
+  const strong = serve(0.9);
+  expect(strong.pace).toBeGreaterThan(medium.pace);
+  expect(medium.pace).toBeGreaterThan(light.pace);
+  expect(medium.flightSeconds).toBeGreaterThan(strong.flightSeconds);
+  expect(light.flightSeconds).toBeGreaterThan(medium.flightSeconds);
 });
 
 it('reports the actual serve target and keeps arm assists out of received events', () => {
@@ -176,7 +191,7 @@ it('reports the actual serve target and keeps arm assists out of received events
     timing.wallToSimulationOffsetMs = 0;
     state.startPoint(1000);
     state.resolveSwing({ ...swing, peakTimestampMs: 1000 }, undefined, 'arm-motion-assist');
-    expect(game.getTennisSwingDiagnostics()).toMatchObject({ received: 0, armAssists: 1 });
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({ received: 0, handledPipelineEvents: 0, armAssists: 1 });
 
     game.setTossHand(undefined, 1000);
     game.setTossHand('left', 1000);
@@ -190,6 +205,7 @@ it('reports the actual serve target and keeps arm assists out of received events
     const serve = diagnostics.recent.at(-1)!;
     expect(diagnostics).toMatchObject({
       received: 1,
+      handledPipelineEvents: 1,
       contacts: 1,
       armAssists: 1,
       armAssistIgnored: 1,
@@ -224,6 +240,7 @@ it('keeps arm-assist contacts out of the pose-event contact rate', () => {
 
     expect(game.getTennisSwingDiagnostics()).toMatchObject({
       received: 0,
+      handledPipelineEvents: 0,
       contacts: 0,
       whiffs: 0,
       ignored: 0,
@@ -232,6 +249,35 @@ it('keeps arm-assist contacts out of the pose-event contact rate', () => {
     });
   } finally {
     clock.mockRestore();
+    game.dispose();
+  }
+});
+
+it('counts tutorial swings as handled without mixing them into pose-event totals', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {}, undefined, { tutorial: true });
+  try {
+    game.onAction({
+      type: 'swing',
+      id: 17,
+      timestampMs: 1000,
+      confidence: 1,
+      trackingState: 'tracked',
+      source: 'cv',
+      hand: 'right',
+      side: 'forehand',
+      power01: 0.7,
+      contactY: 0,
+      verticalSpeed: 0,
+    });
+
+    expect(game.getTennisSwingDiagnostics()).toMatchObject({
+      received: 0,
+      handledPipelineEvents: 1,
+      contacts: 0,
+      tutorials: 1,
+    });
+    expect(game.getTennisSwingDiagnostics().recent.at(-1)).toMatchObject({ eventId: 17, source: 'tutorial', result: 'tutorial' });
+  } finally {
     game.dispose();
   }
 });

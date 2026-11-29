@@ -11,6 +11,7 @@ import { SwingDebugOverlay } from '../src/ui/SwingDebugOverlay';
 
 const adjudications = {
   received: 0,
+  handledPipelineEvents: 0,
   armAssists: 0,
   contacts: 0,
   whiffs: 0,
@@ -45,6 +46,7 @@ it('shows the actual serve target instead of the unused rally aim', async () => 
   localStorage.setItem('nevergear-lang', 'pt');
   const serveReport: SwingAdjudicationDiagnostics = {
     received: 1,
+    handledPipelineEvents: 2,
     armAssists: 3,
     contacts: 1,
     whiffs: 0,
@@ -52,7 +54,7 @@ it('shows the actual serve target instead of the unused rally aim', async () => 
     armAssistContacts: 1,
     armAssistWhiffs: 0,
     armAssistIgnored: 2,
-    tutorials: 0,
+    tutorials: 1,
     recent: [{
       id: 1,
       eventId: 7,
@@ -75,6 +77,9 @@ it('shows the actual serve target instead of the unused rally aim', async () => 
   await act(async () => root.render(<LangProvider><SwingDebugOverlay active={false} readDiagnostics={() => diagnostics} readAdjudications={() => serveReport} /></LangProvider>));
   expect(container.textContent).toContain('contato · saque · forte');
   expect(container.textContent).toContain('alvo do saque x/z -1.60 / -4.00');
+  expect(container.textContent).toContain('enviados ao jogo2');
+  expect(container.textContent).toContain('recebidos pelo jogo (pose + tutorial)2');
+  expect(container.textContent).toContain('pose / tutorial1 / 1');
   expect(container.textContent).toContain('contato / whiff / ignorado · assistência');
   expect(container.textContent).toContain('1 / 0 / 2');
   expect(container.textContent).not.toContain('aimX');

@@ -360,6 +360,7 @@ export class TennisGame {
 
   getTennisSwingDiagnostics = (): SwingAdjudicationDiagnostics => ({
     ...this.swingAdjudicationCounts,
+    handledPipelineEvents: this.swingAdjudicationCounts.received + this.swingAdjudicationCounts.tutorials,
     recent: this.recentSwingAdjudications.map((record) => ({ ...record })),
   });
 
@@ -797,15 +798,33 @@ export class TennisGame {
         x: -serviceSide(this.score.points) * (1.6 + outcome.timingErrorMs / 110),
         z: -4 - outcome.timingErrorMs / 150,
       } : undefined;
-    const outgoing = serveTarget
-      ? solveOverNet(
-          ballAtPeak.position,
-          serveTarget,
-          serveFlightSeconds(outcome.powerBand, outcome.quality01),
-          NET_HEIGHT + SERVE_NET_CLEARANCE_MARGIN,
-          outcome.spin,
-        )
-      : outcome.outgoing;
+    let outgoing = outcome.outgoing;
+    if (serveTarget) {
+      const strongServeSeconds = serveFlightSeconds('strong', outcome.quality01);
+      const fastestLegalServe = solveOverNet(
+        ballAtPeak.position,
+        serveTarget,
+        strongServeSeconds,
+        NET_HEIGHT + SERVE_NET_CLEARANCE_MARGIN,
+        outcome.spin,
+      );
+      // A low toss can make solveOverNet stretch every band to the same duration. Anchor on
+      // the fastest legal (strong) serve, then preserve each band's original time difference.
+      const fastestLegalSeconds = (serveTarget.z - ballAtPeak.position.z) / fastestLegalServe.z;
+      const bandDelaySeconds = Math.max(
+        0,
+        serveFlightSeconds(outcome.powerBand, outcome.quality01) - strongServeSeconds,
+      );
+      outgoing = bandDelaySeconds === 0
+        ? fastestLegalServe
+        : solveOutgoing(
+            ballAtPeak.position,
+            serveTarget,
+            fastestLegalSeconds + bandDelaySeconds,
+            DEFAULT_BALLISTICS,
+            outcome.spin,
+          );
+    }
     if (swingContext) {
       this.recordSwingAdjudication(
         swingContext.swing,
@@ -889,7 +908,7 @@ export class TennisGame {
       if (result === 'contact') this.swingAdjudicationCounts.armAssistContacts += 1;
       else if (result === 'whiff') this.swingAdjudicationCounts.armAssistWhiffs += 1;
       else if (result === 'ignored') this.swingAdjudicationCounts.armAssistIgnored += 1;
-    } else if (source === 'tutorial') {
+    } else if (source === 'tutorial' && eventId !== undefined) {
       this.swingAdjudicationCounts.tutorials += 1;
     } else if (eventId !== undefined) {
       this.swingAdjudicationCounts.received += 1;

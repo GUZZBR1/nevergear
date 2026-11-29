@@ -135,6 +135,8 @@ export interface SwingAdjudicationRecord {
 export interface SwingAdjudicationDiagnostics {
   /** Pose action events correlated by eventId; arm assists and tutorial actions are excluded. */
   readonly received: number;
+  /** Pose events plus tutorial swings: compare this total with the pipeline's emitted count. */
+  readonly handledPipelineEvents: number;
   readonly armAssists: number;
   /** Outcomes for received pose action events only. */
   readonly contacts: number;
@@ -144,6 +146,7 @@ export interface SwingAdjudicationDiagnostics {
   readonly armAssistContacts: number;
   readonly armAssistWhiffs: number;
   readonly armAssistIgnored: number;
+  /** Confirmed action events consumed by the warm-up tutorial. */
   readonly tutorials: number;
   readonly recent: readonly SwingAdjudicationRecord[];
 }

@@ -39,6 +39,7 @@ type VisionMode = 'hand' | 'pose';
 const MUTE_STORAGE_KEY = 'nevergear-web-sports.muted.v1';
 const EMPTY_TENNIS_SWING_DIAGNOSTICS: SwingAdjudicationDiagnostics = {
   received: 0,
+  handledPipelineEvents: 0,
   armAssists: 0,
   contacts: 0,
   whiffs: 0,
