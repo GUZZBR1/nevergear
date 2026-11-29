@@ -92,15 +92,16 @@ describe('review robustness: arm-depth cadence boundaries', () => {
     const channel = new TorsoVerticalChannel();
     const analyzer = new LocomotionAnalyzer();
     const frame = (t: number) => withArmDepth(pose(t), t, 500);
-    let out = analyzer.update(channel.update(frame(0)), frame(0), 0);
+    const outputs = [analyzer.update(channel.update(frame(0)), frame(0), 0)];
     for (let t = 33; t <= 4000; t += 33) {
       const snapshot = frame(t);
-      out = analyzer.update(channel.update(snapshot), snapshot, t);
+      outputs.push(analyzer.update(channel.update(snapshot), snapshot, t));
     }
-    expect(out.measurement.measurementSource).toBe('none');
+    const out = outputs.at(-1)!;
+    expect(outputs.every((reading) => reading.measurement.measurementSource === 'none')).toBe(true);
+    expect(outputs.every((reading) => reading.reading.gait !== 'run')).toBe(true);
+    expect(Math.max(...outputs.map((reading) => reading.reading.intensity01))).toBe(0);
     expect(out.reading.cadenceSpm).toBe(0);
-    expect(out.reading.gait).not.toBe('run');
-    expect(out.reading.intensity01).toBe(0);
   });
 
   it('rejects world-only arm oscillation when the image elbows are cropped', () => {
@@ -154,9 +155,11 @@ describe('review robustness: arm-depth cadence boundaries', () => {
 
   it('stops cadence when the body stops even if anti-phase arm pumping continues', () => {
     const pipeline = new ActionPipeline();
-    for (let t = 0; t <= 4000; t += 33) pipeline.update(runningFrame(t));
+    let active = 0;
+    for (let t = 0; t <= 4000; t += 33) active = pipeline.update(runningFrame(t)).locomotion.intensity01;
     const readings = [];
     for (let t = 4033; t <= 6500; t += 33) readings.push(pipeline.update(withArmDepth(pose(t), t, 500)).locomotion);
+    expect(Math.max(...readings.map((reading) => reading.intensity01))).toBeLessThanOrEqual(active * 1.05);
     expect(readings.at(-1)!.cadenceSpm).toBe(0);
     expect(readings.at(-1)!.intensity01).toBe(0);
   });
@@ -201,6 +204,21 @@ describe('review robustness: race calibration input semantics', () => {
     race.setEffort(0.43, 1000, { warmupEligible: false, normalized01: true });
     race.step(1 / 60, 1000);
     expect(race.effort01).toBeCloseTo(0.43 / (0.8 * HEADROOM), 5);
+  });
+
+
+  it('does not fade effort between poses in a steady 10 Hz camera feed', () => {
+    const race = new Race(100);
+    race.phase = 'racing';
+    race.reference = 0.8;
+    const readings = [];
+    for (let wallMs = 1000; wallMs <= 3000; wallMs += 1000 / 60) {
+      const poseAtMs = Math.floor((wallMs - 53) / 100) * 100;
+      race.setEffort(0.8, poseAtMs, { normalized01: true });
+      race.step(1 / 60, wallMs);
+      readings.push(race.effort01);
+    }
+    expect(Math.min(...readings.slice(30))).toBeGreaterThan(0.98 * (0.8 / (0.8 * HEADROOM)));
   });
 
   it('decays frozen race input continuously before the hard expiry', () => {

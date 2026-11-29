@@ -25,8 +25,11 @@ export const NO_BODY_ADVICE = 'Apareça na câmera';
 export const WARMUP_RETRIES = 2;
 /** A reading older than this is not believed: a camera that froze without an error stops the runner. */
 export const EFFORT_EXPIRES_S = 0.5;
-/** Ordinary capture/inference latency is not staleness; after that grace, stale input coasts down. */
-const STALE_INPUT_GRACE_S = 0.1;
+/** Fresh input is expected at camera cadence. Only delay beyond that delivery budget is staleness. */
+const DEFAULT_INPUT_INTERVAL_S = 0.1;
+const MIN_INPUT_INTERVAL_S = 1 / 30;
+const MAX_INPUT_INTERVAL_S = 0.2;
+const INPUT_INTERVAL_SLACK_S = 1 / 60;
 const STALE_INPUT_HALF_LIFE_S = 0.15;
 /** Camera readings under this are rest, not slow running. */
 const REST_EFFORT = 0.05;
@@ -178,6 +181,10 @@ export class Race {
   private effortSampleAtMs?: number | null;
   private effortWarmupEligible = true;
   private effortNormalized01 = false;
+  private inputClockMs = 0;
+  private effortDeliveredAtMs?: number;
+  private effortDeliveredSampleAtMs?: number;
+  private effortDeliveryIntervalS = DEFAULT_INPUT_INTERVAL_S;
 
   constructor(readonly goal: Goal = 100, rng: () => number = () => 0.5, language: Lang = 'pt') {
     this.language = language;
@@ -217,10 +224,15 @@ export class Race {
     return this.advice === null ? null : localizedFramingAdvice(this.language, this.advice);
   }
 
-  /** The latest reading, continuously coasted once stale and then rejected at the hard expiry. */
+  /**
+   * The latest reading. A steady camera stream is fresh for the expected interval between genuine
+   * measurements; after that budget the input coasts down, with capture-time expiry as a backstop.
+   */
   private get reading(): number {
     if (this.effortAgeS > EFFORT_EXPIRES_S) return 0;
-    const staleS = Math.max(0, this.effortAgeS - STALE_INPUT_GRACE_S);
+    if (this.effortDeliveredAtMs === undefined) return this.effort;
+    const deliveryAgeS = Math.max(0, (this.inputClockMs - this.effortDeliveredAtMs) / 1000);
+    const staleS = Math.max(0, deliveryAgeS - this.effortDeliveryIntervalS - INPUT_INTERVAL_SLACK_S);
     return this.effort * 0.5 ** (staleS / STALE_INPUT_HALF_LIFE_S);
   }
 
@@ -259,9 +271,11 @@ export class Race {
 
   step(dt: number, wallTimeMs?: number): void {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    this.inputClockMs = wallTimeMs !== undefined && Number.isFinite(wallTimeMs) ? wallTimeMs : this.inputClockMs + dt * 1000;
     this.effortAgeS = wallTimeMs !== undefined && Number.isFinite(wallTimeMs) && typeof this.effortSampleAtMs === 'number' && Number.isFinite(this.effortSampleAtMs)
       ? Math.max(0, (wallTimeMs - this.effortSampleAtMs) / 1000)
       : this.effortAgeS + dt;
+    this.observeEffortDelivery();
     if (this.phase === 'framing') {
       this.framedFor = this.advice === undefined ? this.framedFor + dt : 0;
       // Patience counts a body in view: like framedFor, it restarts when the body leaves.
@@ -322,6 +336,21 @@ export class Race {
       this.finishS = crossed;
       this.phase = 'finished';
     }
+  }
+
+  /** A repeated coasting estimate is not a new measurement; only a new capture timestamp is. */
+  private observeEffortDelivery(): void {
+    const sampleAtMs = this.effortSampleAtMs;
+    if (typeof sampleAtMs !== 'number' || !Number.isFinite(sampleAtMs) || sampleAtMs === this.effortDeliveredSampleAtMs) return;
+    if (this.effortDeliveredAtMs !== undefined) {
+      const intervalS = (this.inputClockMs - this.effortDeliveredAtMs) / 1000;
+      if (intervalS > 0.02 && intervalS < EFFORT_EXPIRES_S) {
+        const clamped = Math.min(MAX_INPUT_INTERVAL_S, Math.max(MIN_INPUT_INTERVAL_S, intervalS));
+        this.effortDeliveryIntervalS += (clamped - this.effortDeliveryIntervalS) * 0.25;
+      }
+    }
+    this.effortDeliveredAtMs = this.inputClockMs;
+    this.effortDeliveredSampleAtMs = sampleAtMs;
   }
 
   private sampleWarmup(): void {

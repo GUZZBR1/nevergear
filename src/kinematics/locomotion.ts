@@ -105,7 +105,7 @@ function correctedTowardStepBoundary(phase: number): number {
 export class LocomotionAnalyzer {
   private readonly cadenceTracker = new CadenceTracker();
   private readonly armCadenceTracker = new ArmCadenceTracker();
-  private cadenceMeasurement?: { spm: number; confidence01: number; measuredAtMs: number; source: CadenceResult['measurementSource'] };
+  private cadenceMeasurement?: { spm: number; confidence01: number; measuredAtMs: number; updatedAtMs: number; source: CadenceResult['measurementSource'] };
   private gait: LocomotionGait = 'still';
   private belowRunSince?: number;
   private stillSince?: number;
@@ -187,7 +187,7 @@ export class LocomotionAnalyzer {
       };
     }
     // Latched running admission is not enough: arm rhythm can refine a run only while somatic
-    // evidence is current or within the same short bridge used for measurement coasting. Lateral
+    // evidence is current or within a bounded bridge after the last stride evidence. Lateral
     // weight transfer counts as current somatic evidence, but cannot open admission by itself.
     const explicitWalk = torso.measurementSource === 'walk';
     const currentRunEvidence = torso.evidence.somatic || torso.evidence.periodic || torso.evidence.knee;
@@ -208,7 +208,14 @@ export class LocomotionAnalyzer {
     if (armUsable) {
       const torsoHasMeasurement = torso.cadenceSpm > 0 && torso.measurementConfidence01 >= 0.55;
       if (!torsoHasMeasurement) {
-        measuredSpm = arm.cadenceSpm;
+        const bridgingWithoutCurrentBodyEvidence = !currentSomaticEvidence && recentRunEvidence;
+        const supportedSpm = this.cadenceMeasurement?.spm;
+        // Once only the bounded post-stride bridge remains, arm rhythm may sustain or lower the
+        // supported pace, but never raise it. Otherwise faster arm pumping becomes acceleration
+        // precisely when the legs have stopped supplying evidence.
+        measuredSpm = bridgingWithoutCurrentBodyEvidence && supportedSpm !== undefined
+          ? Math.min(arm.cadenceSpm, supportedSpm)
+          : arm.cadenceSpm;
         measuredConfidence01 = arm.confidence01;
         measurementSource = 'arm';
         // A held arm estimate does not become fresh evidence again. Keeping its original timestamp
@@ -232,14 +239,14 @@ export class LocomotionAnalyzer {
     let outputSource: CadenceResult['measurementSource'] = 'none';
     if (measuredSpm > 0) {
       const previous = this.cadenceMeasurement;
-      const dtMs = previous ? Math.max(0, nowMs - previous.measuredAtMs) : 0;
+      const dtMs = previous ? Math.max(0, nowMs - previous.updatedAtMs) : 0;
       const alpha = previous && dtMs <= CADENCE_MEASUREMENT_COAST_MS ? 1 - Math.exp(-dtMs / 160) : 1;
       cadenceSpm = previous && alpha < 1 ? previous.spm + (measuredSpm - previous.spm) * alpha : measuredSpm;
       confidence01 = previous && alpha < 1
         ? previous.confidence01 + (measuredConfidence01 - previous.confidence01) * alpha
         : measuredConfidence01;
       outputSource = measurementSource;
-      this.cadenceMeasurement = { spm: cadenceSpm, confidence01, measuredAtMs: measurementAtMs, source: measurementSource };
+      this.cadenceMeasurement = { spm: cadenceSpm, confidence01, measuredAtMs: measurementAtMs, updatedAtMs: nowMs, source: measurementSource };
     } else {
       const held = this.cadenceMeasurement;
       const ageMs = held ? nowMs - held.measuredAtMs : Number.POSITIVE_INFINITY;
