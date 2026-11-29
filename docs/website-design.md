@@ -25,6 +25,8 @@ The wordmark is the lossless WebP Nevergear sticker logo (`public/images/neverge
 | Ready green: tracking and calibration states | `#4cbf6b` | — | literal |
 | Nevergear grey: wordmark in the arena and the opening | `#8b949c` | — | literal |
 | Nevergear Menu greys: background, empty channel, footer, channel edge and label | `#d5dbe0` `#bcc3ca` `#b4bdc5` `#8f9aa4` `#737e88` | — | literal |
+| Construction yellow: the pixel diggers on Product only | `#ffd400` | — | literal |
+| Camera pixel art on Product only (with Nevergear and deep blue): silver, red, gold, outline | `#cdd7de` `#e6463c` `#ffc800` `#141e28` | — | literal |
 
 New work uses these colors; do not introduce others without adding them here.
 
@@ -56,6 +58,7 @@ New work uses these colors; do not introduce others without adding them here.
 - The custom page scrubber is a visible, compact glass capsule with a readable track and thumb. Keep pointer dragging and keyboard navigation; do not reduce it to a tiny line.
 - Home exceptions to the hover rule above: each Nevergear letter hops on hover (and the webcam, which is the dot of the final "i", follows it), and the gallery highlights one card at a time every 7 s with the same lift as hover. A card's name is shown only while it is highlighted, hovered, or focused (all names stay visible under reduced motion). Both are disabled under reduced motion.
 - Papers exceptions: any `Nevergear` in running text (not the wordmark) shows a short speech bubble on hover. Under reduced motion the bubble animation is off.
+- Product exception: the pixel diggers and retro cameras beside its two pills loop continuously. Under reduced motion each shows a still frame.
 - Respect reduced-motion preferences.
 
 ## Definition card

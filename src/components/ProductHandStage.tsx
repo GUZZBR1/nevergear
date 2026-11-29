@@ -281,7 +281,10 @@ export default function ProductHandStage({ ref }: { ref?: Ref<ProductHandStageHa
       </div>
       <div className="hand-stage-controls">
         <div className="uc-row">
-          <img className="uc-camera" src="/images/retro-camera.gif" alt="" width={60} height={60} />
+          <picture className="uc-camera">
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/images/retro-camera-still.png" />
+            <img src="/images/retro-camera.gif" alt="" width={60} height={60} />
+          </picture>
           <button
             type="button"
             className="product-status"
@@ -295,7 +298,10 @@ export default function ProductHandStage({ ref }: { ref?: Ref<ProductHandStageHa
             <span className={camera === 'on' ? 'status-dot is-live' : 'status-dot'} />
             {buttonText}
           </button>
-          <img className="uc-camera" src="/images/retro-camera.gif" alt="" width={60} height={60} />
+          <picture className="uc-camera">
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/images/retro-camera-still.png" />
+            <img src="/images/retro-camera.gif" alt="" width={60} height={60} />
+          </picture>
         </div>
         <p className="hand-stage-status" role="status">
           {noWebgl

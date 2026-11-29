@@ -2,13 +2,19 @@ import { useState } from 'react';
 
 // To use your own GIF, replace public/images/under-construction.gif or point this elsewhere.
 const GIF_SRC = '/images/under-construction.gif';
+const STILL_SRC = '/images/under-construction-still.png';
 
 /** Pixel "under construction" digger, with an inline SVG if the GIF cannot be loaded. */
 export default function ConstructionSign() {
   const [failed, setFailed] = useState(false);
   return (
     <span className="uc-sign" aria-hidden="true">
-      {failed ? <DiggingFallback /> : <img src={GIF_SRC} alt="" width={48} height={48} onError={() => setFailed(true)} />}
+      {failed ? <DiggingFallback /> : (
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcSet={STILL_SRC} />
+          <img src={GIF_SRC} alt="" width={48} height={48} onError={() => setFailed(true)} />
+        </picture>
+      )}
     </span>
   );
 }
