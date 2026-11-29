@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useEnterArena } from '../app/useEnterArena';
 import { useLang, type Bilingual } from '../i18n';
 import GameplayVideo from './GameplayVideo';
+import ShowcaseArrow from './ShowcaseArrow';
 
 type ShowcaseGame = {
   id: 'athletics' | 'tennis' | 'boxing';
@@ -62,13 +63,14 @@ export default function GamesShowcase() {
     <section className="games-showcase" aria-labelledby="games-showcase-title">
       <h2 id="games-showcase-title">{tr('Os jogos', 'The games')}</h2>
       <ul ref={listRef}>
-        {GAMES.map((game) => (
+        {GAMES.map((game, index) => (
           <li key={game.id}>
             <GameplayVideo sport={game.id} name={game.name} />
             <div>
               <h3>{tr(game.name.pt, game.name.en)}</h3>
               <p>{tr(game.description.pt, game.description.en)}</p>
             </div>
+            {index < GAMES.length - 1 && <ShowcaseArrow flip={index % 2 === 1} />}
           </li>
         ))}
       </ul>
