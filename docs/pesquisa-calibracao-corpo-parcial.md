@@ -4,6 +4,8 @@ Date: November 25, 2026. Code state reviewed: `main` (`7159acb`, merge of PR #23
 
 **Question:** Does calibration really need the whole body? Does any movement need to restart the attempt? Is there a technical way to avoid blocking the game until calibration is perfect?
 
+> **Path note (November 29, 2026):** the explicit calibrators cited below (`src/cv/calibrator.ts`, `src/cv/autoCalibrator.ts`) were superseded by continuous adaptive calibration in `src/cv/adaptiveCalibrator.ts`; the analysis of tolerance and coverage still applies to how that estimator weights evidence.
+
 ## Short verdict
 
 1. **Full-body visibility is not a technical requirement.** For BlazePose, face + shoulders + hips falls within the training envelope; the MediaPipe team itself says the full-body model now handles out-of-frame lower bodies well and recommends simply ignoring landmarks 25–32 when they are not needed. Knees, ankles, and feet are not required for running in place or jumping in the current design.

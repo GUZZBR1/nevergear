@@ -1,10 +1,12 @@
 # Architectural Refactoring Progress
 
-This is the living record of the product's requested architectural improvement rounds. The work preserves existing behavior and contracts, migrates callers in the same batch, and removes replaced implementations when compatibility allows.
+> **Status (November 29, 2026): frozen record.** This document stopped being updated after round 7; later batches (8 and 9) are recorded only in [architecture-backlog.md](architecture-backlog.md). The branch base, test counts (440–928 per round) and file states below refer to base `241a8c3` — the suite has since grown to 177 files and over 1,500 tests. Read it as the history of the early rounds, not as the current state; the backlog is the living document.
+
+This was the living record of the product's requested architectural improvement rounds. The work preserves existing behavior and contracts, migrates callers in the same batch, and removes replaced implementations when compatibility allows.
 
 ## Initiative status
 
-- **Current branch base:** `origin/main` at `241a8c3`, with PR42 (#42), boxing (#44), menu rotation (#46) and menu polish (#47) integrated; work is in the isolated `refactor/canonical-frame-capture` worktree.
+- **Branch base at the time:** `origin/main` at `241a8c3`, with PR42 (#42), boxing (#44), menu rotation (#46) and menu polish (#47) integrated; the work happened in the isolated `refactor/canonical-frame-capture` worktree.
 - **Active-state survey:** PR42 and local worktrees/orchestrations were compared; unreviewed local changes were preserved and not copied.
 - **Shared checkout state:** local changes outside this worktree are preserved and are not part of this round.
 - **Applied skills:** `codebase-design` and `domain-modeling`.
