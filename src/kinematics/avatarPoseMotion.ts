@@ -43,7 +43,7 @@ const CHANNEL_LIMITS = {
   side: { min: -1, max: 1.4, maxSpeedPerSecond: AVATAR_POSE_MOTION_CONFIG.maxArmPositionSpeedSwPerSecond },
 } satisfies Record<string, ChannelLimits>;
 
-export type AvatarPoseReversalPolicy = 'suppress-one-sample' | 'predict-through-reversal';
+type AvatarPoseReversalPolicy = 'suppress-one-sample' | 'predict-through-reversal';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

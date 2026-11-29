@@ -1,7 +1,7 @@
 import type { Hand, PoseSnapshot } from '@nevergear/spatial-core';
 import { landmarkConfidence } from './math';
 
-export interface TossHandSample {
+interface TossHandSample {
   readonly heightSw: number;
   readonly confidence01: number;
 }
@@ -11,7 +11,7 @@ export interface TossPoseFrame {
   readonly hands: Readonly<Record<Hand, TossHandSample | undefined>>;
 }
 
-export interface TossApex {
+interface TossApex {
   readonly hand: Hand;
   readonly apexAtMs: number;
   readonly liftDurationMs: number;

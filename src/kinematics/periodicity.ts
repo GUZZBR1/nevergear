@@ -3,7 +3,7 @@ export interface TimedValue {
   value: number;
 }
 
-export interface PeriodicityOptions {
+interface PeriodicityOptions {
   /** Maximum lookback window analyzed, in ms. */
   windowMs?: number;
   /** Minimum contiguous time span required before reporting periodicity, in ms. */
@@ -33,7 +33,7 @@ export interface PeriodicityOptions {
   checkStationarity?: boolean;
 }
 
-export interface PeriodicityResult {
+interface PeriodicityResult {
   periodic: boolean;
   periodMs: number;
   regularity: number;
