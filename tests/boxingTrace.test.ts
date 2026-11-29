@@ -137,24 +137,27 @@ describe('BoxingTraceRecorder', () => {
     });
   });
 
-  it('starts detector totals from zero each time a boxing trace is cleared', () => {
+  it('seeds each boxing session before its first frame so initial counter changes are retained', () => {
     const recorder = new BoxingTraceRecorder();
     const diagnostics = (left: number, right: number) =>
       ({ left: counters(left), right: counters(right) }) satisfies Readonly<Record<Hand, PunchDiagnostics>>;
 
     recorder.recordDetectorCounters(diagnostics(2, 1), 100, 100);
-    recorder.clear();
-    recorder.recordDetectorCounters(diagnostics(7, 4), 200, 200);
+    recorder.beginSession(diagnostics(7, 4), 200);
     recorder.recordDetectorCounters(diagnostics(8, 5), 300, 300);
+    recorder.beginSession(diagnostics(8, 5), 400);
+    recorder.recordDetectorCounters(diagnostics(9, 6), 500, 500);
 
-    const recording = JSON.parse(recorder.serialize(310)) as BoxingTraceRecording;
+    const recording = JSON.parse(recorder.serialize(510)) as BoxingTraceRecording;
     const left = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'left');
     const right = recording.events.filter((event) => event.stream === 'detector' && event.hand === 'right');
     expect(left).toHaveLength(2);
     expect(right).toHaveLength(2);
-    expect(left[0]).toMatchObject({ epoch: 0, counters: { onsets: 0, confirmed: 0 } });
+    expect(left.map((event) => event.stream === 'detector' ? event.counters.confirmed : -1)).toEqual([0, 1]);
+    expect(right.map((event) => event.stream === 'detector' ? event.counters.confirmed : -1)).toEqual([0, 1]);
+    expect(left[0]).toMatchObject({ captureAtMs: null, epoch: 0, counters: { onsets: 0, confirmed: 0 } });
     expect(left[1]).toMatchObject({ epoch: 0, counters: { onsets: 1, confirmed: 1 } });
-    expect(right[0]).toMatchObject({ epoch: 0, counters: { onsets: 0, confirmed: 0 } });
+    expect(right[0]).toMatchObject({ captureAtMs: null, epoch: 0, counters: { onsets: 0, confirmed: 0 } });
     expect(right[1]).toMatchObject({ epoch: 0, counters: { onsets: 1, confirmed: 1 } });
   });
 });

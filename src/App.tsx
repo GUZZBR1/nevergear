@@ -240,7 +240,9 @@ export default function App({ exit }: { exit?: ReactNode }) {
   }, [screen]);
 
   useEffect(() => {
-    if (screen === 'play' && sport === 'boxing') boxingTrace.clear();
+    if (screen === 'play' && sport === 'boxing') {
+      boxingTrace.beginSession(perceptionRef.current.punchDiagnostics, performance.now());
+    }
   }, [screen, sport, boxingTrace]);
 
   // A segment left unfinished, or recorded before the button was turned off, is never sent.

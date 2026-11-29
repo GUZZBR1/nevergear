@@ -252,6 +252,12 @@ export class BoxingTraceRecorder {
     }
   }
 
+  /** Starts a session from current detector totals so first-frame changes remain observable. */
+  beginSession(diagnostics: Readonly<Record<Hand, PunchDiagnostics>>, observedAtMs: number): void {
+    this.clear();
+    this.recordDetectorCounters(diagnostics, observedAtMs, null);
+  }
+
   clear(): void {
     this.events.length = 0;
     delete this.previousCounters.left;
