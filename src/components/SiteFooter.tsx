@@ -30,8 +30,12 @@ function Bubble({ id }: { id: number }) {
   );
 }
 
-/** The closing scene of the top-level site pages: slogan and logo, bubbles, a 3D meadow with Miis, and one line of links. */
-export default function SiteFooter() {
+/**
+ * The closing scene of the top-level site pages. `full` has the slogan, logo, bubbles, a 3D meadow with Miis and one line of
+ * links; `minimal` keeps a small logo, stacked links and Miis walking at the two edges, with no kicker or meadow.
+ */
+export default function SiteFooter({ variant = 'full' }: { variant?: 'full' | 'minimal' }) {
+  const minimal = variant === 'minimal';
   const { tr } = useLang();
   const ref = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
@@ -69,13 +73,15 @@ export default function SiteFooter() {
     window.scrollTo({ top: 0, behavior: reduced ? 'instant' : 'smooth' });
   };
 
+  const copyright = <small>© {new Date().getFullYear()} NeverGear</small>;
+
   return (
-    <footer ref={ref} className="site-footer" data-seen={seen} data-active={inView} onPointerMove={nudge}>
+    <footer ref={ref} className={`site-footer${minimal ? ' is-minimal' : ''}`} data-seen={seen} data-active={inView} onPointerMove={nudge}>
       {BUBBLES.map((id) => (
         <Bubble key={id} id={id} />
       ))}
       <div className="site-footer-content">
-        <p className="footer-kicker" lang="en">The future is in your hands.</p>
+        {!minimal && <p className="footer-kicker" lang="en">The future is in your hands.</p>}
         {/* Layers cut from nevergear-logo.webp: a static sticker base and one image per letter. */}
         <span className="footer-logo" role="img" aria-label="NeverGear">
           <img className="brand-logo" src="/images/logo-letters/base.webp" alt="" width={1200} height={234} />
@@ -97,7 +103,7 @@ export default function SiteFooter() {
       <div className="site-footer-stage">
         {seen && (
           <Suspense fallback={null}>
-            <FooterScene active={inView} />
+            <FooterScene active={inView} meadow={!minimal} />
           </Suspense>
         )}
       </div>
@@ -107,10 +113,11 @@ export default function SiteFooter() {
           <Link to="/papers">papers</Link>
           <Link to="/product">product</Link>
         </nav>
-        <small>© {new Date().getFullYear()} NeverGear</small>
+        {!minimal && copyright}
         <button type="button" onClick={toTop}>
           <span aria-hidden="true">↑</span> {tr('Voltar ao topo', 'Back to top')}
         </button>
+        {minimal && copyright}
       </div>
     </footer>
   );

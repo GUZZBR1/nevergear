@@ -1240,6 +1240,31 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
   .site-footer[data-seen="false"] :is(.site-footer-content, .site-footer-stage, .footer-bubble) { opacity: 1; transform: none; }
 }
 
+/* Compact variant (vision, papers): the scanlines run through, Miis walk at the edges behind a centered column. */
+.site-footer.is-minimal { padding-block: 20px 8px; }
+.site-footer.is-minimal::before { display: none; }
+.is-minimal .site-footer-content { gap: 8px; }
+.is-minimal .footer-logo { width: min(210px, 56vw); }
+.is-minimal .site-footer-stage { position: absolute; bottom: 0; left: 0; height: 96px; margin: 0; }
+.is-minimal .site-footer-scene { -webkit-mask-image: none; mask-image: none; }
+.is-minimal .site-footer-bar { flex-direction: column; gap: 4px; width: auto; padding-top: 4px; }
+.is-minimal .site-footer-bar button { min-height: 36px; padding: 6px 18px; border: 1.5px solid #1a8fc4; border-radius: 999px; background: var(--aero-gloss); box-shadow: var(--aero-shadow); color: #05090c; transition: translate 180ms ease, filter 180ms ease; }
+.is-minimal .site-footer-bar button:is(:hover, :focus-visible, [data-hand-hover="true"]) { color: #05090c; text-decoration: none; translate: 0 -2px; filter: brightness(1.04); }
+.is-minimal .site-footer-bar button:active { translate: 0 1px; }
+.is-minimal .footer-bubble-1 { --size: 44px; top: 18px; left: 6%; }
+.is-minimal .footer-bubble-2 { --size: 20px; top: 92px; left: 15%; }
+.is-minimal .footer-bubble-3 { --size: 26px; top: 6px; left: 20%; }
+.is-minimal .footer-bubble-4 { --size: 18px; top: 16px; right: 21%; }
+.is-minimal .footer-bubble-5 { --size: 52px; top: 36px; right: 6%; }
+.is-minimal .footer-bubble-6 { --size: 16px; top: 108px; right: 17%; }
+.is-minimal .footer-bubble-7 { --size: 22px; top: 100px; left: 4%; }
+@media (max-width: 640px) {
+  .site-footer.is-minimal { padding-bottom: 84px; }
+  .is-minimal .site-footer-stage { height: 90px; }
+  .is-minimal .footer-bubble-1 { --size: 30px; top: 8px; left: 4%; }
+  .is-minimal .footer-bubble-5 { --size: 34px; top: 30px; right: 4%; }
+}
+
 /* Home: 8-bit arrows in the gap below each video card, pointing to the next one. */
 .showcase-arrow { position: absolute; top: 100%; left: 50%; width: min(420px, 80%); height: var(--showcase-gap); translate: -50% 0; overflow: visible; pointer-events: none; }
 .showcase-arrow.is-flipped { scale: -1 1; }
