@@ -6,7 +6,9 @@ import { loadUtdFrames, replayClip, type ClipResult } from './utdMhadReplay';
  * Recordings are local-only pose replays of the public clips (never committed); without them the
  * floor skips, exactly like the personal tennis/track recordings.
  */
-const recordings = Object.entries(import.meta.glob<string>('./recordings/utd-mhad/a13_s*_t*.json', { query: '?raw', import: 'default', eager: true }));
+const recordings = Object.entries(
+  import.meta.glob<string>('./recordings/utd-mhad/a13_s*_t*.json', { query: '?raw', import: 'default', eager: true }),
+);
 
 function loadAll(): ClipResult[] {
   return recordings.map(([path, raw]) => {
