@@ -176,6 +176,8 @@ export interface ArmPose {
   /** Wrist distance outward from the shoulder; negative crosses the body. */
   side: number;
   extend01: number;
+  /** Minimum visibility/presence confidence of the shoulder, elbow and wrist, when available. */
+  confidence01?: number;
 }
 
 /** The player's body as it is now, for drawing their avatar. Rules never read it. */

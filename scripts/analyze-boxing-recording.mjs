@@ -23,12 +23,13 @@ if (!recordingPath) {
   });
 
   try {
-    const [core, calibratorModule, pipelineModule, scriptModule, detectorModule] = await Promise.all([
+    const [core, calibratorModule, pipelineModule, scriptModule, detectorModule, diagnosticsModule] = await Promise.all([
       server.ssrLoadModule('/packages/core/src/providers/poseReplayProvider.ts'),
       server.ssrLoadModule('/src/cv/adaptiveCalibrator.ts'),
       server.ssrLoadModule('/src/kinematics/actionPipeline.ts'),
       server.ssrLoadModule('/src/cv/diagnostics/recordingScript.ts'),
       server.ssrLoadModule('/src/kinematics/punchDetector.ts'),
+      server.ssrLoadModule('/src/cv/diagnostics/recordingDiagnostics.ts'),
     ]);
     for (const [option, threshold] of [
       ['onset-speed', 'onsetWristSpeed'],
@@ -40,11 +41,81 @@ if (!recordingPath) {
       if (!Number.isFinite(value) || value < 0) throw new Error(`Limiar inválido: --${option}=${overrides[option]}`);
       detectorModule.PUNCH_THRESHOLDS[threshold] = value;
     }
-    // Per-arm sessions are saved as bracos-*; the older scripted ones as boxe-*.
-    const script = path.basename(recordingPath).startsWith('bracos') ? scriptModule.BOXING_ARMS_SCRIPT : scriptModule.BOXING_RECORDING_SCRIPT;
     const raw = JSON.parse(await readFile(path.resolve(recordingPath), 'utf8'));
     const recording = core.parsePoseRecording(raw);
+    const diagnostics = diagnosticsModule.parseRecordingDiagnostics(raw.diagnostics, recording.frames);
     const frames = recording.frames.map(({ snapshot }) => snapshot);
+    const script = diagnosticsModule.matchesGuidedScript(diagnostics, 'boxing-arms', 1)
+      ? scriptModule.BOXING_ARMS_SCRIPT
+      : diagnosticsModule.matchesGuidedScript(diagnostics, 'boxing-technique', 1)
+        ? scriptModule.BOXING_RECORDING_SCRIPT
+        : undefined;
+    if (!script) {
+      const percentile = (values, p) => {
+        if (!values.length) return undefined;
+        const sorted = [...values].sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
+      };
+      const intervals = frames.slice(1).map((snapshot, index) => snapshot.timestampMs - frames[index].timestampMs);
+      const delays = (Array.isArray(raw.delaysMs) ? raw.delaysMs : []).filter(Number.isFinite);
+      const snapshotTrackingStates = {};
+      for (const { trackingState } of frames) {
+        snapshotTrackingStates[trackingState] = (snapshotTrackingStates[trackingState] ?? 0) + 1;
+      }
+      const replayPipeline = new pipelineModule.ActionPipeline();
+      const replayCalibrator = new calibratorModule.AdaptiveCalibrator();
+      const coldReplayTrackingStates = {};
+      let replayProfile;
+      let scaleReadyFrames = 0;
+      for (const snapshot of frames) {
+        replayProfile = replayCalibrator.update(snapshot, replayPipeline.dodgeZone) ?? replayProfile;
+        const output = replayPipeline.update(snapshot, replayProfile);
+        coldReplayTrackingStates[output.controls.trackingState] = (coldReplayTrackingStates[output.controls.trackingState] ?? 0) + 1;
+        if (output.swingTracking.scaleReady) scaleReadyFrames += 1;
+      }
+      const samples = diagnostics.avatarSamples ?? [];
+      const armAvailability = Object.fromEntries(['left', 'right'].map((hand) => {
+        const poses = samples.map(({ avatarPose }) => avatarPose?.[hand]).filter(Boolean);
+        const confidences = poses.map(({ confidence01 }) => confidence01).filter(Number.isFinite);
+        return [hand, {
+          availableFrames: poses.length,
+          availabilityPct: samples.length ? Number((poses.length * 100 / samples.length).toFixed(1)) : undefined,
+          confidenceMedian01: percentile(confidences, 0.5),
+          confidenceP05: percentile(confidences, 0.05),
+        }];
+      }));
+      const firstMs = frames[0]?.timestampMs ?? 0;
+      const lastMs = frames.at(-1)?.timestampMs ?? firstMs;
+      const reason = diagnostics.captureMode === 'rolling'
+        ? 'Rolling clips have no scripted movement labels.'
+        : diagnostics.captureMode === 'unknown'
+          ? 'Legacy recordings do not identify their capture mode or script.'
+          : `No supported boxing script matches ${diagnostics.script?.id ?? 'the missing script identity'}.`;
+      process.stdout.write(`${JSON.stringify({
+        file: path.basename(recordingPath),
+        delegate: recording.source.delegate,
+        captureMode: diagnostics.captureMode,
+        script: diagnostics.script ?? null,
+        buildRevision: diagnostics.captureMode === 'unknown' ? null : diagnostics.buildRevision,
+        frames: frames.length,
+        durationMs: Math.round(lastMs - firstMs),
+        effectiveQps: frames.length > 1 && lastMs > firstMs ? Number(((frames.length - 1) * 1000 / (lastMs - firstMs)).toFixed(2)) : 0,
+        frameGapMs: {
+          median: percentile(intervals, 0.5),
+          p90: percentile(intervals, 0.9),
+          p95: percentile(intervals, 0.95),
+          max: Math.max(0, ...intervals),
+        },
+        poseDelayMs: { median: percentile(delays, 0.5), p95: percentile(delays, 0.95), max: Math.max(0, ...delays) },
+        snapshotTrackingStates,
+        coldReplayTrackingStates,
+        coldReplayScaleReadyPct: frames.length ? Number((scaleReadyFrames * 100 / frames.length).toFixed(1)) : 0,
+        bodyConfidenceMedian01: percentile(frames.map(({ bodyConfidence }) => bodyConfidence).filter(Number.isFinite), 0.5),
+        avatarSamples: samples.length,
+        armAvailability,
+        scoring: { enabled: false, reason },
+      }, null, 2)}\n`);
+    } else {
     const pipeline = new pipelineModule.ActionPipeline();
     const confirmTravel = overrides['confirm-travel'] === undefined ? detectorModule.PUNCH_THRESHOLDS.confirmForwardTravel : Number(overrides['confirm-travel']);
     if (!Number.isFinite(confirmTravel) || confirmTravel < 0) throw new Error(`Limiar inválido: --confirm-travel=${overrides['confirm-travel']}`);
@@ -73,7 +144,14 @@ if (!recordingPath) {
           index: location.index,
           kind: location.segment.kind,
           prompt: location.segment.prompt,
-          expectedReps: ['jab', 'cross', 'hook', 'uppercut', 'bodyshot'].includes(location.segment.kind) ? 1 : 0,
+          expectedReps: ['jab', 'cross', 'hook', 'uppercut', 'bodyshot', 'punch-left', 'punch-right'].includes(location.segment.kind)
+            ? 1
+            : location.segment.kind === 'one-two' ? 2 : 0,
+          expectedHands: location.segment.kind === 'punch-left'
+            ? ['left']
+            : location.segment.kind === 'punch-right' ? ['right']
+              : location.segment.kind === 'one-two' ? ['left', 'right'] : [],
+          nextExpectedHandIndex: 0,
           frames: 0,
           timestamps: [],
           delays: [],
@@ -139,8 +217,16 @@ if (!recordingPath) {
           reportFor(event.timestampMs - startMs)?.onsets.push({ hand: event.hand, atMs: Math.round(event.timestampMs - startMs) });
         } else if (event.type === 'punch') {
           const eventReport = reportFor((event.peakTimestampMs ?? event.timestampMs) - startMs);
+          const expectedHand = eventReport?.expectedHands[eventReport.nextExpectedHandIndex];
+          const matchesExpectedHand = eventReport
+            ? eventReport.expectedHands.length === 0 || expectedHand === event.hand
+            : false;
+          if (eventReport && matchesExpectedHand && eventReport.expectedHands.length > 0) {
+            eventReport.nextExpectedHandIndex += 1;
+          }
           eventReport?.punches.push({
             hand: event.hand,
+            matchesExpectedHand,
             kind: event.punchKind ?? 'unknown',
             target: event.punchTargetZone ?? 'unknown',
             peakAtMs: Math.round((event.peakTimestampMs ?? event.timestampMs) - startMs),
@@ -177,6 +263,12 @@ if (!recordingPath) {
         kind: report.kind,
         prompt: report.prompt,
         expectedReps: report.expectedReps,
+        expectedHands: report.expectedHands,
+        correctHandConfirmations: report.punches.filter(({ matchesExpectedHand }) => matchesExpectedHand).length,
+        wrongHandConfirmations: report.punches.filter(({ matchesExpectedHand }) => !matchesExpectedHand).length,
+        expectedSequenceComplete: report.expectedReps > 0 && (report.expectedHands.length > 0
+          ? report.nextExpectedHandIndex === report.expectedHands.length
+          : report.punches.length >= report.expectedReps),
         frames: report.frames,
         effectiveQps: durationMs > 0 ? Number(((report.frames - 1) * 1000 / durationMs).toFixed(2)) : 0,
         trackedPct: report.frames ? Number((report.trackedFrames * 100 / report.frames).toFixed(1)) : 0,
@@ -191,9 +283,10 @@ if (!recordingPath) {
       };
     });
     const punchSegments = summaries.filter(({ expectedReps }) => expectedReps > 0);
-    const negativeSegments = summaries.filter(({ kind }) => ['still', 'guard', 'slip', 'duck', 'prepare', 'occlusion'].includes(kind));
+    const negativeSegments = summaries.filter(({ expectedReps }) => expectedReps === 0);
     const totalExpected = punchSegments.reduce((sum, segment) => sum + segment.expectedReps, 0);
     const totalConfirmed = punchSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
+    const wrongHandConfirmations = punchSegments.reduce((sum, segment) => sum + segment.wrongHandConfirmations, 0);
     const falseConfirmed = negativeSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
     const byKind = Object.fromEntries([...new Set(punchSegments.map(({ kind }) => kind))].map((kind) => {
       const sameKind = punchSegments.filter((segment) => segment.kind === kind);
@@ -211,10 +304,13 @@ if (!recordingPath) {
       ? {
           index: segment.index,
           expected: segment.kind,
+          expectedHands: segment.expectedHands,
+          expectedSequenceComplete: segment.expectedSequenceComplete,
           onsetCount: segment.onsets.length,
           rejectedAttempts: segment.attempts.map(({ hand, reason }) => `${hand}.${reason}`),
-          punches: segment.punches.map(({ hand, kind, target, forwardTravel, lateralExcursion, verticalRise, pathLength, maxElbowCosine }) => ({
+          punches: segment.punches.map(({ hand, matchesExpectedHand, kind, target, forwardTravel, lateralExcursion, verticalRise, pathLength, maxElbowCosine }) => ({
             hand,
+            matchesExpectedHand,
             kind,
             target,
             forwardTravel,
@@ -227,13 +323,17 @@ if (!recordingPath) {
       : {
           index: segment.index,
           expected: segment.kind,
+          expectedHands: segment.expectedHands,
+          expectedSequenceComplete: segment.expectedSequenceComplete,
+          correctHandConfirmations: segment.correctHandConfirmations,
+          wrongHandConfirmations: segment.wrongHandConfirmations,
           qps: segment.effectiveQps,
           trackedPct: segment.trackedPct,
           gatePeaks: Object.fromEntries(Object.entries(segment.gatePeaks).map(([hand, peaks]) => [hand, Object.fromEntries(Object.entries(peaks).map(([key, value]) => [key, Number(value.toFixed(3))]))])),
           onsets: segment.onsets.map(({ hand }) => hand),
           attempts: segment.attempts,
-          punches: segment.punches.map(({ hand, kind, target, confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact }) => ({
-            hand, kind, target, lagMs: confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact,
+          punches: segment.punches.map(({ hand, matchesExpectedHand, kind, target, confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact }) => ({
+            hand, matchesExpectedHand, kind, target, lagMs: confirmationLagMs, forwardTravel, lateralExcursion, verticalRise, pathLength, netDisplacement, durationMs, maxElbowCosine, contact,
           })),
           rejected: Object.entries(segment.rejectionReasons).flatMap(([hand, counts]) => Object.entries(counts)
             .filter(([, count]) => count > 0)
@@ -251,10 +351,23 @@ if (!recordingPath) {
       tracking: { trackedPct: frames.length ? Number((trackedFrames * 100 / frames.length).toFixed(1)) : 0, scaleReadyPct: frames.length ? Number((scaleReadyFrames * 100 / frames.length).toFixed(1)) : 0 },
       thresholds: { ...detectorModule.PUNCH_THRESHOLDS },
       effectiveConfirmTravel: confirmTravel,
-      score: { expectedPunchWindows: totalExpected, windowsWithConfirmation: punchSegments.filter(({ punches }) => punches.length > 0).length, confirmedInPunchWindows: totalConfirmed, falseConfirmedInNegativeWindows: falseConfirmed },
+      captureMode: diagnostics.captureMode,
+      script: diagnostics.script,
+      buildRevision: diagnostics.buildRevision,
+      score: {
+        expectedPunches: totalExpected,
+        windowsWithConfirmation: punchSegments.filter(({ punches }) => punches.length > 0).length,
+        confirmedInPunchWindows: totalConfirmed,
+        correctHandConfirmations: totalConfirmed - wrongHandConfirmations,
+        wrongHandConfirmations,
+        windowsWithExpectedHand: punchSegments.filter(({ correctHandConfirmations }) => correctHandConfirmations > 0).length,
+        windowsWithCompleteExpectedSequence: punchSegments.filter(({ expectedSequenceComplete }) => expectedSequenceComplete).length,
+        falseConfirmedInNegativeWindows: falseConfirmed,
+      },
       byExpectedKind: byKind,
       segments: segmentOutput,
     }, null, 2)}\n`);
+    }
   } finally {
     await server.close();
   }

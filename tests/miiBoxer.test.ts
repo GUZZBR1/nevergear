@@ -156,6 +156,27 @@ describe('createMiiBoxer', () => {
     expect(punchRightZ).toBeLessThan(windupRightZ - 0.2);
   });
 
+  it('lets both visible player arms guide the rig during a scripted punch', () => {
+    const baseline = createMiiBoxer();
+    const mirrored = createMiiBoxer();
+    baseline.animate(0);
+    mirrored.animate(0);
+    baseline.setState('punch', 'right');
+    mirrored.setState('punch', 'right');
+    mirrored.setArms({
+      left: { raise: 1, side: 1, extend01: 0 },
+      right: { raise: -1, side: -1, extend01: 0 },
+    });
+    animateFrames(baseline, 0, 12);
+    animateFrames(mirrored, 0, 12);
+
+    for (const hand of ['left', 'right'] as const) {
+      const baselineShoulder = named(baseline.root, `mii-boxer-${hand}-shoulder`).rotation;
+      const mirroredShoulder = named(mirrored.root, `mii-boxer-${hand}-shoulder`).rotation;
+      expect(Math.abs(mirroredShoulder.x - baselineShoulder.x) + Math.abs(mirroredShoulder.z - baselineShoulder.z)).toBeGreaterThan(0.2);
+    }
+  });
+
   it('makes knockdown clearly fallen and getup visibly lower but recovering', () => {
     const knockdown = boxerIn('knockdown', 0.8);
     const knockdownBody = named(knockdown.root, 'mii-boxer-body');

@@ -5,6 +5,7 @@ import { FaceVisibilityController } from '../../mii/faceVisibility';
 import { generateMiiFromSeed, loadPlayerMii } from '../../mii/miiSpec';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { prefersReducedMotion } from '../../lib/motionPreference';
+import { AvatarPoseMotion } from '../../kinematics/avatarPoseMotion';
 import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
@@ -445,8 +446,8 @@ export class BoxingGame {
   private renderTier: QualityTier = 0;
   private slowHintUntilMs = Number.NEGATIVE_INFINITY;
   private readonly rejections: Record<Hand, number> = { left: 0, right: 0 };
-  private avatar: AvatarPose | undefined;
-  private avatarAtMs = Number.NEGATIVE_INFINITY;
+  private readonly avatarMotion = new AvatarPoseMotion();
+  private avatarReceivedAtMs = Number.NEGATIVE_INFINITY;
   private opponentHitS = 0;
   private streak = 0;
   /** Lit on the glove that is about to strike. */
@@ -593,7 +594,8 @@ export class BoxingGame {
       this.cameraDepth = 0;
       this.cameraDepthSpeed = undefined;
       this.cameraMissing = true;
-      this.avatar = undefined;
+      this.avatarMotion.reset();
+      this.avatarReceivedAtMs = Number.NEGATIVE_INFINITY;
       this.cameraGuardValid = this.cameraDuckValid = this.cameraZoneValid = false;
       this.cameraGuardAtMs = this.cameraDuckAtMs = this.cameraZoneAtMs = this.cameraDepthAtMs = this.cameraDepthSpeedAtMs = Number.NEGATIVE_INFINITY;
     } else {
@@ -637,15 +639,19 @@ export class BoxingGame {
     this.cameraDuck = ducked === true;
   }
 
-  /** Visual only: the player's boxer follows the body between the discrete dodges the rules read. */
+  /** Visual only: sparse camera poses are sampled between frames; rules never read prediction. */
   setAvatarPose(pose: AvatarPose | undefined, atMs?: number | null): void {
-    if (typeof atMs === 'number' && atMs <= this.cameraInvalidatedAtMs) return;
-    this.avatar = atMs === null ? undefined : pose;
-    this.avatarAtMs = performance.now();
+    const receivedAtMs = performance.now();
+    const sampleAtMs = typeof atMs === 'number' ? atMs : receivedAtMs;
+    if (sampleAtMs <= this.cameraInvalidatedAtMs) return;
+    if (!this.avatarMotion.update(atMs === null ? undefined : pose, sampleAtMs)) return;
+    this.avatarReceivedAtMs = pose && atMs !== null ? receivedAtMs : Number.NEGATIVE_INFINITY;
   }
 
   private liveAvatar(): AvatarPose | undefined {
-    return performance.now() - this.avatarAtMs <= AVATAR_STALE_MS ? this.avatar : undefined;
+    const nowMs = performance.now();
+    if (nowMs - this.avatarReceivedAtMs > AVATAR_STALE_MS) return undefined;
+    return this.avatarMotion.sample(nowMs);
   }
 
   setHipsHidden(hidden: boolean, atMs: number): void {

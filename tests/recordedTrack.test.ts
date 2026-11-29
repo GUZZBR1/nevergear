@@ -1,7 +1,8 @@
 import { parsePoseRecording } from '@nevergear/spatial-core';
 import { describe, expect, it } from 'vitest';
-import { segmentAt, TRACK_RECORDING_SCRIPT } from '../src/cv/diagnostics/recordingScript';
+import { RECORDING_SCRIPT_IDENTITIES, segmentAt, TRACK_RECORDING_SCRIPT } from '../src/cv/diagnostics/recordingScript';
 import { PoseRecorder, rememberFrame } from '../src/cv/diagnostics/poseRecorder';
+import type { RecordedPoseFrame } from '../src/cv/diagnostics/recordingDiagnostics';
 import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
 import type { CalibrationProfile } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
@@ -57,18 +58,25 @@ const FLOORS: Record<string, Floor> = {
 
 describe('recording script and replay', () => {
   it('records every scripted frame, then reports the end', () => {
-    const recorder = new PoseRecorder();
-    for (let time = 5000; time < 5000 + SCRIPT_MS; time += 100) expect(recorder.push(pose(time))).toBeDefined();
-    expect(recorder.push(pose(5000 + SCRIPT_MS))).toBeUndefined();
+    const recorder = new PoseRecorder([], {
+      captureMode: 'guided',
+      script: TRACK_RECORDING_SCRIPT,
+      scriptIdentity: RECORDING_SCRIPT_IDENTITIES.track,
+    });
+    const frame = (timestampMs: number): RecordedPoseFrame => ({ snapshot: pose(timestampMs), receivedAtMs: timestampMs + 60, avatarPose: null });
+    for (let time = 5000; time < 5000 + SCRIPT_MS; time += 100) expect(recorder.push(frame(time))).toBeDefined();
+    expect(recorder.push(frame(5000 + SCRIPT_MS))).toBeUndefined();
     expect(recorder.frameCount).toBe(SCRIPT_MS / 100);
     expect(segmentAt(0)?.segment.kind).toBe('warmup');
   });
 
   it('remembers only the last twenty seconds for a mistake clip', () => {
-    const recent: ReturnType<typeof pose>[] = [];
-    for (let time = 0; time <= 60_000; time += 500) rememberFrame(recent, pose(time));
-    expect(recent[0]!.timestampMs).toBe(40_000);
-    expect(recent.at(-1)!.timestampMs).toBe(60_000);
+    const recent: RecordedPoseFrame[] = [];
+    for (let time = 0; time <= 60_000; time += 500) {
+      rememberFrame(recent, { snapshot: pose(time), receivedAtMs: time + 60, avatarPose: null });
+    }
+    expect(recent[0]!.snapshot.timestampMs).toBe(40_000);
+    expect(recent.at(-1)!.snapshot.timestampMs).toBe(60_000);
   });
 
   it('scores a motionless player as motionless in every segment', () => {

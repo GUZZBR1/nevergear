@@ -13,7 +13,12 @@ describe('photo trail of a mistake clip', () => {
 
   it('travels inside the recording without breaking how it is read back', () => {
     const photos = [{ timestampMs: 0, jpeg: 'data:image/jpeg;base64,xx' }];
-    const text = new PoseRecorder([pose(0), pose(33)]).serialize('CPU', 'a'.repeat(64), photos);
+    const frames = [0, 33].map((timestampMs) => ({
+      snapshot: pose(timestampMs),
+      receivedAtMs: timestampMs + 50,
+      avatarPose: null,
+    }));
+    const text = new PoseRecorder(frames, { captureMode: 'rolling' }).serialize('CPU', 'a'.repeat(64), photos);
     expect(JSON.parse(text).photos).toEqual(photos);
     expect(parsePoseRecording(text).frameCount).toBe(2);
   });

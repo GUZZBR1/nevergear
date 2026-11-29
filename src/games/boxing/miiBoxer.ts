@@ -82,8 +82,8 @@ export interface MiiBoxer {
    */
   setState(state: MiiBoxerState, hand?: MiiBoxerHand, shape?: PunchKind): void;
   /**
-   * Drives the arms from the player's own while standing in `ready` or `guard`, and the free arm
-   * during a punch. An omitted arm keeps the state's pose.
+   * Drives visible arms from the player's own pose in `ready`, `guard`, or `punch`. An omitted arm
+   * keeps the state's pose, including the scripted punch fallback.
    */
   setArms(arms: { left?: ArmPose; right?: ArmPose } | undefined): void;
   /** Bounces one glove back off something solid. */
@@ -836,7 +836,8 @@ export function createMiiBoxer(options: MiiBoxerOptions = {}): MiiBoxer {
       if (liveArms && (state === 'ready' || state === 'guard' || state === 'punch')) {
         for (const hand of ['left', 'right'] as const) {
           const arm = liveArms[hand];
-          if (arm && !(state === 'punch' && hand === stateHand)) followArm(target, hand, arm);
+          // A visible wrist owns its position during a punch; the animation remains its fallback.
+          if (arm) followArm(target, hand, arm);
         }
       }
       stepPoseSpring(currentPose, poseVelocity, target, dtS * rate, STATE_OMEGA[state]);
