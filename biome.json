@@ -13,7 +13,8 @@
       "!!.omx",
       "!!.omc",
       "!!src/.omc",
-      "!!draw-site", "!tests/recordings"
+      "!!draw-site",
+      "!tests/recordings"
     ]
   },
   "formatter": {
@@ -32,6 +33,12 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["**/*.md"],
+      "formatter": {
+        "enabled": false
+      }
+    },
     {
       "includes": ["src/arena.css", "src/site.css"],
       "linter": {
