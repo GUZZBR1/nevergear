@@ -6,6 +6,7 @@ import App from '../src/App';
 import { LangProvider } from '../src/i18n';
 import { pose } from './fixtures/syntheticPose';
 import type { PoseSnapshot } from '../src/cv/protocol';
+import { BoxingTraceRecorder, type BoxingTraceRecording } from '../src/cv/diagnostics/boxingTrace';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -120,6 +121,139 @@ it('switches the camera back to hand tracking when play exits to the channel men
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
+  }
+});
+
+it('returns focus to boxing after a pointer trace export and keeps keyboard activation focused', async () => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const originalLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const createObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  window.history.replaceState(null, '', '/?boxingTrace=1');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:boxing-trace') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    const click = async (text: string) => {
+      const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+      expect(button, text).toBeDefined();
+      await act(async () => { button!.click(); });
+    };
+
+    await click('Boxe');
+    await click('Boxe');
+    await click('Jogar');
+
+    const saveButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Salvar trace');
+    const stage = container.querySelector<HTMLElement>('.stage');
+    expect(saveButton).toBeDefined();
+    expect(stage).toBeDefined();
+    expect(stage?.tagName).toBe('SECTION');
+    expect(stage?.getAttribute('aria-label')).toBe('Área do jogo');
+
+    saveButton!.focus();
+    await act(async () => {
+      saveButton!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    expect(document.activeElement).toBe(stage);
+
+    saveButton!.focus();
+    await act(async () => {
+      saveButton!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    });
+    expect(document.activeElement).toBe(saveButton);
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    anchorClick.mockRestore();
+    window.matchMedia = originalMatchMedia;
+    window.history.replaceState(null, '', originalLocation);
+    if (createObjectURLDescriptor) Object.defineProperty(URL, 'createObjectURL', createObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeObjectURLDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});
+
+it('includes the camera-stop detector reset in a trace exported before another pose arrives', async () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  const readyStateDescriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState');
+  const haveCurrentDataDescriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement, 'HAVE_CURRENT_DATA');
+  const createObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  const stream = new MediaStream();
+  Object.assign(stream, { getTracks: () => [] });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: { getUserMedia: vi.fn(async () => stream) },
+    configurable: true,
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  window.history.replaceState(null, '', '/?boxingTrace=1');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:boxing-stop-trace') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const serialize = vi.spyOn(BoxingTraceRecorder.prototype, 'serialize');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let index = 0; index < 20; index += 1) await Promise.resolve(); };
+  const click = async (text: string) => {
+    const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+    expect(button, text).toBeDefined();
+    await act(async () => { button!.click(); });
+  };
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    await click('Boxe');
+    await click('Boxe');
+    await click('Jogar');
+    await click('ATIVAR CÂMERA');
+    await act(flush);
+    expect(captures.onPose).toBeDefined();
+    await act(async () => {
+      for (let index = 0; index < 24; index += 1) captures.onPose?.(pose(1000 + index * 100));
+    });
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[title="Desligar câmera"]')!.click(); });
+    await click('Salvar trace');
+
+    const recording = JSON.parse(serialize.mock.results.at(-1)?.value ?? 'null') as BoxingTraceRecording | null;
+    expect(recording).not.toBeNull();
+    const stopSnapshots = recording!.events.filter(
+      (event) => event.stream === 'detector' && event.captureAtMs === null,
+    );
+    expect(stopSnapshots.some((event) => event.stream === 'detector' && event.counters.resets > 0)).toBe(true);
+    expect(anchorClick).toHaveBeenCalled();
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    anchorClick.mockRestore();
+    serialize.mockRestore();
+    play.mockRestore();
+    window.matchMedia = originalMatchMedia;
+    window.history.replaceState(null, '', originalLocation);
+    if (mediaDevicesDescriptor) Object.defineProperty(navigator, 'mediaDevices', mediaDevicesDescriptor);
+    else Reflect.deleteProperty(navigator, 'mediaDevices');
+    if (readyStateDescriptor) Object.defineProperty(HTMLMediaElement.prototype, 'readyState', readyStateDescriptor);
+    else Reflect.deleteProperty(HTMLMediaElement.prototype, 'readyState');
+    if (haveCurrentDataDescriptor) Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', haveCurrentDataDescriptor);
+    else Reflect.deleteProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA');
+    if (createObjectURLDescriptor) Object.defineProperty(URL, 'createObjectURL', createObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeObjectURLDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeObjectURLDescriptor);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
   }
 });
 

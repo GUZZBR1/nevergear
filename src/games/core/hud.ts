@@ -5,7 +5,7 @@
 export interface HudFeedback {
   id: number;
   text: string;
-  kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral';
+  kind: 'hit' | 'clear' | 'coin' | 'good' | 'bad' | 'neutral' | 'blocked' | 'evaded';
 }
 
 /** Which movement a warm-up banner asks for; the UI draws a pictogram for it. */

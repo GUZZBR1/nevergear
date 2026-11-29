@@ -13,7 +13,7 @@
 
 type BoxingSide = 'player' | 'opponent';
 type BoxingWinner = BoxingSide | 'draw';
-type BoxingOpening = 'open' | 'guard';
+export type BoxingOpening = 'open' | 'guard';
 
 export const MAX_HP = 100;
 export const ROUND_COUNT = 3;

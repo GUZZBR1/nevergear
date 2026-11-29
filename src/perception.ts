@@ -1,9 +1,10 @@
 import type { AvatarPose, Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
-import { diagnosticsEnabled } from './cv/diagnostics/flags';
+import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
 import { ActionPipeline } from './kinematics/actionPipeline';
-import type { SwingDiagnostics } from './kinematics/actionPipeline';
+import type { PunchSuppressionDiagnostic, SwingDiagnostics } from './kinematics/actionPipeline';
+import type { PunchDiagnostics } from './kinematics/punchDetector';
 import { hipsHidden } from './kinematics/bodyDodge';
 import { ContextClassifier, type ActivityKind } from './kinematics/contextClassifier';
 import {
@@ -30,6 +31,8 @@ interface PerceptionFrame {
   headCut: boolean;
   crossedPose: GestureSample | null;
   events: SportActionEvent[];
+  punchSuppressions: PunchSuppressionDiagnostic[];
+  punchDiagnostics?: Readonly<Record<Hand, PunchDiagnostics>>;
 }
 
 export interface PoseIntake {
@@ -68,6 +71,10 @@ export class Perception {
 
   get swingDiagnostics(): SwingDiagnostics {
     return this.actions.swingDiagnostics;
+  }
+
+  get punchDiagnostics(): Readonly<Record<Hand, PunchDiagnostics>> {
+    return this.actions.punchDiagnostics;
   }
 
   resetSwingDiagnostics = () => this.actions.resetSwingDiagnostics();
@@ -144,6 +151,8 @@ export class Perception {
       headCut: this.headWarning.update(raw),
       crossedPose: gestureAtMs === null ? null : { active: wristsVisible && armsCrossed(snapshot), atMs: gestureAtMs },
       events: result.events,
+      punchSuppressions: result.punchSuppressions,
+      ...(sport === 'boxing' && boxingTraceEnabled() ? { punchDiagnostics: this.actions.punchDiagnostics } : {}),
     };
   }
 

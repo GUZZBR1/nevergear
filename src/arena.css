@@ -163,6 +163,10 @@
   .game-feedback.hit, .game-feedback.bad { animation: track-flash .4s ease-out; }
   .game-feedback.hit span, .game-feedback.bad span { color: #ff6b6b; }
   .game-feedback.neutral span { color: var(--muted); }
+  .game-viewport.boxing .game-feedback { z-index: 5; align-items: flex-end; padding-bottom: clamp(96px, 14vh, 160px); }
+  .game-viewport.boxing .game-feedback span { margin: 0; max-width: calc(100vw - 32px); padding: 6px 14px; border: 1px solid #ffffff38; border-radius: 999px; background: #071522e8; font-size: clamp(18px, 3.8vw, 34px); line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+  .game-viewport.boxing .game-feedback.blocked span { color: #8bd7ff; border-color: #67bff0; }
+  .game-viewport.boxing .game-feedback.evaded span { color: #ffd166; border-color: #e7b842; }
 
   .boxing-streak { position: absolute; top: 100%; right: 0; margin-top: 8px; color: #ffe066; font-size: 28px; text-shadow: 0 2px 8px #000a; }
   .learn-ring { position: absolute; left: 24px; bottom: 70px; display: grid; place-items: center; width: 110px; height: 110px; border: 3px solid #fff; border-radius: 50%; z-index: 5; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); animation: learn-step .5s ease-out; }
