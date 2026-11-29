@@ -56,12 +56,17 @@ export class BodyDodgeDetector {
   private seenAtMs?: number;
   private startedAtMs = 0;
   private activeSinceMs?: number;
+  private partial = { lean: 0, drop01: 0 };
+
+  /** How far into each dodge the body is, for drawing it; zero while nothing can be read. */
+  get progress(): Readonly<{ lean: number; drop01: number }> { return this.partial; }
 
   reset(): void {
     this.rest = this.seenAtMs = this.activeSinceMs = undefined;
     this.zone = 0;
     this.duck = false;
     this.leanFrames = this.duckFrames = 0;
+    this.partial = { lean: 0, drop01: 0 };
   }
 
   /** Undefined while the body cannot be read or the rest pose is not known yet. */
@@ -85,6 +90,10 @@ export class BodyDodgeDetector {
     const lean = now.lean === undefined ? 0 : now.lean - rest.lean;
     const drop = (now.headY - rest.headY) / rest.width;
     const side = lean > 0 ? -1 : 1;
+    this.partial = {
+      lean: Math.max(-1, Math.min(1, -lean / BODY_DODGE.enterLean)),
+      drop01: Math.max(0, Math.min(1, drop / BODY_DODGE.enterDuck)),
+    };
     this.leanFrames = Math.abs(lean) >= BODY_DODGE.enterLean && !punching ? this.leanFrames + 1 : 0;
     this.duckFrames = drop >= BODY_DODGE.enterDuck && !punching ? this.duckFrames + 1 : 0;
     const held = this.zone === side && Math.abs(lean) >= BODY_DODGE.exitLean;

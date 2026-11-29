@@ -121,6 +121,7 @@ describe('createMiiBoxer', () => {
       punch: 0.12,
       recover: 0.5,
       hit: 0.1,
+      bodyHit: 0.1,
       dizzy: 0.5,
       knockdown: 0.8,
       getup: 0.4,
@@ -153,6 +154,27 @@ describe('createMiiBoxer', () => {
     const windupRightZ = glovePoint(boxerIn('windup', 0.5), 'right').z;
     const punchRightZ = glovePoint(boxerIn('punch', 0.12), 'right').z;
     expect(punchRightZ).toBeLessThan(windupRightZ - 0.2);
+  });
+
+  it('lets both visible player arms guide the rig during a scripted punch', () => {
+    const baseline = createMiiBoxer();
+    const mirrored = createMiiBoxer();
+    baseline.animate(0);
+    mirrored.animate(0);
+    baseline.setState('punch', 'right');
+    mirrored.setState('punch', 'right');
+    mirrored.setArms({
+      left: { raise: 1, side: 1, extend01: 0 },
+      right: { raise: -1, side: -1, extend01: 0 },
+    });
+    animateFrames(baseline, 0, 12);
+    animateFrames(mirrored, 0, 12);
+
+    for (const hand of ['left', 'right'] as const) {
+      const baselineShoulder = named(baseline.root, `mii-boxer-${hand}-shoulder`).rotation;
+      const mirroredShoulder = named(mirrored.root, `mii-boxer-${hand}-shoulder`).rotation;
+      expect(Math.abs(mirroredShoulder.x - baselineShoulder.x) + Math.abs(mirroredShoulder.z - baselineShoulder.z)).toBeGreaterThan(0.2);
+    }
   });
 
   it('makes knockdown clearly fallen and getup visibly lower but recovering', () => {
@@ -571,5 +593,83 @@ describe('mii boxer guard flash', () => {
 
     boxer.flashHit(1);
     expect(material.emissive.getHex()).toBe(0xffffff);
+  });
+});
+
+describe('Mii boxer following the player arms', () => {
+  const gloveY = (boxer: ReturnType<typeof createMiiBoxer>, hand: 'left' | 'right') => {
+    boxer.root.updateMatrixWorld(true);
+    return boxer.root.getObjectByName(`mii-boxer-${hand}-elbow`)!.localToWorld(new THREE.Vector3(0, -0.34, 0)).y;
+  };
+
+  it('raises only the arm it was told about, and returns to the stance without it', () => {
+    const boxer = createMiiBoxer();
+    let time = 0;
+    const run = () => {
+      for (let i = 0; i < 90; i += 1) {
+        time += 1 / 60;
+        boxer.animate(time);
+      }
+    };
+    boxer.setState('ready');
+    run();
+    const left = gloveY(boxer, 'left');
+    const right = gloveY(boxer, 'right');
+    boxer.setArms({ right: { raise: -1.5, side: 0, extend01: 1 } });
+    run();
+    expect(gloveY(boxer, 'right')).toBeLessThan(right - 0.2);
+    expect(gloveY(boxer, 'left')).toBeCloseTo(left, 1);
+    boxer.setArms(undefined);
+    run();
+    expect(gloveY(boxer, 'right')).toBeCloseTo(right, 1);
+  });
+});
+
+describe('Mii boxer impact reactions', () => {
+  const run = (boxer: ReturnType<typeof createMiiBoxer>, from: number, steps: number) => {
+    for (let i = 1; i <= steps; i += 1) boxer.animate(from + i / 60);
+  };
+  const body = (boxer: ReturnType<typeof createMiiBoxer>) => boxer.root.getObjectByName('mii-boxer-body')!.rotation.x;
+
+  it('folds forward on a body shot and snaps back on a head shot', () => {
+    const head = createMiiBoxer();
+    const low = createMiiBoxer();
+    head.setState('hit');
+    low.setState('bodyHit');
+    run(head, 0, 6);
+    run(low, 0, 6);
+    expect(body(low)).toBeLessThan(-0.2);
+    expect(body(head)).toBeGreaterThan(0);
+  });
+
+  it('throws a blocked glove back, unless motion is reduced', () => {
+    const elbow = (reducedMotion: boolean) => {
+      const boxer = createMiiBoxer({ reducedMotion });
+      boxer.setState('guard');
+      run(boxer, 0, 90);
+      const before = boxer.root.getObjectByName('mii-boxer-right-elbow')!.rotation.x;
+      boxer.rebound('right');
+      run(boxer, 1.5, 3);
+      return boxer.root.getObjectByName('mii-boxer-right-elbow')!.rotation.x - before;
+    };
+    expect(elbow(false)).toBeGreaterThan(elbow(true) + 0.1);
+  });
+});
+
+describe('Mii boxer telegraphs', () => {
+  const glove = (state: 'windup' | 'punch', shape: 'straight' | 'hook' | 'uppercut') => {
+    const boxer = createMiiBoxer();
+    boxer.setState(state, 'right', shape);
+    for (let i = 1; i <= (state === 'punch' ? 10 : 60); i += 1) boxer.animate(i / 60);
+    boxer.root.updateMatrixWorld(true);
+    return boxer.root.getObjectByName('mii-boxer-right-elbow')!.localToWorld(new THREE.Vector3(0, -0.34, 0));
+  };
+
+  it('loads each punch with its own silhouette', () => {
+    const straight = glove('windup', 'straight');
+    const hook = glove('windup', 'hook');
+    const uppercut = glove('windup', 'uppercut');
+    expect(hook.x).toBeGreaterThan(straight.x + 0.15);
+    expect(hook.y).toBeGreaterThan(uppercut.y + 0.2);
   });
 });

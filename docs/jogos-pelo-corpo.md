@@ -109,13 +109,29 @@ People who swing shorter or more slowly may still not be detected.
 
 The lobby offers four modes: **Tutorial**, **Fight**, **Punching Bag**, and **Dodge**. Fight mode also lets the player choose an opponent profile. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Its instructions can be skipped with the raise-both-hands gesture. Training modes and the fight use the same pose pipeline.
 
-Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. Boxing also accepts keyboard input: **E** punches, **Q** blocks while held, **← / →** dodge, and **W / A / S / D** move. The lobby displays mode-specific controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
+Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. Boxing also accepts keyboard input: **E** punches, **Q** blocks while held, **C** ducks while held, **← / →** dodge, and **W / A / S / D** move. The lobby displays mode-specific controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
 
 The offline UTD-MHAD replay floor reports a confirmed punch in **23 of 32** frontal-boxing clips, with at least three of four clips accepted for **6 of 8** participants. Its negative-control set reports no confirmed punches in six non-boxing action classes across 56 clips, although jumping jacks produced two readings in one clip. These are offline dataset measurements, not a guarantee of webcam performance. Punch type and target still need validation with frontal recordings that label known punches; testing with more people in the actual game is also outstanding. Recordings are ignored by Git and must not be committed.
 
+### What the player sees
+
+- **The player's boxer follows the player.** Arms, lean and duck are drawn from the live pose (`avatarPose.ts`), between the discrete signals the rules read. It is drawing only.
+- **A punch waits for its verdict.** The glove goes out when a punch is announced and stays there until it is confirmed, ruled out or given up on (`punchVisual.ts`, up to 0.45 s). The camera usually confirms after a short animation would already be over.
+- **Opponent punches are told apart.** A hook asks for a duck; a straight or an uppercut asks for a lean aside, and the on-screen call says which. The rookie, and a view without hips, accept either.
+- **Rules do not depend on the recognized punch type or height.** Those only steer reactions and the JAB/CROSS call, which uses the lead hand learned in the tutorial.
+- **A slow camera is announced.** Below about 8 poses per second the ring drops to its cheapest tier and the game says to close other programs. The rate gained by this has not been measured.
+
 ### Punch detection and classification
 
-`PunchDetector` emits a punch event from wrist movement; `punchClassifier.ts` assigns a tentative punch type and target from the measured trajectory. The current `BoxingGame` uses those values in the damage rules. A guided recording script is available with **G** in Boxing mode; it asks for known punches and defensive movements, and `tests/recordedBoxing.test.ts` evaluates the windows when a local recording is present. The validation caveats and replay commands are in `plano-boxe.md`.
+`PunchDetector` starts a punch from wrist speed and elbow opening, which may arrive on different samples, and confirms it as a straight, hook or uppercut trajectory. `ActionPipeline` reports one arm per movement. `punchClassifier.ts` assigns a tentative type and target from the measured trajectory.
+
+Replay of five scripted sessions from one person (7 to 11 poses per second): a punch is registered in **54 of 60** punch windows, with **23** punches in windows that asked for none. The thresholds were tuned on those same sessions. Known limits:
+
+- Raising an arm slowly or moving it out of view can still register a punch, so the floors in `tests/recordedBoxing.test.ts` that require none fail on local recordings.
+- Which arm punched is not validated: the scripts did not label it, and a trunk turn moves both wrists in the camera's 3D estimate.
+- At half the pose rate far fewer punches are registered.
+
+**G** in Boxing mode now records a per-arm script (`bracos-*.json`); `tests/boxingScoreboard.eval.test.ts` and `tests/boxingRuler.eval.test.ts` read the older `boxe-*.json` sessions. Replay commands are in `plano-boxe.md`.
 
 ## 6. Shared components
 

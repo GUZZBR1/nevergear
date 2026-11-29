@@ -123,3 +123,61 @@ describe('punch wiring in ActionPipeline', () => {
     expect(guardAt(0, 0.2)).toBeUndefined();
   });
 });
+
+describe('punch echo between the arms', () => {
+  /** Both arms punch on the same frames; each travels its own share of the full extension. */
+  function oneTwo(leftShare: number, rightShare: number) {
+    const pipeline = new ActionPipeline();
+    const hands: string[] = [];
+    for (let time = 0; time <= 900; time += 33) {
+      const extension = Math.min(1, Math.max(0, (time - 300) / 150));
+      const right = rightArm(time, extension * rightShare);
+      const world = [...right.worldLandmarks];
+      const left = rightArm(time, extension * leftShare).worldLandmarks;
+      for (const [from, to] of [[14, 13], [16, 15]] as const) world[to] = { ...left[from]!, x: world[11]!.x };
+      for (const event of pipeline.update({ ...right, worldLandmarks: world }, calibration()).events) {
+        if (event.type === 'punch') hands.push(event.hand);
+      }
+    }
+    return hands;
+  }
+
+  it.each([['left', 1, 0.75], ['right', 0.75, 1]] as const)('reports the %s arm when it travelled farther', (hand, left, right) => {
+    expect(oneTwo(left, right)).toEqual([hand]);
+  });
+});
+
+describe('punch onset between the arms', () => {
+  it.each([['left', 1, 0.75], ['right', 0.75, 1]] as const)('announces only the %s arm when its elbow opens faster', (hand, leftShare, rightShare) => {
+    const pipeline = new ActionPipeline();
+    const starts: string[] = [];
+    for (let time = 0; time <= 900; time += 33) {
+      const extension = Math.min(1, Math.max(0, (time - 300) / 150));
+      const right = rightArm(time, extension * rightShare);
+      const world = [...right.worldLandmarks];
+      const left = rightArm(time, extension * leftShare).worldLandmarks;
+      for (const [from, to] of [[14, 13], [16, 15]] as const) world[to] = { ...left[from]!, x: world[11]!.x };
+      for (const event of pipeline.update({ ...right, worldLandmarks: world }, calibration()).events) {
+        if (event.type === 'punch-start') starts.push(event.hand);
+      }
+    }
+    expect(starts).toEqual([hand]);
+  });
+});
+
+describe('punch echo across frames', () => {
+  it('counts one punch when the weaker arm confirms a frame before the other', () => {
+    const pipeline = new ActionPipeline();
+    const hands: string[] = [];
+    for (let time = 0; time <= 1000; time += 33) {
+      const left = rightArm(time, Math.min(1, Math.max(0, (time - 300) / 150)) * 0.75).worldLandmarks;
+      const right = rightArm(time, Math.min(1, Math.max(0, (time - 333) / 150)));
+      const world = [...right.worldLandmarks];
+      for (const [from, to] of [[14, 13], [16, 15]] as const) world[to] = { ...left[from]!, x: world[11]!.x };
+      for (const event of pipeline.update({ ...right, worldLandmarks: world }, calibration()).events) {
+        if (event.type === 'punch') hands.push(event.hand);
+      }
+    }
+    expect(hands).toHaveLength(1);
+  });
+});

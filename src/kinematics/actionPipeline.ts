@@ -5,6 +5,7 @@ import { upsideDown } from './framing';
 import { IntensityMeter } from './intensity';
 import { JumpDetector } from './jumpDetector';
 import { DodgeZoneTracker, LanePositionTracker, REFERENCE_VETO_SPEED_SW_PER_S, RingDepthTracker, ShoulderLineVerticalSpeed } from './postureSignals';
+import { ArmPoseReader } from './avatarPose';
 import { BodyDodgeDetector } from './bodyDodge';
 import { isGuardingPose, PunchDetector, type PunchDiagnostics } from './punchDetector';
 import { classifyPunch } from './punchClassifier';
@@ -28,6 +29,9 @@ const COAST_HALF_LIFE_MS = 150;
 /** Below this the carried speed is indistinguishable from stopped; the coast ends in a clean zero. */
 const COAST_MIN_SPEED01 = 0.02;
 const PUNCH_ECHO_MS = 150;
+/** Onsets of the two arms this close together are one movement. */
+const ONSET_PAIR_MS = 200;
+const travelOf = (punch: Extract<SportActionEvent, { type: 'punch' }>): number => punch.measurement?.netDisplacement ?? 0;
 
 /** MediaPipe extrapolates cropped hips; they anchor the body frame only while the tracker believes them. */
 function worldHipsVisible(snapshot: PoseSnapshot): boolean {
@@ -107,6 +111,8 @@ export class ActionPipeline {
   private readonly punchInFlight = new PunchInFlight();
   /** The latest punch reported, to drop its echo on the other arm. */
   private lastPunch: { hand: Hand; peakMs: number } | undefined;
+  private lastOnset: { hand: Hand; atMs: number; opening: number } | undefined;
+  private readonly armPoses = new ArmPoseReader();
   /** One detector per wrist: whichever arm swings is the racket hand. */
   private readonly swings = ([['right', 16], ['left', 15]] as const).map(([hand, wrist]) => (
     { hand, wrist, gate: new TrackingGate([], 'world'), detector: new SwingDetector(hand) }
@@ -146,9 +152,11 @@ export class ActionPipeline {
     for (const { detector } of this.swings) detector.minTravel = travel;
   }
 
-  /** How far a wrist must travel forward to confirm a punch; the boxing tutorial tunes it to the player. */
-  setPunchTravel(travel: number): void {
-    for (const { detector } of this.punches) detector.minTravel = travel;
+  /** How far a wrist must travel forward to confirm a punch; the boxing tutorial may tune each hand. */
+  setPunchTravel(travel: number, hand?: Hand): void {
+    for (const punch of this.punches) {
+      if (hand === undefined || punch.hand === hand) punch.detector.minTravel = travel;
+    }
   }
 
   resetSwings(): void {
@@ -360,6 +368,8 @@ export class ActionPipeline {
     const vetoOnset = shoulderNow !== undefined && shoulderNow >= REFERENCE_VETO_SPEED_SW_PER_S;
     if (vetoOnset) this.referenceVetoAtMs.push(snapshot.timestampMs);
     while (this.referenceVetoAtMs[0] && snapshot.timestampMs - this.referenceVetoAtMs[0] > 600) this.referenceVetoAtMs.shift();
+    const confirmed: Extract<SportActionEvent, { type: 'punch' }>[] = [];
+    const onsets: { hand: Hand; opening: number; confidence: number; state: TrackingState }[] = [];
     for (const { hand, elbow, wrist, gate, detector } of this.punches) {
       const tracking = gate.evaluate(snapshot, worldHipsVisible(snapshot) ? [11, 12, 23, 24, elbow, wrist] : [11, 12, elbow, wrist], 'world');
       if (tracking.state === 'lost' || !swingScaleReady) detector.reset();
@@ -368,20 +378,29 @@ export class ActionPipeline {
       const output = detector.update(current, calibration, vetoOnset);
       if (output?.kind === 'onset') {
         this.punchInFlight.start(hand, snapshot.timestampMs);
-        events.push({ ...this.eventBase(snapshot, tracking.confidence, tracking.state), id: this.nextId++, type: 'punch-start', hand });
+        onsets.push({ hand, opening: output.elbowOpeningRate, confidence: tracking.confidence, state: tracking.state });
+      } else if (output?.kind === 'rejected') {
+        this.punchInFlight.end(hand);
+        const vetoed = this.referenceVetoAtMs.some((at) => at >= output.onsetTimestampMs - 100 && at <= output.onsetTimestampMs + 150);
+        if (vetoed) continue;
+        events.push({
+          ...this.eventBase(snapshot, tracking.confidence, tracking.state),
+          id: this.nextId++,
+          type: 'punch-rejected',
+          hand,
+          onsetTimestampMs: output.onsetTimestampMs,
+          reason: output.reason,
+          measurement: output.measurement,
+        });
       } else if (output?.kind === 'confirmed') {
         const { power01, confidence, peakTimestampMs, onsetTimestampMs, measurement } = output;
         const classification = classifyPunch(measurement);
         this.punchInFlight.end(hand);
         // The shoulder speed lags a drop by about a frame, so the onset race is judged here too.
         if (this.referenceVetoAtMs.some((at) => at >= onsetTimestampMs - 100 && at <= onsetTimestampMs + 150)) continue;
-        // A punch twists the trunk, which the other arm reads as its own punch at the same instant.
-        // A real one-two is further apart than this.
-        if (this.lastPunch && this.lastPunch.hand !== hand && Math.abs(peakTimestampMs - this.lastPunch.peakMs) < PUNCH_ECHO_MS) continue;
-        this.lastPunch = { hand, peakMs: peakTimestampMs };
-        events.push({
+        confirmed.push({
           ...this.eventBase(snapshot, confidence, tracking.state),
-          id: this.nextId++,
+          id: 0,
           type: 'punch',
           hand,
           power01,
@@ -392,6 +411,25 @@ export class ActionPipeline {
           measurement,
         });
       }
+    }
+    // One announcement per movement: the other arm is announced after it only if it extends harder.
+    onsets.sort((a, b) => b.opening - a.opening);
+    for (const onset of onsets) {
+      const last = this.lastOnset;
+      if (last && last.hand !== onset.hand && snapshot.timestampMs - last.atMs < ONSET_PAIR_MS && onset.opening <= last.opening) continue;
+      this.lastOnset = { hand: onset.hand, atMs: snapshot.timestampMs, opening: onset.opening };
+      events.push({ ...this.eventBase(snapshot, onset.confidence, onset.state), id: this.nextId++, type: 'punch-start', hand: onset.hand });
+    }
+    // A punch twists the trunk, which the other arm reads as its own punch at the same instant; a
+    // real one-two is further apart than this. The arm that travelled farther is the one punching.
+    confirmed.sort((a, b) => travelOf(b) - travelOf(a));
+    for (const punch of confirmed) {
+      const { hand, peakTimestampMs } = punch;
+      const last = this.lastPunch;
+      // Already reported and not retractable: whatever the other arm reads now is the same movement.
+      if (last && last.hand !== hand && Math.abs(peakTimestampMs - last.peakMs) < PUNCH_ECHO_MS) continue;
+      this.lastPunch = { hand, peakMs: peakTimestampMs };
+      events.push({ ...punch, id: this.nextId++ });
     }
 
     // Read after the punch detectors, so the frame of a punch onset is already frozen.
@@ -408,6 +446,8 @@ export class ActionPipeline {
     // Dodges are judged against the body itself; the position tracker above only gives calibration context.
     const dodging = this.bodyDodge.update(current, punching);
     if (dodging) controls = { ...controls, dodgeZone: dodging.zone, duck: dodging.duck };
+    const progress = dodging ? this.bodyDodge.progress : { lean: 0, drop01: 0 };
+    controls = { ...controls, avatar: { ...progress, ...this.armPoses.read(current) } };
 
     return { snapshot: current, events, controls, rawEffort, effortSampleAtMs: this.intensity.sampleAtMs, armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []), swingTracking: { scaleReady: swingScaleReady, wrists: results.map(({ hand, tracked, pending }) => ({ hand, tracked, pending, arbitrating: this.heldSwing?.hand === hand })) } };
   }
@@ -494,5 +534,5 @@ export class ActionPipeline {
     return { timestampMs: snapshot.timestampMs, confidence, trackingState, source: 'cv' as const };
   }
 
-  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.cadence.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
+  private resetDetectors(): void { this.arms.forEach((arm) => { arm.reset(); }); this.cadence.reset(); this.jump.reset(); this.intensity.reset(); this.torsoChannel.reset(); this.lanePosition.reset(); this.dodge.reset(); this.footworkGate.reset(); this.ringDepth.reset(); this.lateralDash.reset(); this.bodyDodge.reset(); this.lastPunch = undefined; this.lastOnset = undefined; this.armPoses.reset(); this.shoulderSpeed.reset(); this.referenceVetoAtMs = []; this.punchInFlight.reset(); this.punches.forEach(({ detector }) => { detector.reset(); }); this.swings.forEach(({ detector }) => { detector.reset(); }); this.lastSwingAt = Number.NEGATIVE_INFINITY; this.heldSwing = undefined; }
 }

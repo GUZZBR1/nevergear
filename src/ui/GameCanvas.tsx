@@ -8,6 +8,7 @@ import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
+import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
 import type { TossPoseFrame } from '../kinematics/serveToss';
 import { type GestureSample, RestartGesture } from '../games/core/restartGesture';
@@ -16,6 +17,7 @@ import type { GameHudState as TrackHudState } from '../games/track/TrackGame';
 import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudicator';
 
 type GameHudState = Omit<TrackHudState, 'feedback'> & {
+  notice?: CoreHudState['notice'];
   tennis?: CoreHudState['tennis'];
   feedback?: TrackHudState['feedback'] | CoreHudState['feedback'];
   finished?: AthleticsHudState['finished'];
@@ -67,6 +69,7 @@ export interface GameEngineHandle {
   setGuard?(guard: boolean | undefined, atMs?: number | null): void;
   setDuck?(ducked: boolean | undefined, atMs?: number | null): void;
   setHipsHidden?(hidden: boolean, atMs: number): void;
+  setAvatarPose?(pose: AvatarPose | undefined, atMs?: number | null): void;
   setDepthMove?(move: -1 | 0 | 1 | undefined, atMs?: number | null): void;
   setDepthSpeed?(speed: number | undefined, atMs?: number | null): void;
   setLateralDash?(dash: -1 | 0 | 1 | undefined): void;
@@ -98,8 +101,11 @@ interface Props {
   onCheckpoint?: () => void;
   /** Receives the stroke length the tennis warm-up settles on. */
   onStrokeTravel?: (travel: number) => void;
-  onPunchTravel?: (travel: number) => void;
+  onPunchTravel?: (travel: number, hand?: Hand) => void;
   onRunRestart?: () => void;
+  /** Lead hand learned in the boxing warm-up, carried across game-instance remounts. */
+  initialLeadHand?: Hand;
+  onLeadHand?: (hand: Hand) => void;
   initialRacketHand?: Hand;
   onRacketHand?: (hand: Hand) => void;
 }
@@ -109,6 +115,8 @@ export function GameCanvas(props: Props) {
   const [run, setRun] = useState(0);
   const racketHandRef = useRef<Hand>('right');
   const rememberRacketHand = useCallback((hand: Hand) => { racketHandRef.current = hand; }, []);
+  const leadHandRef = useRef<Hand | undefined>(undefined);
+  const rememberLeadHand = useCallback((hand: Hand) => { leadHandRef.current = hand; }, []);
   const [boxing, setBoxing] = useState(props.boxingSetup ?? DEFAULT_BOXING_SETUP);
   const { mode: boxingMode, opponent: boxingOpponent } = boxing;
   const changeBoxing = (next: BoxingSetup) => { setBoxing(next); props.onBoxingSetup?.(next); };
@@ -121,6 +129,8 @@ export function GameCanvas(props: Props) {
     boxingOpponent={boxingOpponent}
     onBoxingOpponent={(opponent) => changeBoxing({ mode: 'fight', opponent })}
     tutorial={run === 0}
+    initialLeadHand={leadHandRef.current}
+    onLeadHand={rememberLeadHand}
     initialRacketHand={racketHandRef.current}
     onRacketHand={rememberRacketHand}
     onRestart={() => {
@@ -130,7 +140,7 @@ export function GameCanvas(props: Props) {
   />;
 }
 
-function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
+function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crossedPose, onExit, onCheckpoint, onStrokeTravel, onPunchTravel, initialLeadHand, onLeadHand, initialRacketHand, onRacketHand, tutorial, onRestart, boxingMode, onBoxingMode, boxingOpponent, onBoxingOpponent }: Props & {
   onRestart: () => void;
   tutorial: boolean;
   boxingMode: BoxingMode;
@@ -180,8 +190,13 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   travelRef.current = onStrokeTravel;
   const punchTravelRef = useRef(onPunchTravel);
   punchTravelRef.current = onPunchTravel;
+  const leadHandCallbackRef = useRef(onLeadHand);
+  leadHandCallbackRef.current = onLeadHand;
   const boxingModeRef = useRef(onBoxingMode);
   boxingModeRef.current = onBoxingMode;
+  // Read at mount only: learning it mid-warm-up must not rebuild the game.
+  const initialLeadHandRef = useRef(initialLeadHand);
+  initialLeadHandRef.current = initialLeadHand;
   const racketHandRef = useRef(initialRacketHand);
   racketHandRef.current = initialRacketHand;
   const racketHandCallbackRef = useRef(onRacketHand);
@@ -256,7 +271,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     };
     const keyup = (event: KeyboardEvent) => game?.onKeyUp?.(event.key);
     // A key released while the window is unfocused never reports it.
-    const blur = () => { for (const key of ['ArrowDown', 'q', 'w', 'a', 's', 'd']) game?.onKeyUp?.(key); };
+    const blur = () => { for (const key of ['ArrowDown', 'q', 'c', 'w', 'a', 's', 'd']) game?.onKeyUp?.(key); };
     window.addEventListener('keydown', keydown);
     window.addEventListener('keyup', keyup);
     window.addEventListener('blur', blur);
@@ -284,7 +299,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 holdResult: ironActive,
                 opponent: boxingOpponent,
                 motionRng: Math.random,
-                onPunchTravel: (travel) => punchTravelRef.current?.(travel),
+                initialLeadHand: initialLeadHandRef.current,
+                onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
+                onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
               });
         engine.setLanguage?.(languageRef.current);
@@ -347,6 +364,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       <span>{hud.feedback.text}</span>
     </div>}
     {hud.banner && <div className="game-banner" role="status"><strong>{hud.banner.title}</strong>{hud.banner.detail && <span>{hud.banner.detail}</span>}</div>}
+    <div className="game-notice" role="status" aria-live="polite" aria-atomic="true">{hud.notice ?? ''}</div>
     {hud.learn && <div className="learn-ring" role="progressbar" aria-label={tr(`Etapa ${hud.learn.step} de ${hud.learn.steps}`, `Step ${hud.learn.step} of ${hud.learn.steps}`)} aria-valuenow={Math.round(hud.learn.progress01 * 100)} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(#7be595 ${hud.learn.progress01 * 360}deg, #ffffff40 0deg)` }}>
       <span>{hud.learn.step}/{hud.learn.steps}</span>
     </div>}

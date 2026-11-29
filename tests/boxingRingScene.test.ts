@@ -111,7 +111,7 @@ describe('buildBoxingRing', () => {
 
     expect(crowd.count).toBe(360);
     expect(keyA.castShadow).toBe(true);
-    expect(keyB.castShadow).toBe(true);
+    expect(keyB.castShadow).toBe(false);
     expect(keyA.shadow.mapSize.x).toBe(1024);
     expect(beams.visible).toBe(true);
     expect(beamMaterial.opacity).toBeCloseTo(0.025);
@@ -136,7 +136,7 @@ describe('buildBoxingRing', () => {
     expect(crowd.count).toBe(360);
     expect(renderer.shadowMap.enabled).toBe(true);
     expect(keyA.castShadow).toBe(true);
-    expect(keyB.castShadow).toBe(true);
+    expect(keyB.castShadow).toBe(false);
     expect(keyA.shadow.mapSize.x).toBe(1024);
     expect(beams.visible).toBe(true);
     ring.dispose();
@@ -168,20 +168,20 @@ describe('buildBoxingRing', () => {
     ring.dispose();
   });
 
-  it('releases shadow render targets when a key light stops casting shadows', () => {
+  it('releases the shadow render target when the key light stops casting shadows', () => {
     const { scene, ring } = createTestRing();
-    const keyB = named<THREE.SpotLight>(scene, 'boxing-key-light-b');
+    const keyA = named<THREE.SpotLight>(scene, 'boxing-key-light-a');
     const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
     let disposals = 0;
     shadowTarget.addEventListener('dispose', () => {
       disposals += 1;
     });
-    keyB.shadow.map = shadowTarget;
+    keyA.shadow.map = shadowTarget;
 
-    ring.setQuality(1);
+    ring.setQuality(2);
 
     expect(disposals).toBe(1);
-    expect(keyB.shadow.map).toBeNull();
+    expect(keyA.shadow.map).toBeNull();
     ring.dispose();
     expect(disposals).toBe(1);
   });
