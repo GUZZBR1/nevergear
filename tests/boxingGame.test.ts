@@ -740,7 +740,17 @@ describe('BoxingGame tutorial mode', () => {
     game.setHipsHidden(true, 0);
     game.setHipsHidden(true, 5000);
     run(0.5);
-    expect(read().banner).toMatchObject({ title: 'DEFENDA!', detail: 'Afaste-se um pouco: mostre os quadris' });
+    expect(read().banner).toMatchObject({ title: 'DEFENDA!', detail: 'Afaste-se um pouco: mostre os quadris', lost: true });
+  });
+
+  it('pauses the guide, keeping the step, when the camera loses the player', () => {
+    const { game, run, read } = warmup();
+    game.setTracking('TRACKING');
+    run(5);
+    game.setTracking('SEM POSE');
+    run(3);
+    expect(read('SEM POSE').banner).toMatchObject({ title: 'PAUSA', cue: 'guard', lost: true });
+    expect(read('SEM POSE').learn).toBeUndefined();
   });
 
   it('skips from the button with the same hand-over as the gesture', () => {

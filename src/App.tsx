@@ -102,10 +102,6 @@ export default function App({ exit }: { exit?: ReactNode }) {
   }, [muted]);
 
   useEffect(() => {
-    audioRef.current.setLanguage(lang);
-  }, [lang]);
-
-  useEffect(() => {
     void navigator.permissions?.query({ name: 'camera' as PermissionName }).then((permission) => {
       if (permission.state !== 'granted') return;
       // The app opens on the hand-driven menu; both models share the same WASM.

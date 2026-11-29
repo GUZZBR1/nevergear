@@ -129,7 +129,7 @@
   .game-viewport.boxing .game-banner { top: 13%; gap: 4px; }
   .game-viewport.boxing .game-banner strong { font-size: clamp(22px, 3.4vw, 40px); }
   .game-viewport.boxing .game-banner span { padding: 4px 14px; border-radius: 999px; background: #000a; font-size: 17px; text-shadow: none; }
-  .game-viewport.tennis .game-banner { top: 12%; }
+  .game-viewport.tennis .game-banner { top: 9%; }
   .game-viewport.tennis .game-banner strong { font-size: 40px; }
   .game-viewport.tennis .game-banner span { font-size: 20px; }
   .recording-prompt { position: absolute; left: 50%; bottom: 20%; transform: translateX(-50%); max-width: 90%; padding: 14px 22px; border-radius: 16px; background: #000c; color: #fff; font-size: 30px; font-weight: 800; text-align: center; pointer-events: none; z-index: 11; }
@@ -170,30 +170,73 @@
   .game-banner.tone-dodge { --tone: #c9a2ff; }
   .game-banner.tone-timing { --tone: #ffe066; }
   .game-banner.tone-rhythm, .game-banner.tone-ready { --tone: #7be595; }
-  /* No card: the hand and the verb float over the court, outlined so they read on any background. */
-  .game-viewport .game-banner[class*='tone-'] strong { color: var(--tone); font-size: clamp(28px, 4vw, 46px); letter-spacing: .03em; -webkit-text-stroke: 5px #091826; paint-order: stroke fill; text-shadow: 0 4px 12px #000c; }
-  .game-viewport .game-banner[class*='tone-'] span { padding: 4px 14px; border-radius: 999px; background: rgba(10, 26, 40, .82); color: #f4f8fb; font-size: clamp(14px, 1.8vw, 18px); text-shadow: none; }
-  .cue-frame { position: relative; display: grid; place-items: center; width: 112px; height: 112px; }
-  /* Closes onto the frame at the instant to act. */
-  .approach-ring { position: absolute; inset: -4px; border: 4px solid #fff; border-radius: 50%; transition: transform .1s linear; }
-  .tutorial-cue { width: 112px; height: 112px; overflow: visible; fill: none; stroke: #091826; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .85)) drop-shadow(0 0 14px rgba(0, 0, 0, .65)); }
-  .tutorial-cue .cue-skin { fill: #fff; }
-  .tutorial-cue .cue-cuff { fill: var(--tone); }
-  .tutorial-cue .cue-ball { fill: #d8ff54; }
-  .tutorial-cue .cue-strings { fill: #ffffff80; stroke: var(--tone); stroke-width: 5; }
-  .tutorial-cue .cue-thin { stroke: #fff; stroke-width: 1.5; }
-  .tutorial-cue .cue-accent { fill: none; stroke: var(--tone); stroke-width: 6; }
-  .tutorial-cue [class] { transform-box: view-box; transform-origin: center; }
-  .tutorial-cue .cue-raise, .tutorial-cue .cue-rise { animation: cue-rise .8s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-jab { animation: cue-jab .6s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-left { animation: cue-left .6s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-right { animation: cue-right .6s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-down { animation: cue-down .6s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-sweep { animation: cue-sweep .7s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-target { animation: cue-jab .8s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-trail { stroke-dasharray: 8 10; animation: cue-trail .8s linear infinite; }
-  .tutorial-cue .cue-arm-a { animation: cue-down .3s ease-in-out infinite alternate; }
-  .tutorial-cue .cue-arm-b { animation: cue-down .3s ease-in-out -.3s infinite alternate; }
+  /* No card: the guide and the verb float over the court, edged so they read on any background. */
+  .game-viewport .game-banner[class*='tone-'] strong { color: var(--tone); font-size: clamp(28px, 4vw, 46px); letter-spacing: .03em; -webkit-text-stroke: 5px #103048; paint-order: stroke fill; text-shadow: 0 3px 8px #10304880; }
+  .game-viewport .game-banner[class*='tone-'] span { padding: 0; background: none; color: #fff; font-size: clamp(15px, 1.8vw, 19px); -webkit-text-stroke: 4px #103048; paint-order: stroke fill; text-shadow: 0 2px 6px #10304880; }
+  .cue-frame { --line: #34beed; --pearl-top: #ffffff; --pearl-bottom: #e8f4fb; position: relative; display: grid; place-items: center; width: 190px; height: 152px; }
+  .cue-frame.is-good { --line: #4cbf6b; --pearl-bottom: #c9f5d3; }
+  .cue-frame.is-bad { --line: #e05a5a; --pearl-bottom: #fadada; }
+  .cue-frame.is-lost { --line: #7f9bae; --pearl-bottom: #d5dfe6; }
+  /* Closes onto the guide at the instant to act. */
+  .approach-ring { position: absolute; inset: 0 16px; border: 4px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #34beed; transition: transform .1s linear; }
+  .tutorial-cue { width: 190px; height: 152px; overflow: visible; stroke: var(--line); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 2px 3px rgba(16, 48, 72, .35)); transition: opacity .3s; }
+  .tutorial-cue :is(path, circle, ellipse, rect) { vector-effect: non-scaling-stroke; transition: stroke .2s; }
+  .tutorial-cue .pearl-top { stop-color: var(--pearl-top); }
+  .tutorial-cue .pearl-bottom { stop-color: var(--pearl-bottom); transition: stop-color .2s; }
+  .tutorial-cue :is(.hand-crease, .racket-string, .racket-shaft, .cue-path path) { fill: none; }
+  .tutorial-cue .hand-crease { stroke-width: 1.6; opacity: .7; }
+  .tutorial-cue .hand-hole { fill: #34beed40; }
+  .tutorial-cue .racket-bed { fill: #ffffff59; }
+  .tutorial-cue .racket-string { stroke-width: 1.2; opacity: .6; }
+  .tutorial-cue .racket-shaft { stroke-width: 4; }
+  .tutorial-cue .cue-ball { fill: #e4f56a; }
+  .tutorial-cue .cue-path { stroke-width: 3; }
+  .tutorial-cue .cue-path .cue-path-edge { stroke: #ffffffd9; stroke-width: 7; }
+  .tutorial-cue .cue-path-dash { stroke-dasharray: 6 6; }
+  .tutorial-cue .cue-ghost { opacity: .55; }
+  .tutorial-cue .cue-echo-1 { opacity: .3; }
+  .tutorial-cue .cue-echo-2 { opacity: .14; }
+  /*
+   * One timeline for every guide: appear at the start, travel, pause at the end, fade there, and
+   * return while invisible. The negative delay makes a paused guide rest on its visible start pose;
+   * the echoes lag the lead by a little each.
+   */
+  .tutorial-cue .cue-move { --from: none; --to: none; transform-box: view-box; transform-origin: 62px 50px; animation: cue-travel 2.2s cubic-bezier(.45, 0, .25, 1) -.3s infinite; }
+  .tutorial-cue .cue-echo-1 .cue-move { animation-delay: -.21s; }
+  .tutorial-cue .cue-echo-2 .cue-move { animation-delay: -.12s; }
+  .tutorial-cue .move-swing { --from: translate(26px, 0) rotate(48deg); --to: translate(-26px, 0) rotate(-48deg); transform-origin: 62px 70px; }
+  .tutorial-cue .move-guard { --from: translate(0, 26px); --to: translate(0, -12px); }
+  .tutorial-cue .move-punch { --from: scale(.55); --to: scale(1.3); transform-origin: 82px 50px; }
+  .tutorial-cue .move-left { --from: rotate(0deg); --to: rotate(-32deg); transform-origin: 66px 86px; }
+  .tutorial-cue .move-right { --from: rotate(0deg); --to: rotate(32deg); transform-origin: 70px 84px; }
+  .tutorial-cue .move-duck { --from: translate(0, -8px); --to: translate(0, 24px); }
+  .tutorial-cue .move-incoming { --from: translate(0, 0) scale(.5); --to: translate(20px, -4px) scale(1.15); transform-origin: 24px 52px; }
+  .tutorial-cue .move-toss-hand { --from: translate(0, 12px); --to: translate(0, -14px); }
+  .tutorial-cue .move-toss-ball { --from: translate(0, 12px); --to: translate(0, -24px); }
+  /* The serve is one phrase in two beats: the free hand tosses, then the racket strikes. */
+  .tutorial-cue .move-serve-toss { --from: translateY(8px); animation-name: cue-serve-toss; animation-duration: 2.8s; }
+  .tutorial-cue .move-serve-ball { --from: translateY(14px); animation-name: cue-serve-ball; animation-duration: 2.8s; }
+  .tutorial-cue .move-serve-hit { --from: rotate(34deg); transform-origin: 88px 72px; animation-name: cue-serve-hit; animation-duration: 2.8s; }
+  /* Running has no start or end: both arms swing the same way about opposite pivots, so they alternate. */
+  .tutorial-cue :is(.move-run-a, .move-run-b) { --from: rotate(18deg); --to: rotate(-18deg); animation: cue-pump .45s ease-in-out -.09s infinite alternate; }
+  .tutorial-cue .move-run-a { transform-origin: 48px 52px; }
+  .tutorial-cue .move-run-b { transform-origin: 76px 52px; }
+  .tutorial-cue .cue-echo-1 :is(.move-run-a, .move-run-b) { animation-delay: -.045s; }
+  .tutorial-cue .cue-echo-2 :is(.move-run-a, .move-run-b) { animation-delay: 0s; }
+  /* The shoulders' bounce, twice per arm swing. */
+  .tutorial-cue .run-bob { animation: cue-bob .225s ease-in-out infinite alternate; }
+  /* Praise holds, then leaves ahead of the countdown number. */
+  .game-viewport .game-banner.is-done { animation: cue-done .9s ease-in forwards; }
+  /* Only the warm-up essentials stay: the race's own numbers come back with the countdown. */
+  .game-viewport.athletics.is-learning :is(.game-hud, .game-ready) { display: none; }
+  .cue-frame.is-recognizing { animation: cue-recognize 1.1s ease-in-out infinite; }
+  .cue-frame.is-good { animation: cue-good .5s ease-out; }
+  .cue-frame.is-lost .tutorial-cue { opacity: .45; }
+  .cue-frame.is-lost, .cue-frame.is-lost * { animation-play-state: paused; }
+  .cue-frame.is-lost .tutorial-cue :is(.cue-echo-1, .cue-echo-2) { display: none; }
+  /* A pause or a verdict can land in the invisible part of the loop; only !important outranks a keyframe. */
+  /* biome-ignore lint/complexity/noImportantStyles: overrides an animated value */
+  .cue-frame:is(.is-lost, .is-good, .is-bad) .cue-lead .cue-move { opacity: 1 !important; }
   /* The judgement pop drops below the instruction while one is on screen. */
   .game-viewport.is-learning .game-feedback { z-index: 6; }
   .game-viewport.is-learning .game-feedback span { margin-top: 52vh; padding: 6px 20px; border: 2px solid currentColor; border-radius: 999px; background: rgba(10, 26, 40, .88); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
@@ -203,7 +246,14 @@
   .skip-pill button { padding: 6px 14px; border: 0; border-radius: 999px; background: #fff; color: #102d40; font-weight: 800; cursor: pointer; }
   .skip-pill button:hover, .skip-pill button:focus-visible { background: #ffd23f; }
   @media (max-width: 600px) { .skip-pill span { display: none; } .skip-pill { padding-left: 6px; } }
-  @media (prefers-reduced-motion: reduce) { .learn-ring, .game-banner[class*='tone-'], .tutorial-cue [class] { animation: none; } .approach-ring, .skip-pill > b { transition: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .learn-ring, .game-banner[class*='tone-'], .game-viewport .game-banner.is-done { animation: none; }
+    /* A still pose and its path; the doubled class outranks the per-movement and per-state rules. */
+    .cue-frame.cue-frame, .cue-frame.cue-frame .tutorial-cue * { animation: none; transition: none; }
+    .cue-frame .tutorial-cue :is(.cue-echo-1, .cue-echo-2) { display: none; }
+    .cue-frame.cue-frame .tutorial-cue .cue-move { transform: var(--from); }
+    .tutorial-cue, .approach-ring, .skip-pill > b { transition: none; }
+  }
   .learn-ring span { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: #102d40; color: white; font-size: 24px; font-weight: 800; }
   .game-over { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(320px, 90vw); max-height: 90%; overflow: auto; padding: 20px; border: 3px solid var(--blue); border-radius: 24px; background: #fffffff5; box-shadow: var(--shadow); text-align: center; z-index: 9; }
   .game-over h2 { margin: 0 0 8px; font-size: 30px; color: #d64545; }
@@ -420,13 +470,15 @@
 @keyframes track-flash { from { background: #fa626266; } to { background: transparent; } }
 @keyframes cue-pop { from { opacity: 0; transform: scale(.6); } }
 @keyframes learn-step { 40% { transform: scale(1.18); } }
-@keyframes cue-rise { from { transform: translateY(4px); } to { transform: translateY(-8px); } }
-@keyframes cue-jab { from { transform: scale(.85); } to { transform: scale(1.2); } }
-@keyframes cue-left { to { transform: translateX(-7px); } }
-@keyframes cue-right { to { transform: translateX(7px); } }
-@keyframes cue-down { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
-@keyframes cue-trail { to { stroke-dashoffset: -18; } }
-@keyframes cue-sweep { from { transform: rotate(-22deg); } to { transform: rotate(18deg); } }
+@keyframes cue-travel { 0% { opacity: 0; transform: var(--from); } 8%, 18% { opacity: 1; transform: var(--from); } 62%, 78% { opacity: 1; transform: var(--to); } 90% { opacity: 0; transform: var(--to); } 91%, 100% { opacity: 0; transform: var(--from); } }
+@keyframes cue-serve-toss { 0% { opacity: 0; transform: translateY(8px); } 8%, 14% { opacity: 1; transform: translateY(8px); } 36%, 78% { opacity: 1; transform: translateY(-12px); } 90% { opacity: 0; transform: translateY(-12px); } 91%, 100% { opacity: 0; transform: translateY(8px); } }
+@keyframes cue-serve-ball { 0% { opacity: 0; transform: translateY(14px); } 8%, 14% { opacity: 1; transform: translateY(14px); } 46% { opacity: 1; transform: translate(18px, -24px); } 50% { opacity: 1; transform: translate(45px, 6px); } 64%, 100% { opacity: 0; transform: translate(5px, 20px); } }
+@keyframes cue-serve-hit { 0% { opacity: 0; transform: rotate(34deg); } 8%, 40% { opacity: 1; transform: rotate(34deg); } 62%, 78% { opacity: 1; transform: rotate(-58deg); } 90% { opacity: 0; transform: rotate(-58deg); } 91%, 100% { opacity: 0; transform: rotate(34deg); } }
+@keyframes cue-pump { from { transform: var(--from); } to { transform: var(--to); } }
+@keyframes cue-bob { from { transform: translateY(-1.5px); } to { transform: translateY(1.5px); } }
+@keyframes cue-done { 0%, 65% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
+@keyframes cue-recognize { 50% { transform: scale(1.06); } }
+@keyframes cue-good { 40% { transform: scale(1.16); } }
 @keyframes boxing-impact-pulse { 0% { opacity: var(--impact-strength, .7); } 100% { opacity: 0; } }
 @keyframes boxing-impact-taken { 0% { opacity: var(--impact-strength, .85); transform: scale(1.03); } 100% { opacity: 0; transform: scale(1); } }
 .boxing-impact-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 3; opacity: 0; }

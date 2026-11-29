@@ -9,7 +9,7 @@ import { PUNCH_THRESHOLDS } from '../../kinematics/punchDetector';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
 import type { QualityTier } from '../core/qualityGovernor';
-import { createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { createThrottledHudPublisher, type GameHudState, type HudBanner, type HudFeedback } from '../core/hud';
 import { RestartGesture } from '../core/restartGesture';
 import { RunGate, type RunPhase } from '../core/runGate';
 import { applyLatePunch, applyOpponentPunch, applyPlayerPunch, createBoxing, MAX_HP, ROUND_COUNT, tickRound, type BoxingState } from './boxingRules';
@@ -1799,6 +1799,18 @@ export class BoxingGame {
     return undefined;
   }
 
+  /** The warm-up instruction, with its guide paused while nothing the player does can be read. */
+  private tutorialBanner(banner: HudBanner | undefined, display: (text: string) => string): HudBanner | undefined {
+    const tutorial = this.tutorial;
+    if (!tutorial) return banner;
+    const { text } = tutorial;
+    if (this.gate.phase === 'paused' && !tutorial.done) return { ...banner!, cue: text.cue, tone: text.tone, mirror: text.mirror, lost: true };
+    if (this.gate.phase !== 'running') return banner;
+    // Nothing but punches counts while the hips are out of view: the warm-up says why instead of waiting.
+    if (tutorial.done || this.hipsHiddenForMs < HIPS_HINT_AFTER_MS) return text;
+    return { ...text, detail: display('Afaste-se um pouco: mostre os quadris'), lost: tutorial.step !== 'punch' };
+  }
+
   /** `immediate` skips the rate limit for a moment the player must see at once. */
   private publishHud(immediate = false): void {
     const display = (text: string) => boxingText(text, this.language);
@@ -1822,14 +1834,12 @@ export class BoxingGame {
       speed01: 0,
       status: display(this.status),
       feedback: this.feedback ? { ...this.feedback, text: display(this.feedback.text) } : undefined,
-      // Dodges do not count while the hips are out of view: the warm-up says why instead of waiting.
-      banner: this.tutorial && this.gate.phase === 'running'
-        ? { ...this.tutorial.text, ...(!this.tutorial.done && this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS ? { detail: display('Afaste-se um pouco: mostre os quadris') } : {}) }
-        : banner,
+      banner: this.tutorialBanner(banner, display),
       learn: this.tutorial && !this.tutorial.done && this.gate.phase === 'running'
         ? {
           progress01: Math.round(this.tutorial.progress01 * 50) / 50,
           step: this.tutorial.stepIndex + 1,
+          matching: this.tutorial.matching,
           steps: this.tutorial.stepCount,
           skip01: Math.round(this.skipGesture.progress01 * 20) / 20,
           ...(this.tutorial.attackInS !== undefined ? { timing01: Math.round((1 - this.tutorial.attackInS / PROOF_WARN_S) * 50) / 50 } : {}),

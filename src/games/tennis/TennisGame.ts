@@ -1135,21 +1135,9 @@ export class TennisGame {
     if (this.opponentReturns >= LONG_RALLY_RETURNS) this.audio?.crowdReact(0.55);
     this.ball = null;
     this.replaceFlightTape([]);
-    this.callScore(result);
     if (youWon) {
       this.cheerS = 1.8;
       this.audio?.cheer(result.gameWonBy ? 1.6 : 1);
-    }
-  }
-
-  private callScore(result: { gameWonBy?: unknown; matchWonBy?: unknown }): void {
-    if (result.matchWonBy) this.audio?.say(this.language === 'en' ? 'Match over' : 'Fim de jogo');
-    else if (result.gameWonBy) this.audio?.say('Game');
-    else {
-      const labels = pointLabels(this.score);
-      const advantage = this.language === 'en' ? 'advantage' : 'vantagem';
-      const separator = this.language === 'en' ? ' to ' : ' a ';
-      this.audio?.say(`${labels.player}${separator}${labels.opponent}`.replaceAll('AD', advantage));
     }
   }
 

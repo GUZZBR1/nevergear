@@ -12,7 +12,7 @@ import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
 import { type GestureSample, RestartGesture } from '../games/core/restartGesture';
 import type { GameHudState as CoreHudState, HudBanner, HudLearn } from '../games/core/hud';
-import { TutorialCue } from './TutorialCue';
+import { TutorialCue, type TutorialCueState } from './TutorialCue';
 import type { GameHudState as TrackHudState } from '../games/track/TrackGame';
 
 type GameHudState = Omit<TrackHudState, 'feedback' | 'banner'> & {
@@ -80,6 +80,9 @@ interface Props {
   initialRacketHand?: Hand;
   onRacketHand?: (hand: Hand) => void;
 }
+
+/** How long the warm-up guide stays green or coral after a verdict. */
+const CUE_VERDICT_MS = 900;
 
 /** Restarting remounts the whole run, so a new game starts from a clean engine and canvas. */
 export function GameCanvas(props: Props) {
@@ -226,6 +229,25 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   }, [hasIronResult]);
   const leaveBar = <div className="restart-gesture"><b style={{ width: `${leave01 * 100}%` }} /><span>{tr('Cruze os braços em X para voltar ao menu', 'Cross your arms into an X to return to the menu')}</span></div>;
 
+  // Feedback stays in the HUD state after its pop has faded; the guide only wears its colour briefly.
+  const [verdict, setVerdict] = useState<'good' | 'bad'>();
+  const feedbackRef = useRef(hud.feedback);
+  feedbackRef.current = hud.feedback;
+  const feedbackId = hud.feedback?.id;
+  useEffect(() => {
+    const kind = feedbackId === undefined ? undefined : feedbackRef.current?.kind;
+    if (kind !== 'good' && kind !== 'bad') { setVerdict(undefined); return; }
+    setVerdict(kind);
+    const timeout = window.setTimeout(() => setVerdict(undefined), CUE_VERDICT_MS);
+    return () => window.clearTimeout(timeout);
+  }, [feedbackId]);
+  // The running warm-up is itself shown framed large, so framing alone does not mean it lost the player.
+  // Only a pose that was there can be lost: a keyboard player starts, and stays, without one.
+  const trackedRef = useRef(false);
+  if (tracking.startsWith('TRACKING')) trackedRef.current = true;
+  const cueLost = Boolean(hud.banner?.lost) || (tracking === 'SEM POSE' && trackedRef.current) || (Boolean(hud.framing) && hud.banner?.cue !== 'run');
+  const cueState: TutorialCueState = cueLost ? 'lost' : hud.banner?.done ? 'good' : verdict ?? ((hud.learn?.matching ?? (hud.learn?.progress01 ?? 0) > 0) ? 'recognizing' : 'idle');
+
   useEffect(() => { engineRef.current?.setLanguage?.(lang); }, [lang]);
 
   // The games are mounted outside React's render loop; the preference reaches them as a setter.
@@ -337,9 +359,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     {hud.feedback && <div key={hud.feedback.id} className={`game-feedback ${hud.feedback.kind}`}>
       <span>{hud.feedback.text}</span>
     </div>}
-    {hud.banner && <div key={hud.banner.cue ?? 'plain'} className={`game-banner${hud.banner.tone ? ` tone-${hud.banner.tone}` : ''}`} role="status">
-      {hud.banner.cue && <div className="cue-frame">
-        <TutorialCue cue={hud.banner.cue} />
+    {hud.banner && <div key={hud.banner.cue ?? 'plain'} className={`game-banner${hud.banner.tone ? ` tone-${hud.banner.tone}` : ''}${hud.banner.done ? ' is-done' : ''}`} role="status">
+      {hud.banner.cue && <div className={`cue-frame is-${cueState}`}>
+        <TutorialCue key={String(hud.banner.mirror)} cue={hud.banner.cue} state={cueState} mirror={hud.banner.mirror} />
         {hud.learn?.timing01 !== undefined && <i className="approach-ring" aria-hidden="true" style={{ transform: `scale(${1 + (1 - hud.learn.timing01) * 1.6})` }} />}
       </div>}
       <strong>{hud.banner.title}</strong>{hud.banner.detail && <span>{hud.banner.detail}</span>}

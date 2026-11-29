@@ -85,3 +85,27 @@ describe('BoxingTutorial alternation', () => {
     expect([tutorial.punch('left'), tutorial.punch('left'), tutorial.punch('left')]).toEqual(['wrong-hand', 'wrong-hand', 'counted']);
   });
 });
+
+describe('BoxingTutorial guide state', () => {
+  it('reports matching only while the pose is held, though progress stays', () => {
+    const tutorial = new BoxingTutorial();
+    run(tutorial, SETTLE_S + 0.3, { guard: true });
+    expect(tutorial.matching).toBe(true);
+    run(tutorial, 0.2);
+    expect(tutorial.matching).toBe(false);
+    expect(tutorial.progress01).toBeGreaterThan(0);
+    run(tutorial, 0.1, { guard: true });
+    run(tutorial, 0.1, { guard: true, seen: false });
+    expect(tutorial.matching).toBe(false);
+  });
+
+  it('mirrors the punch guide for the hand expected next', () => {
+    const tutorial = new BoxingTutorial();
+    run(tutorial, SETTLE_S + 1, { guard: true });
+    expect(tutorial.text.mirror).toBe(false);
+    tutorial.punch('right');
+    expect(tutorial.text.mirror).toBe(true);
+    tutorial.punch('left');
+    expect(tutorial.text.mirror).toBe(false);
+  });
+});

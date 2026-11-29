@@ -469,7 +469,7 @@ it('does not carry the fast-serve trail into the next point', () => {
 });
 
 it.each([['player', 'milestone'], ['opponent', 'failure']] as const)('celebrates a game only when the %s who wins it is the player', (winner, cue) => {
-  const audio = { milestone: vi.fn(), failure: vi.fn(), success: vi.fn(), say: vi.fn(), cheer: vi.fn(), crowdReact: vi.fn() };
+  const audio = { milestone: vi.fn(), failure: vi.fn(), success: vi.fn(), cheer: vi.fn(), crowdReact: vi.fn() };
   const game = new TennisGame(document.createElement('canvas'), () => {}, audio as never);
   const state = game as unknown as { score: TennisScoreState; endPoint(winner: string, headline: string, now: number): void };
   try {

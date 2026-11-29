@@ -82,7 +82,7 @@ Current state:
 - Grass stadium with stands, crowd, and trees (`stadium.ts`), and a low camera behind the player.
 - Mii-style tennis players, with loose hands and oversized rackets (`athlete.ts`).
 - Generous hit window (±0.5 s) and a slow ball, with a **closing ground ring** to signal when to hit.
-- Swing arc and trail, flash and shake on impact, racket sound, a crowd that jumps and applauds, and score announcements spoken by the browser (`effects.ts`, `audio.ts`).
+- Swing arc and trail, flash and shake on impact, racket sound, and a crowd that jumps and applauds (`effects.ts`, `audio.ts`).
 - **Serves cannot be missed**: any swing during the toss lands in the correct box; timing only changes power and angle.
 - Forehand and backhand **look different**: the character stands beside the ball and draws the racket back on that side, the swing comes from the recognized side, the trail is yellow (forehand) or blue (backhand), and the shot name appears.
 - **Two-gesture serve**: raising the **free hand** tosses the ball immediately, and the racket hand serves. The racket hand is learned from returns (right-handed until evidence says otherwise) and never tosses. The ball waits 2.6 s. One recording measured a natural toss of 0.4–0.7 s, too short to require the hand to remain still.

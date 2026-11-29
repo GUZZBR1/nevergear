@@ -66,6 +66,8 @@ export class BoxingTutorial {
   private readonly travelSamples: Record<Hand, number[]> = { left: [], right: [] };
   private readonly shortReachSamples: Record<Hand, number[]> = { left: [], right: [] };
   private readonly falsePunches: Record<Hand, number> = { left: 0, right: 0 };
+  /** The asked pose is being held in the latest frame; progress alone stays after letting go. */
+  matching = false;
   /** Steps completed by doing them. */
   learned = 0;
 
@@ -116,11 +118,12 @@ export class BoxingTutorial {
     else if (step.kind === 'proof') detail = this.attackInS !== undefined
       ? (this.language === 'en' ? 'DODGE!' : 'ESQUIVE!')
       : `${this.proofDodged} ${this.language === 'en' ? 'of' : 'de'} ${PROOF_NEEDED}`;
-    return { title, detail: this.stepS >= HINT_AFTER_S ? hint : detail, cue: step.kind, tone: step.tone };
+    return { title, detail: this.stepS >= HINT_AFTER_S ? hint : detail, cue: step.kind, tone: step.tone, mirror: step.kind === 'punch' && this.leadHand !== undefined && this.nextPunchHand === 'left' };
   }
 
   /** Frame inputs only count while the camera can see the player. */
   tick(frame: TutorialFrame): void {
+    this.matching = false;
     if (this.done || !frame.seen) return;
     const step = this.step;
     this.stepS += frame.dtS;
@@ -131,6 +134,7 @@ export class BoxingTutorial {
     }
     const doing = (step === 'guard' && frame.guard) || (step === 'left' && frame.zone === -1)
       || (step === 'right' && frame.zone === 1) || (step === 'duck' && frame.ducked);
+    this.matching = doing;
     if (doing) {
       this.heldS += frame.dtS;
       if (this.heldS >= (step === 'guard' ? GUARD_S : DODGE_HOLD_S)) this.advance();
@@ -192,7 +196,8 @@ export class BoxingTutorial {
   private tickProof(frame: TutorialFrame): void {
     const into = (this.stepS - SETTLE_S) % PROOF_CYCLE_S;
     const inWindow = into >= PROOF_WARN_S - 0.4 && into <= PROOF_WARN_S + PROOF_WINDOW_S;
-    if (inWindow && (frame.zone !== 0 || frame.ducked)) this.dodgedThisAttack = true;
+    this.matching = inWindow && (frame.zone !== 0 || frame.ducked);
+    if (this.matching) this.dodgedThisAttack = true;
     const judged = Math.floor((this.stepS - SETTLE_S + PROOF_CYCLE_S - PROOF_WARN_S - PROOF_WINDOW_S) / PROOF_CYCLE_S);
     if (judged <= this.proofJudged) return;
     this.proofJudged = judged;
@@ -214,6 +219,7 @@ export class BoxingTutorial {
 
   private resetStep(): void {
     this.stepS = this.heldS = 0;
+    this.matching = false;
     this.proofDodged = this.proofJudged = this.punches = this.wrongHands = 0;
     this.dodgedThisAttack = false;
   }

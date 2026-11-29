@@ -61,3 +61,42 @@ it('shows the skip pill only for a skippable warm-up, and the button skips it', 
     expect(game.skips).toBe(1);
   });
 });
+
+it('colours the guide briefly on a verdict, and pauses it when the camera loses the player', async () => {
+  vi.useFakeTimers();
+  try {
+    await mounted(async (container, publish) => {
+      const hud: AthleticsHudState = { ...base, banner: { title: 'SOQUE!', cue: 'punch', mirror: true }, learn: { progress01: 0, step: 1, steps: 6, skip01: 0 } };
+      const state = () => container.querySelector('.cue-frame')!.className;
+      await publish(hud);
+      expect(state()).toBe('cue-frame is-idle');
+      await publish({ ...hud, learn: { ...hud.learn!, progress01: 0.4 } });
+      expect(state()).toBe('cue-frame is-recognizing');
+      await publish({ ...hud, feedback: { id: 1, kind: 'bad', text: 'x' } });
+      expect(state()).toBe('cue-frame is-bad');
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(state()).toBe('cue-frame is-idle');
+      await publish({ ...hud, feedback: { id: 2, kind: 'good', text: 'y' } });
+      expect(state()).toBe('cue-frame is-good');
+      // The canvas was mounted tracking; a lost pose pauses the guide.
+      await publish({ ...hud, framing: true });
+      expect(state()).toBe('cue-frame is-lost');
+      await publish({ ...hud, framing: true, banner: { title: 'CORRA!', cue: 'run' } });
+      expect(state()).not.toContain('is-lost');
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not grey the guide for a player who never had a pose', async () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(<LangProvider><GameCanvas sport="athletics" onEngine={() => {}} tracking="SEM POSE" /></LangProvider>); });
+    await act(async () => { game.updateHud!({ ...base, banner: { title: 'SOQUE!', cue: 'punch' } }); });
+    expect(container.querySelector('.cue-frame')!.className).toBe('cue-frame is-idle');
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});

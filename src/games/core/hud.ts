@@ -17,6 +17,12 @@ export interface HudBanner {
   detail?: string;
   cue?: TutorialCueKind;
   tone?: TutorialTone;
+  /** Show the pictogram for the other hand than its default, the right one. */
+  mirror?: boolean;
+  /** The game cannot read the player right now: the guide pauses. */
+  lost?: boolean;
+  /** The movement was learned: the guide turns green and the banner leaves. */
+  done?: boolean;
 }
 
 export interface HudLearn {
@@ -27,6 +33,8 @@ export interface HudLearn {
   skip01?: number;
   /** Time to the instant of action, 0–1; drives the approach ring. */
   timing01?: number;
+  /** The movement is being read this instant; absent when a game only knows its progress. */
+  matching?: boolean;
 }
 
 export interface GameHudState {

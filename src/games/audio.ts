@@ -1,4 +1,3 @@
-import type { Lang } from '../i18n';
 
 function clamp01(value: number): number {
   if (Number.isNaN(value)) return 0;
@@ -19,12 +18,10 @@ export class ProceduralAudio {
   private sfxBuses = new WeakMap<AudioContext, AudioNode>();
   private context?: AudioContext;
   private muted = false;
-  private language: Lang = 'pt';
   private noiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
   /** Long enough for the longest cue (a 1.2 s crowd swell) plus the start offset. */
   private readonly noiseLengthS = 2;
 
-  setLanguage(language: Lang): void { this.language = language; }
 
   async unlock(): Promise<void> {
     try {
@@ -41,8 +38,6 @@ export class ProceduralAudio {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    // Muting also stops a call already speaking — the muted flag alone only gates new ones.
-    if (muted && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   }
 
   hit(power = 0.5, output?: AudioNode): void {
@@ -91,16 +86,6 @@ export class ProceduralAudio {
         delay: Math.random() * 1.4,
       });
     }
-  }
-
-  /** The umpire's call, in the browser's own voice; silent where there is none. */
-  say(text: string): void {
-    if (this.muted || typeof speechSynthesis === 'undefined') return;
-    speechSynthesis.cancel();
-    const call = new SpeechSynthesisUtterance(text);
-    call.lang = this.language === 'pt' ? 'pt-BR' : 'en-US';
-    call.rate = 1.1;
-    speechSynthesis.speak(call);
   }
 
   jump(): void { this.hit(0.25); }
@@ -390,7 +375,6 @@ export class ProceduralAudio {
   }
 
   dispose(): void {
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
     void this.context?.close();
     this.context = undefined;
   }

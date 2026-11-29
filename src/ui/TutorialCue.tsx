@@ -1,76 +1,119 @@
+import { useId } from 'react';
 import type { TutorialCueKind } from '../games/core/hud';
+import { fistClosed, handRacket, palmOpen, runArm, torsoDuck, torsoLean, twoHands } from './handLibrary';
 
-/** A boxing glove seen from the front, centred on (0, 0). */
-const glove = <>
-  <path className="cue-skin" d="M-15 -4C-16 -18 -4 -21 5 -19C15 -17 18 -8 15 2C13 10 8 13 8 13H-9C-9 13 -15 7 -15 -4Z" />
-  <path className="cue-skin" d="M-15 -3C-23 -4 -21 11 -9 9" />
-  <path className="cue-cuff" d="M-10 13H9V23H-10Z" />
-</>;
-/** An open hand, palm forward. */
-const palm = <>
-  <path className="cue-skin" d="M-11 22V5L-18 -4C-20 -9 -14 -12 -11 -7L-9 -4V-18C-9 -23 -3 -23 -3 -18V-7V-22C-3 -27 3 -27 3 -22V-7V-19C3 -24 9 -24 9 -19V-5V-13C9 -18 15 -18 15 -13V8C15 16 11 22 7 22Z" />
-  <path className="cue-cuff" d="M-12 22H8V30H-12Z" />
-</>;
-/** A racket held by a fist; the grip is at (0, 0) and the head points up. */
-const racket = <>
-  <ellipse className="cue-strings" cx="0" cy="-34" rx="15" ry="19" />
-  <path d="M-9 -34H9M0 -48V-20" className="cue-thin" />
-  <path className="cue-cuff" d="M-3 -16H3V8H-3Z" />
-  <rect className="cue-skin" x="-10" y="-5" width="20" height="17" rx="7" />
-</>;
-const place = (x: number, y: number, shape: React.ReactNode, extra = '') => <g transform={`translate(${x} ${y})${extra}`}>{shape}</g>;
-const ball = (x: number, y: number) => <circle className="cue-ball" cx={x} cy={y} r="9" />;
-const head = (y: number) => <circle className="cue-skin" cx="48" cy={y} r="13" />;
-const arrow = (turn: number) => <path className="cue-accent" d="M-14 0H12M2 -10L13 0L2 10" transform={`rotate(${turn})`} />;
+export type TutorialCueState = 'idle' | 'recognizing' | 'good' | 'bad' | 'lost';
 
-const swing = <>
-  <path className="cue-accent cue-trail" d="M10 70C12 34 44 10 82 18" />
-  <g className="cue-sweep">{place(48, 72, racket, ' rotate(28)')}</g>
+const at = (x: number, y: number, shape: React.ReactNode, scale = 1) => <g transform={`translate(${x} ${y}) scale(${scale})`}>{shape}</g>;
+const ball = <circle className="cue-ball" r="7" />;
+
+/** Where the movement goes: a dashed line and its arrow head, with a white edge for dark courts. */
+const path = (line: string, head: string) => <g className="cue-path">
+  <path className="cue-path-edge" d={`${line}${head}`} />
+  <path className="cue-path-dash" d={line} />
+  <path d={head} />
+</g>;
+
+/**
+ * A moving part with two translucent echoes trailing it. The keyframes live on the inner group, so
+ * the echo's opacity multiplies with the fade that hides the way back to the start.
+ */
+const moving = (motion: string, shape: React.ReactNode) => <>
+  {(['cue-echo-2', 'cue-echo-1', 'cue-lead'] as const).map((layer) => <g key={layer} className={layer}>
+    <g className={`cue-move ${motion}`}>{shape}</g>
+  </g>)}
 </>;
-const lean = (turn: number) => <>
-  {head(24)}
-  {place(28, 62, glove, ' scale(.8)')}
-  {place(68, 62, glove, ' scale(-.8 .8)')}
-  {place(48, 86, arrow(turn))}
+
+/** The hand without the racket: the library draws right hands. */
+const freeHand = <g transform="scale(-1 1)">{palmOpen}</g>;
+
+/** Right to left, for a right-handed player. */
+const forehand = <>
+  {path('M104 40C88 14 40 14 20 40', 'M18 30L20 41L31 39')}
+  {moving('move-swing', at(62, 70, handRacket))}
+</>;
+
+const flipped = (shape: React.ReactNode) => <g transform="translate(124 0) scale(-1 1)">{shape}</g>;
+
+/** The head and trunk the fists belong to, see-through so the fists stay the subject. */
+const ghost = (shape: React.ReactNode) => <g className="cue-ghost">{shape}</g>;
+const rightFist = fistClosed;
+const leftFist = <g transform="scale(-1 1)">{fistClosed}</g>;
+/** Fists by the chin, as a guard that stays up while the body moves. */
+const guardFists = <>{at(-24, 6, leftFist, .6)}{at(24, 6, rightFist, .6)}</>;
+const guarded = <>{ghost(torsoLean)}{guardFists}</>;
+
+const leanLeft = <>
+  {path('M72 14C58 6 40 8 28 22', 'M26 12L28 23L39 22')}
+  {moving('move-left', at(66, 56, guarded))}
 </>;
 
 const PICTOGRAMS: Record<TutorialCueKind, React.ReactNode> = {
   guard: <>
-    {head(30)}
-    <g className="cue-raise">{place(28, 62, glove)}{place(68, 62, glove, ' scale(-1 1)')}</g>
+    {ghost(at(62, 50, torsoLean))}
+    {path('M12 88V62', 'M6 69L12 60L18 69')}
+    {path('M112 88V62', 'M106 69L112 60L118 69')}
+    {moving('move-guard', at(62, 42, twoHands(fistClosed, 34), .8))}
   </>,
+  // The right glove leaves the guard and comes at the screen; the other one stays home.
   punch: <>
-    <path className="cue-accent" d="M12 22L24 32M10 48H22M12 76L24 66M84 22L72 32M86 48H74M84 76L72 66" />
-    <g className="cue-jab">{place(48, 46, glove, ' scale(1.5)')}</g>
+    {ghost(at(56, 52, torsoLean, .95))}
+    {at(30, 66, leftFist, .75)}
+    {path('M52 14L64 26M112 14L100 26', 'M55 25L65 27L63 17M109 25L99 27L101 17')}
+    {moving('move-punch', at(82, 50, rightFist))}
   </>,
-  left: <g className="cue-left">{lean(180)}</g>,
-  right: <g className="cue-right">{lean(0)}</g>,
+  left: leanLeft,
+  right: flipped(leanLeft),
   duck: <>
-    <g className="cue-down">{head(30)}{place(28, 56, glove, ' scale(.8)')}{place(68, 56, glove, ' scale(-.8 .8)')}</g>
-    {place(48, 80, arrow(90))}
+    {path('M108 24V68', 'M101 60L108 70L115 60')}
+    {moving('move-duck', at(60, 38, <>{ghost(torsoDuck)}{at(-24, 0, leftFist, .6)}{at(24, 0, rightFist, .6)}</>))}
   </>,
   proof: <>
-    <circle className="cue-accent cue-target" cx="48" cy="48" r="40" />
-    <g className="cue-jab">{place(48, 46, glove, ' scale(1.2)')}</g>
+    {path('M70 14C84 8 98 12 108 24', 'M110 14L108 25L97 23')}
+    {moving('move-right', at(70, 58, guarded, .85))}
+    {moving('move-incoming', at(24, 52, rightFist, .75))}
   </>,
-  'swing-forehand': swing,
-  'swing-backhand': <g transform="translate(96 0) scale(-1 1)">{swing}</g>,
+  'swing-forehand': forehand,
+  'swing-backhand': flipped(forehand),
   toss: <>
-    <path className="cue-accent cue-trail" d="M48 50V8" />
-    <g className="cue-rise">{ball(48, 22)}{place(48, 64, palm)}</g>
+    {path('M96 76V18', 'M89 27L96 16L103 27')}
+    <g className="cue-move move-toss-ball">{at(54, 34, ball)}</g>
+    {moving('move-toss-hand', at(54, 70, freeHand, .95))}
   </>,
   serve: <>
-    <g className="cue-rise">{ball(30, 16)}</g>
-    {place(24, 62, palm, ' scale(.8)')}
-    <g className="cue-sweep">{place(66, 74, racket, ' rotate(-22)')}</g>
+    {path('M12 70V18', 'M6 27L12 16L18 27')}
+    {path('M106 38C100 22 74 20 62 40', 'M61 29L62 41L73 37')}
+    <g className="cue-move move-serve-ball">{at(32, 36, ball)}</g>
+    <g className="cue-move move-serve-toss">{at(32, 70, freeHand, .8)}</g>
+    {moving('move-serve-hit', at(88, 72, handRacket, .95))}
   </>,
+  // Arms only: the camera reads the shoulders' bounce and the arms, never the legs.
   run: <>
-    <g className="cue-arm-a">{place(28, 50, glove)}</g>
-    <g className="cue-arm-b">{place(68, 50, glove, ' scale(-1 1)')}</g>
+    {path('M7 30V70', 'M2 38L7 28L12 38M2 62L7 72L12 62')}
+    {path('M117 30V70', 'M112 38L117 28L122 38M112 62L117 72L122 62')}
+    <g className="run-bob">
+      {ghost(at(62, 52, torsoLean))}
+      {moving('move-run-a', flipped(runArm))}
+      {moving('move-run-b', runArm)}
+    </g>
   </>,
 };
 
-/** Animated hand showing the movement a warm-up step asks for. Decorative: the banner says it in words. */
-export function TutorialCue({ cue }: { cue: TutorialCueKind }) {
-  return <svg className={`tutorial-cue ${cue}`} viewBox="0 0 96 96" aria-hidden="true">{PICTOGRAMS[cue]}</svg>;
+interface Props {
+  cue: TutorialCueKind;
+  state?: TutorialCueState;
+  /** Show the movement for the other hand. */
+  mirror?: boolean;
+}
+
+/** Animated guide for the movement a warm-up step asks for. Decorative: the banner says it in words. */
+export function TutorialCue({ cue, state = 'idle', mirror = false }: Props) {
+  const pearl = `pearl-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
+  return <svg className={`tutorial-cue ${cue} is-${state}`} viewBox="0 0 124 100" aria-hidden="true">
+    <linearGradient id={pearl} x1="0" y1="0" x2="0" y2="1">
+      <stop className="pearl-top" offset="0.15" />
+      <stop className="pearl-bottom" offset="1" />
+    </linearGradient>
+    <g fill={`url(#${pearl})`}>{mirror ? flipped(PICTOGRAMS[cue]) : PICTOGRAMS[cue]}</g>
+  </svg>;
 }

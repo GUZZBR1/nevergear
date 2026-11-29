@@ -163,6 +163,8 @@ export class Race {
   /** Warm-ups repeated because the camera did not register any running. */
   retries = 0;
   private handsHidden = false;
+  /** The warm-up ended on a reading of this player, not on the default after the retries. */
+  calibrated = false;
   private readonly restart = new RestartGesture();
   elapsedS = 0;
   distance = 0;
@@ -211,6 +213,8 @@ export class Race {
     this.advice = advice;
     this.handsHidden = handsHidden;
   }
+
+  get handsOutOfView(): boolean { return this.handsHidden; }
 
   setHandsRaised(raised: boolean, atMs: number | null): void { this.restart.setHandsRaised(raised, atMs); }
 
@@ -264,6 +268,7 @@ export class Race {
           return;
         }
         this.reference = ready ? peak : DEFAULT_REFERENCE;
+        this.calibrated = ready;
         this.phase = 'countdown';
       }
       return;

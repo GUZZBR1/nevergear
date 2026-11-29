@@ -70,6 +70,7 @@ export class TennisTutorial {
       title: step.title[this.language],
       detail: `${this.count} ${this.language === 'en' ? 'of' : 'de'} ${step.needed}${this.idleS >= HINT_AFTER_S ? ` · ${step.hint[this.language]}` : ''}`,
       cue,
+      mirror: this.racketHand === 'left',
       tone: step.kind === 'toss' || step.kind === 'serve' ? 'timing' : 'attack',
     };
   }

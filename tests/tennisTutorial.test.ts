@@ -25,6 +25,13 @@ describe('tennis warm-up', () => {
     expect([tutorial.stepIndex, tutorial.progress01]).toEqual([3, 1]);
   });
 
+  it('mirrors the guide for a left-handed racket', () => {
+    const tutorial = new TennisTutorial();
+    expect(tutorial.text.mirror).toBe(false);
+    tutorial.swing(stroke('forehand', 3, 'left'));
+    expect(tutorial.text.mirror).toBe(true);
+  });
+
   it('walks through the four steps as the movements are recognised', () => {
     const tutorial = new TennisTutorial();
     for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand'));
