@@ -8,12 +8,12 @@ import { merge, paint } from '../core/vertexPaint';
 export type QualityTier = 0 | 1 | 2;
 
 /** Environment texture plus cleanup for resources owned outside the scene object tree. */
-export interface BoxingRingEnvironment {
+interface BoxingRingEnvironment {
   readonly texture: THREE.Texture;
   dispose(): void;
 }
 
-export interface BoxingRingOptions {
+interface BoxingRingOptions {
   /** Test seam for headless environments; production uses a PMREM RoomEnvironment. */
   createEnvironment?: (renderer: THREE.WebGLRenderer) => BoxingRingEnvironment;
 }

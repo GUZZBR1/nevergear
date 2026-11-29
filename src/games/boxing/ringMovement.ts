@@ -24,7 +24,7 @@ const EPSILON = 1e-9;
 
 const clampAxis = (value: number): number => Math.max(-RING_LIMIT, Math.min(RING_LIMIT, value));
 
-export const clampToRing = ({ x, z }: RingPosition): RingPosition => ({ x: clampAxis(x), z: clampAxis(z) });
+const clampToRing = ({ x, z }: RingPosition): RingPosition => ({ x: clampAxis(x), z: clampAxis(z) });
 
 export const fighterDistance = (a: RingPosition, b: RingPosition): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -84,7 +84,7 @@ export function moveAround(self: RingPosition, other: RingPosition, forward: num
   );
 }
 
-export interface OpponentMove {
+interface OpponentMove {
   readonly position: RingPosition;
   /** Circling direction to pass back in; it flips at the ropes. */
   readonly direction: -1 | 1;

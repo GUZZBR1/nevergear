@@ -3,8 +3,8 @@
  * line wrapping, A4 pages, and numbered footers.
  */
 
-export type PdfFont = 'regular' | 'bold' | 'mono';
-export type PdfBlock = { text: string; size: number; font: PdfFont; gapBefore?: number; indent?: number };
+type PdfFont = 'regular' | 'bold' | 'mono';
+type PdfBlock = { text: string; size: number; font: PdfFont; gapBefore?: number; indent?: number };
 
 const PAGE_W = 595;
 const PAGE_H = 842;

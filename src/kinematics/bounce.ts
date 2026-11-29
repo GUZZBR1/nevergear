@@ -117,7 +117,7 @@ function moved(samples: readonly Sample[]): number {
  * already above at the first look, so the crossing's time is unknown. `candidate` is the raw per-frame
  * window verdict before any sustain or hold: weak but honest evidence — the together and head/hip tests
  * mean swaying without bouncing never produces it. */
-export interface Bounce {
+interface Bounce {
   moving: boolean;
   rise: boolean;
   riseAt: number;

@@ -3,7 +3,7 @@ import { OneEuroFilter } from '@nevergear/spatial-core';
 import { ShoulderUnit } from './postureSignals';
 
 /** An onset that never confirms stops counting as a punch after this long. */
-export const PUNCH_IN_FLIGHT_MS = 400;
+const PUNCH_IN_FLIGHT_MS = 400;
 
 /** Which arms have a punch between its onset and its confirmation. */
 export class PunchInFlight {

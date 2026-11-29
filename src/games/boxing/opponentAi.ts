@@ -23,7 +23,7 @@ import type { Hand, PunchKind, PunchTargetZone } from '../../cv/protocol';
 export type Zone = -1 | 0 | 1;
 export type { Hand };
 
-export type OpponentPhase =
+type OpponentPhase =
   | { readonly kind: 'guard'; readonly untilMs: number }
   | { readonly kind: 'windup'; readonly hand: Hand; readonly targetZone: Zone; readonly impactAtMs: number; readonly attackKind: Exclude<PunchKind, 'unknown'>; readonly target: Exclude<PunchTargetZone, 'unknown'> }
   | { readonly kind: 'recover'; readonly untilMs: number };
@@ -44,7 +44,7 @@ export interface OpponentAttack {
   readonly target: Exclude<PunchTargetZone, 'unknown'>;
 }
 
-export interface OpponentStep {
+interface OpponentStep {
   readonly state: OpponentAiState;
   readonly attack?: OpponentAttack;
 }
@@ -166,7 +166,7 @@ export function avoids(attackKind: OpponentAttack['attackKind'], read: Pick<Defe
 }
 
 /** What the defense during one punch's impact window looked like, folded in a single pass. */
-export interface DefenseRead {
+interface DefenseRead {
   /** Leaning out of the target lane or ducking, whatever the punch. */
   readonly dodged: boolean;
   readonly slipped: boolean;
@@ -180,7 +180,7 @@ export interface DefenseRead {
 }
 
 /** One entry of the chronological zone history the game keeps while the match runs. */
-export interface DefenseSample {
+interface DefenseSample {
   readonly atMs: number;
   readonly zone: Zone;
   readonly guarded: boolean;

@@ -4,14 +4,14 @@ import { clamp } from './math';
 
 export type ActivityKind = 'idle' | 'running' | 'swinging' | 'striking';
 
-export interface ContextScores {
+interface ContextScores {
   idle: number;
   running: number;
   swinging: number;
   striking: number;
 }
 
-export interface ContextDecision {
+interface ContextDecision {
   /** Current committed activity; stays stable until a challenger sustains a winning score. */
   activity: ActivityKind;
   /** Best score times twice the best-vs-runner-up margin, clamped; 0 while there is too little evidence. */
@@ -23,7 +23,7 @@ export interface ContextDecision {
 }
 
 /** Windowed statistics extracted from the recent feature stream — the "context signature". */
-export interface ContextSignature {
+interface ContextSignature {
   /** Alternating knee-lift crossings per minute over the window; 0 without a clear oscillation. */
   stepsPerMin: number;
   /** Regularity of step intervals, 0–1 (1 = metronome). */
@@ -40,7 +40,7 @@ export interface ContextSignature {
   motionEnergy: number;
 }
 
-export interface ContextClassifierOptions {
+interface ContextClassifierOptions {
   /** Sliding window length in wall-clock ms; evidence older than this is evicted. */
   windowMs?: number;
   /** Hard cap on buffered frames — memory bound only, not the window definition. */

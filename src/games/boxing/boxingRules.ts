@@ -11,9 +11,9 @@
  * `applyLatePunch` on a match decided by the clock.
  */
 
-export type BoxingSide = 'player' | 'opponent';
-export type BoxingWinner = BoxingSide | 'draw';
-export type BoxingOpening = 'open' | 'guard';
+type BoxingSide = 'player' | 'opponent';
+type BoxingWinner = BoxingSide | 'draw';
+type BoxingOpening = 'open' | 'guard';
 
 export const MAX_HP = 100;
 export const ROUND_COUNT = 3;
@@ -22,9 +22,9 @@ export const ROUND_MS = 60_000;
 export const PLAYER_MIN_DAMAGE = 4;
 export const PLAYER_MAX_DAMAGE = 12;
 export const OPPONENT_DAMAGE = 10;
-export const COUNTER_MULTIPLIER = 1.5;
+const COUNTER_MULTIPLIER = 1.5;
 /** Share of an opponent punch that still gets through the player's guard. */
-export const GUARDED_DAMAGE_RATIO = 0.1;
+const GUARDED_DAMAGE_RATIO = 0.1;
 
 export interface BoxingState {
   readonly playerHp: number;
@@ -35,7 +35,7 @@ export interface BoxingState {
   readonly winner?: BoxingWinner;
 }
 
-export interface PunchResult {
+interface PunchResult {
   readonly state: BoxingState;
   /** HP actually removed by this punch. */
   readonly damage: number;
@@ -43,7 +43,7 @@ export interface PunchResult {
   readonly ko: boolean;
 }
 
-export interface TickResult {
+interface TickResult {
   readonly state: BoxingState;
   /** True on the exact tick that expired a round. */
   readonly roundEnded: boolean;

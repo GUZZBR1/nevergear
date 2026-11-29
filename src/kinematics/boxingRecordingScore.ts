@@ -1,19 +1,19 @@
 import type { Hand, PunchKind, PunchTargetZone } from '@nevergear/spatial-core';
 
-export type PunchSequenceResult = 'expected' | 'wrong-hand' | 'extra' | 'false-positive';
+type PunchSequenceResult = 'expected' | 'wrong-hand' | 'extra' | 'false-positive';
 
-export interface PunchConfirmationTime {
+interface PunchConfirmationTime {
   hand: Hand;
   timestampMs: number;
   peakTimestampMs?: number;
 }
 
-export type ScoredPunch<T extends PunchConfirmationTime> = T & {
+type ScoredPunch<T extends PunchConfirmationTime> = T & {
   matchesExpectedHand: boolean;
   sequenceResult: PunchSequenceResult;
 };
 
-export interface PunchSequenceScore<T extends PunchConfirmationTime> {
+interface PunchSequenceScore<T extends PunchConfirmationTime> {
   punches: ScoredPunch<T>[];
   nextExpectedHandIndex: number;
   /** Confirmations credited toward the cue, including cues that allow either hand. */
@@ -22,7 +22,7 @@ export interface PunchSequenceScore<T extends PunchConfirmationTime> {
   correctHandConfirmations: number;
 }
 
-export interface PunchCueAgreementScore {
+interface PunchCueAgreementScore {
   criterion: 'punch-kind' | 'target-zone';
   expected: 'straight' | 'hook' | 'uppercut' | 'body';
   basis: 'script-prompt';

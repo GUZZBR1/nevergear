@@ -638,7 +638,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
   },
 ];
 
-export interface MiiValidationResult {
+interface MiiValidationResult {
   readonly valid: boolean;
   readonly errors: readonly string[];
 }

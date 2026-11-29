@@ -5,7 +5,7 @@ import type { TorsoVerticalSample } from './torsoVertical';
  * Both shoulders this far above where they just were, in shoulder widths. Real recordings put
  * jumps at 0.5–0.9 and running strides below 0.25; the hips are not needed, a close camera cuts them off.
  */
-export const JUMP_MIN_RISE_SW = 0.45;
+const JUMP_MIN_RISE_SW = 0.45;
 /** "Where they just were": this stretch before now, clear of the takeoff. */
 const BASELINE_FROM_MS = 1600;
 const BASELINE_TO_MS = 250;

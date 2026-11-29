@@ -12,7 +12,7 @@ const WIDTH_DECAY_MS = 3000;
  * Into a side lane past this displacement, in shoulder widths. A real recording put players coming
  * "back to center" up to 0.26 away from where they started, and deliberate side steps at 0.75–1.0.
  */
-export const ENTER_LANE_SW = 0.35;
+const ENTER_LANE_SW = 0.35;
 /** Back to center inside this displacement — the hysteresis gap keeps zone noise from flapping lanes. */
 export const EXIT_LANE_SW = 0.2;
 /** The center is wherever the player stands still this long, within this spread (shoulder widths). */
@@ -125,7 +125,7 @@ export class ShoulderUnit {
 }
 
 /** Into a dodge past this displacement, in shoulder widths — a deliberate but comfortable lean. */
-export const ENTER_DODGE_SW = 0.12;
+const ENTER_DODGE_SW = 0.12;
 /** Back to center inside this displacement. */
 export const EXIT_DODGE_SW = 0.05;
 
@@ -169,8 +169,8 @@ const EXIT_FAR_RATIO = 0.93;
 /** A step has to outlast a momentary change of apparent size. */
 const DEPTH_HOLD_MS = 300;
 /** Size change that reads as no approach speed, and the one that reads as full speed. */
-export const DEPTH_DEAD_BAND = 0.07;
-export const DEPTH_FULL_SPEED = 0.25;
+const DEPTH_DEAD_BAND = 0.07;
+const DEPTH_FULL_SPEED = 0.25;
 /** Readings after calibration that settle the torso reference. */
 const TORSO_REFERENCE_SAMPLES = 10;
 
