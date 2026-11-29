@@ -7,7 +7,7 @@ import type { Hand } from '../../cv/protocol';
 
 /** The glove arrives fast and returns slower; together they are one punch animation. */
 export const PUNCH_OUT_S = 0.08;
-export const PUNCH_RETURN_S = 0.18;
+const PUNCH_RETURN_S = 0.18;
 export const PUNCH_ANIM_S = PUNCH_OUT_S + PUNCH_RETURN_S;
 /** Longest an extended glove waits for its confirmation. */
 export const PUNCH_HOLD_MAX_S = 0.45;

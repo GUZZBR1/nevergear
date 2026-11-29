@@ -13,7 +13,7 @@ import type { Photo } from './photoTrail';
 
 const CLIP_MS = 20_000;
 
-export interface PoseRecorderOptions {
+interface PoseRecorderOptions {
   captureMode: RecordingCaptureMode | 'unknown';
   script?: readonly Segment[];
   scriptIdentity?: RecordingScriptIdentity;

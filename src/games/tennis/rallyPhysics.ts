@@ -1,6 +1,6 @@
 import { advanceBall, createBall, type BallState } from './ballistics';
 
-export interface AdvancedPlayerShot {
+interface AdvancedPlayerShot {
   readonly ball: BallState;
   readonly netFault: boolean;
 }
