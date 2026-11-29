@@ -343,6 +343,13 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).not.toContain('confirmed');
   });
 
+  it('does not read a bent fist lifted well above the shoulder as an uppercut', () => {
+    const low: Arm = { elbow: { x: 0, y: 0.28, z: 0 }, wrist: { x: 0, y: 0.3, z: -0.25 } };
+    const overhead: Arm = { elbow: { x: 0, y: -0.08, z: -0.24 }, wrist: { x: 0, y: -0.38, z: -0.2 } };
+    const outputs = run(new PunchDetector('right'), [[0, low], [300, low], [450, overhead], [900, overhead]]);
+    expect(kinds(outputs)).not.toContain('confirmed');
+  });
+
   it('does not read a bent arm falling more than it swings sideways as a hook', () => {
     const dropped: Arm = { elbow: { x: 0.12, y: 0.28, z: -0.02 }, wrist: { x: 0.16, y: 0.42, z: -0.2 } };
     const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [450, dropped], [900, dropped]]);

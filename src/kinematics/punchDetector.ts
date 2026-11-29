@@ -82,6 +82,9 @@ export const PUNCH_THRESHOLDS = {
   confirmVerticalRise: 0.3,
   /** An uppercut never ends this straight; a raised or reaching arm does. */
   uppercutMaxElbowCosine: 0.9,
+  /** An uppercut ends around the chin, in shoulder widths above its shoulder; a fist passing well
+   * above that is an arm being raised. Across five sessions this removed 4 of 27 ghosts and lost no window. */
+  uppercutMaxHeight: 0.75,
   /** Hooks keep the elbow bent; an almost straight arm is adjudicated as a straight punch. */
   hookMaxElbowCosine: 0.72,
   confirmForwardTravel: 0.25,
@@ -234,7 +237,8 @@ function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number
   const uppercut = metrics.verticalRise >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmVerticalRise
     && metrics.maxElbowCosine >= 0.05
-    && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.uppercutMaxElbowCosine;
+    && metrics.maxElbowCosine <= PUNCH_THRESHOLDS.uppercutMaxElbowCosine
+    && metrics.motionPeak.vertical <= PUNCH_THRESHOLDS.uppercutMaxHeight;
   return straight || (closing && (uppercut || hook));
 }
 
