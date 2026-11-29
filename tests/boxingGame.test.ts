@@ -1029,3 +1029,27 @@ describe('BoxingGame rejected punches in a fight', () => {
     game.dispose();
   });
 });
+
+describe('BoxingGame review fixes', () => {
+  it('lets a keyboard player duck', () => {
+    const { game, run } = start();
+    run(1);
+    game.onKey('c');
+    const internals = game as unknown as { zoneHistory: { ducked: boolean }[] };
+    run(0.1);
+    expect(internals.zoneHistory.at(-1)!.ducked).toBe(true);
+    game.onKeyUp('c');
+    run(0.1);
+    expect(internals.zoneHistory.at(-1)!.ducked).toBe(false);
+    game.dispose();
+  });
+
+  it('does not carry a rejected punch into the next exchange', () => {
+    const { game } = start();
+    const internals = game as unknown as { rejections: Record<'left' | 'right', number>; resetExchange(): void };
+    internals.rejections.right = 1;
+    internals.resetExchange();
+    expect(internals.rejections.right).toBe(0);
+    game.dispose();
+  });
+});

@@ -78,6 +78,7 @@ const KEY_PUNCH_COOLDOWN_MS = 250;
 const COUNTER_WINDOW_MS = 1100;
 const GUARD_KEYS = new Set(['arrowdown', 'q']);
 const PUNCH_KEY = 'e';
+const DUCK_KEY = 'c';
 /** How far to the side a blow sounds from. */
 const PAN = 0.5;
 const handPan = (hand: Hand): number => (hand === 'left' ? -PAN : PAN);
@@ -102,6 +103,7 @@ const CAMERA_DODGE_FOLLOW = 0.35;
 const HIPS_HINT_AFTER_MS = 1500;
 /** Ceiling on HUD deliveries: the screen cannot show more than a dozen updates a second anyway. */
 const HUD_MIN_INTERVAL_MS = 80;
+const SLOW_HINT_MS = 5000;
 const SLOW_CAMERA_HINT = 'Câmera lenta: feche outros programas';
 /** Extra spark power per clean punch already in the run. */
 const COMBO_SPARK_STEP = 0.12;
@@ -409,6 +411,7 @@ export class BoxingGame {
   private playerHitHand: Hand = 'right';
   private impactFlash: BoxingHudState['impact'];
   private keyGuard = false;
+  private keyDuck = false;
   /** The punch key alternates arms, so two taps are a one-two. */
   private nextKeyHand: Hand = 'right';
   private cameraGuard = false;
@@ -440,6 +443,7 @@ export class BoxingGame {
   private readonly cameraRate = new CameraRate();
   /** The tier the render governor asks for; a slow camera overrides it downward. */
   private renderTier: QualityTier = 0;
+  private slowHintUntilMs = Number.NEGATIVE_INFINITY;
   private readonly rejections: Record<Hand, number> = { left: 0, right: 0 };
   private avatar: AvatarPose | undefined;
   private avatarAtMs = Number.NEGATIVE_INFINITY;
@@ -564,7 +568,11 @@ export class BoxingGame {
     if (!this.trackingClock.accept(atMs)) return;
     const wasSlow = this.cameraRate.slow;
     this.cameraRate.sample(atMs);
-    if (wasSlow !== this.cameraRate.slow) this.applyRingQuality();
+    if (wasSlow !== this.cameraRate.slow) {
+      this.applyRingQuality();
+      // Usually noticed after the countdown is gone, so it also shows over the running game.
+      if (this.cameraRate.slow) this.slowHintUntilMs = (this.loop.simulationClockMs ?? 0) + SLOW_HINT_MS;
+    }
     this.applyTracking(tracking, atMs);
   }
 
@@ -683,6 +691,10 @@ export class BoxingGame {
     return this.keyGuard || this.cameraGuard;
   }
 
+  private ducking(): boolean {
+    return this.keyDuck || this.cameraDuck;
+  }
+
   onAction(event: SportActionEvent): void {
     if (event.type !== 'punch-start' && event.type !== 'punch' && event.type !== 'punch-rejected') return;
     if (event.type === 'punch-start') {
@@ -798,7 +810,9 @@ export class BoxingGame {
     const hand: Hand | undefined = pressed === PUNCH_KEY ? this.nextKeyHand : undefined;
     const guard = GUARD_KEYS.has(pressed);
     const footwork = pressed in MOVE_KEYS;
-    if (move === 0 && !hand && !guard && !footwork) return;
+    const duck = pressed === DUCK_KEY;
+    if (move === 0 && !hand && !guard && !footwork && !duck) return;
+    if (duck) this.keyDuck = true;
     if (guard) this.keyGuard = true;
     if (footwork) this.moveKeys.add(pressed);
     if (this.gate.resumeByKey()) {
@@ -822,6 +836,7 @@ export class BoxingGame {
   onKeyUp(key: string): void {
     const released = key.toLowerCase();
     if (GUARD_KEYS.has(released)) this.keyGuard = false;
+    if (released === DUCK_KEY) this.keyDuck = false;
     this.moveKeys.delete(released);
   }
 
@@ -1116,7 +1131,7 @@ export class BoxingGame {
       seen: true,
       guard: this.guarding(),
       zone: this.zone,
-      ducked: this.cameraDuck,
+      ducked: this.ducking(),
     });
     // Holding both hands up skips the rest of the warm-up, same gesture as the tennis one.
     this.skipGesture.step(dtMs / 1000, performance.now());
@@ -1256,12 +1271,12 @@ export class BoxingGame {
     const inRange = inPunchRange(this.playerPos, this.opponentPos);
     const wallNowMs = performance.now();
     this.zoneHistory.push({
-      atMs: this.fightMs, zone: this.zone, guarded: this.guarding(), ducked: this.cameraDuck, inRange,
+      atMs: this.fightMs, zone: this.zone, guarded: this.guarding(), ducked: this.ducking(), inRange,
       playerPos: { ...this.playerPos }, opponentPos: { ...this.opponentPos },
       playerPunching: this.punchVisual.punching,
       guardKnown: this.keyGuard || !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && wallNowMs - this.cameraGuardAtMs <= 500),
       zoneKnown: !this.cameraSeen || (this.cameraTracking && this.cameraZoneValid && wallNowMs - this.cameraZoneAtMs <= 500),
-      duckKnown: !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
+      duckKnown: this.keyDuck || !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
     });
     while (this.zoneHistory[0] && this.zoneHistory[0].atMs < this.fightMs - ZONE_HISTORY_MS) this.zoneHistory.shift();
   }
@@ -1468,6 +1483,7 @@ export class BoxingGame {
     this.streak = 0;
     this.seenPunchStartIds.clear();
     this.punchVisual.reset();
+    this.rejections.left = this.rejections.right = 0;
     this.zoneHistory = [];
     this.playerPos = PLAYER_START;
     this.opponentMotion = createOpponentMotion(OPPONENT_START);
@@ -1481,6 +1497,9 @@ export class BoxingGame {
     this.restartMsLeft = 0;
     this.fightMs = 0;
     this.punchVisual.reset();
+    this.rejections.left = this.rejections.right = 0;
+    // The training clock restarted: an old key stamp would block the punch key.
+    this.keyPunchAtMs = { left: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
     this.zoneHistory = [];
     this.playerPos = PLAYER_START;
     this.opponentMotion = createOpponentMotion(this.mode === 'bag' ? BAG_POSITION : OPPONENT_START);
@@ -1551,7 +1570,7 @@ export class BoxingGame {
       x: this.lookTarget.x + (opponentPos.x - this.lookTarget.x) * blend(LOOK_RATE),
       z: this.lookTarget.z + (opponentPos.z - this.lookTarget.z) * blend(LOOK_RATE),
     };
-    const drop = this.cameraDuck ? 1 : (avatar?.drop01 ?? 0) * PARTIAL_DODGE_SHOWN;
+    const drop = this.ducking() ? 1 : (avatar?.drop01 ?? 0) * PARTIAL_DODGE_SHOWN;
     this.duck01 += (drop - this.duck01) * blend(DODGE_RATE);
     const right = rightOf(playerPos, opponentPos);
     const dx = opponentPos.x - this.eye.x;
@@ -1764,6 +1783,7 @@ export class BoxingGame {
       : finished ? { title: display(this.status) }
       : this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS && !(this.mode === 'fight' && this.ai.phase.kind === 'windup')
         ? { title: display('Afaste-se um pouco'), detail: display('Mostre os quadris para esquivar de lado') }
+      : this.slowHintUntilMs > this.loop.simulationClockMs && !(this.mode === 'fight' && this.ai.phase.kind === 'windup') ? { title: display(SLOW_CAMERA_HINT) }
       : this.mode === 'fight' && this.breakMsLeft > 0 ? { title: `ROUND ${this.match.round}`, detail: display('Intervalo') }
       : this.mode === 'fight' && !this.pendingBell && this.ai.phase.kind === 'windup'
         ? { title: display(this.dodgeCall(this.ai.phase.attackKind)) }

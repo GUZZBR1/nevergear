@@ -160,6 +160,9 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
   leadHandCallbackRef.current = onLeadHand;
   const boxingModeRef = useRef(onBoxingMode);
   boxingModeRef.current = onBoxingMode;
+  // Read at mount only: learning it mid-warm-up must not rebuild the game.
+  const initialLeadHandRef = useRef(initialLeadHand);
+  initialLeadHandRef.current = initialLeadHand;
   const racketHandRef = useRef(initialRacketHand);
   racketHandRef.current = initialRacketHand;
   const racketHandCallbackRef = useRef(onRacketHand);
@@ -262,7 +265,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
                 holdResult: ironActive,
                 opponent: boxingOpponent,
                 motionRng: Math.random,
-                initialLeadHand,
+                initialLeadHand: initialLeadHandRef.current,
                 onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
                 onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
                 onTutorialDone: () => boxingModeRef.current('fight'),
@@ -288,7 +291,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
       engineRef.current = null;
       onEngine(null);
     };
-  }, [sport, onEngine, audio, goal, boxingMode, boxingOpponent, ironActive, initialLeadHand]);
+  }, [sport, onEngine, audio, goal, boxingMode, boxingOpponent, ironActive]);
 
   const boxingControls = hud.boxing?.training ? BOXING_TRAINING_CONTROLS[hud.boxing.training.kind][lang] : HUD_TEXT.boxing.controls[lang];
 

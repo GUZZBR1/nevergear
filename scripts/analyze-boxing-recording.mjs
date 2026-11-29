@@ -40,6 +40,8 @@ if (!recordingPath) {
       if (!Number.isFinite(value) || value < 0) throw new Error(`Limiar inválido: --${option}=${overrides[option]}`);
       detectorModule.PUNCH_THRESHOLDS[threshold] = value;
     }
+    // Per-arm sessions are saved as bracos-*; the older scripted ones as boxe-*.
+    const script = path.basename(recordingPath).startsWith('bracos') ? scriptModule.BOXING_ARMS_SCRIPT : scriptModule.BOXING_RECORDING_SCRIPT;
     const raw = JSON.parse(await readFile(path.resolve(recordingPath), 'utf8'));
     const recording = core.parsePoseRecording(raw);
     const frames = recording.frames.map(({ snapshot }) => snapshot);
@@ -63,7 +65,7 @@ if (!recordingPath) {
     const allDelays = [];
 
     const reportFor = (elapsedMs) => {
-      const location = scriptModule.segmentAt(elapsedMs, scriptModule.BOXING_RECORDING_SCRIPT);
+      const location = scriptModule.segmentAt(elapsedMs, script);
       if (!location) return undefined;
       let report = reports.get(location.index);
       if (!report) {

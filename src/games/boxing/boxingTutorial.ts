@@ -101,7 +101,7 @@ export class BoxingTutorial {
   get text(): { title: string; detail: string } {
     const step = STEPS[this.index];
     if (!step) return this.language === 'en'
-      ? { title: 'Ready!', detail: 'Now the real fight begins' }
+      ? { title: 'Ready!', detail: 'Hook: duck. Straight and uppercut: slip aside' }
       : { title: 'Pronto!', detail: 'Gancho: abaixe. Direto e uppercut: saia de lado' };
     const title = step.title[this.language];
     const hint = step.hint[this.language];
