@@ -1,9 +1,9 @@
 # Track removal plan
 
 > **Status: proposal, awaiting owner approval. No code has been removed.**
-> Written against `main` @ `55e2cad` (2025-11). Line numbers drift; re-verify before executing.
+> Written against `main` @ `55e2cad` and re-checked against `7d4523a` (November 29, 2026). Line numbers drift; re-verify before executing.
 
-The legacy obstacle-course game in `src/games/track/` predates the three-sport arena. It is not in the arena menu (`NevergearMenu.tsx` lists only challenge/athletics/boxing/tennis), and AGENTS.md already describes it as "the legacy `track/` obstacle course ... outside the menu". It remains reachable through `GameLobby` and the `Sport` type. This document is the removal plan requested in the cleanup plan, with the evidence corrected against the current code.
+The legacy obstacle-course game in `src/games/track/` predates the three-sport arena. It is not in the arena menu (`NevergearMenu.tsx` lists only challenge/athletics/boxing/tennis), and AGENTS.md already describes it as "the legacy `track/` obstacle course ... outside the menu". No menu path selects it; only the `Sport` type, the `GameCanvas` branch, and the `GameLobby`/HUD text entries still carry it. This document is the removal plan requested in the cleanup plan, with the evidence corrected against the current code.
 
 ## 1. What would be removed
 
@@ -15,15 +15,17 @@ The legacy obstacle-course game in `src/games/track/` predates the three-sport a
 
 | Site | Current state | Removal |
 |---|---|---|
-| `src/ui/GameCanvas.tsx:54` | `type Sport = 'track' \| 'athletics' \| 'tennis' \| 'boxing'` | drop `'track'` |
-| `src/ui/GameCanvas.tsx:316-317` | lazy `import('../games/track/TrackGame')` branch | drop branch (ternary chain collapses) |
-| `src/ui/GameCanvas.tsx:18-25` | `GameHudState = Omit<TrackHudState, 'feedback' \| 'banner'> & {...}` — the arena HUD type is *derived from the track HUD shape* | re-derive from `CoreHudState` (`games/core/`) or inline the feedback/banner shape; **this is the least mechanical part of the removal** — every sport's HUD type currently depends on the track type |
-| `src/ui/GameLobby.tsx:9` | `track: { name: 'Corrida/Track', ... }` entry | drop entry |
-| `src/App.tsx:159-161` | `sportRef.current === 'track'` guards, incl. the only consumer of `jump`-event audio | drop guards; the jump-audio line dies with them |
+| `src/ui/GameCanvas.tsx:55` | `type Sport = 'track' \| 'athletics' \| 'tennis' \| 'boxing'` | drop `'track'` |
+| `src/ui/GameCanvas.tsx:318-319` | lazy `import('../games/track/TrackGame')` branch | drop branch (ternary chain collapses) |
+| `src/ui/GameCanvas.tsx:19-27` | `GameHudState = Omit<TrackHudState, 'feedback' \| 'banner'> & {...}` — the arena HUD type is *derived from the track HUD shape* | re-derive from `CoreHudState` (`games/core/`) or inline the feedback/banner shape; **this is the least mechanical part of the removal** — every sport's HUD type currently depends on the track type |
+| `src/ui/GameLobby.tsx:10` | `track: { name: 'Corrida/Track', ... }` entry | drop entry |
+| `src/App.tsx:187-190` | `track \|\| athletics` guard around jump and step audio | **keep the guard for athletics** (it plays its step audio); drop only the `'track'` operand and the jump-audio line |
+| `src/ui/hudText.ts:5` | `track` entry in `HUD_TEXT` | drop entry |
+| `src/ui/GameCanvas.tsx:63`, `src/perception.ts:129` | `setLaneZone`, implemented only by `TrackGame` | drop the engine method and the call; keep `resetLaneZone`, which Boxing implements |
 
 ### Tests (13 files import `games/track` directly)
 
-`biomes`, `feedback`, `hurdleFlow`, `itemAssets`, `pace`, `poseTrackingOrder`, `ranking`, `scroll`, `spawn`, `trackBlackout`, `trackLaneZone`, `trackScore`, `walk` (+ `recordedTrack.test.ts` which skips without recordings). ~1,500+ lines. Note `walk.test.ts`/`cadenceTrust.test.ts` partially cover *shared* kinematics detectors — see §3 before deleting them wholesale.
+`biomes`, `feedback`, `hurdleFlow`, `itemAssets`, `pace`, `poseTrackingOrder`, `ranking`, `scroll`, `spawn`, `trackBlackout`, `trackLaneZone`, `trackScore`, `walk` (+ `recordedTrack.test.ts` which skips without recordings). Not all of them can be deleted: `walk.test.ts` tests `WalkDetector`, which stays, and only borrows `gaitFor` from `games/track`; `poseTrackingOrder.test.ts` also covers `PoseTrackingClock`, Athletics, and Tennis. Remove only the track cases from such files.
 
 ### Diagnostics
 
@@ -34,9 +36,9 @@ The legacy obstacle-course game in `src/games/track/` predates the three-sport a
 The cleanup plan claimed `step`/`sprint`/`jump` events in `actionPipeline.ts` and the `RunGate` become dead. **Verified corrections:**
 
 - **`RunGate` does NOT die.** It lives in `src/games/core/runGate.ts` and `BoxingGame.ts:352` instantiates it (`BoxingGame.ts:15` import). Untouched by this removal.
-- **`sprint`/`step` events stay alive.** `actionPipeline.ts:248` emits them on the torso channel and **athletics is powered by the same locomotion cadence** — `sprintSpeed01`/`cadenceSpm` are the continuous control signals for Athletics, and `App.tsx:162` consumes `step` events for audio *without any sport guard*. Nothing here is track-exclusive.
-- **`jump` events partially die.** Emitted in the same pipeline path, but the only gameplay consumer is the track game + the track-guarded audio in `App.tsx:161`. After removal, `JumpDetector` output has no consumer — candidate for follow-up cleanup inside `actionPipeline` (with its own verification, since detector tests cover it).
-- **Track-only kinematics**: bounce/walk/lane-posture detectors (`bounceDetector`, `walkDetector`, `lanePosition` signals in `postureSignals.ts`) exist for the obstacle course. They are wired inside `ActionPipeline` itself, so they do not disappear automatically — they become dead weight in a shared, hot, performance-critical module. Removing them is a **second, separate PR** with per-detector `rg -w` verification, because some (cadence/lane) feed the shared `locomotion` reading used by athletics.
+- **`sprint`/`step` events stay alive.** `actionPipeline.ts` emits them from the torso channel, **Athletics is driven by the same locomotion cadence** (`sprintSpeed01`/`cadenceSpm`), and `App.tsx` plays `step` audio for Athletics.
+- **`jump` events partially die.** The only gameplay consumer is the track game and its jump audio. After removal, `JumpDetector` events have no gameplay consumer — a candidate for a follow-up cleanup inside `actionPipeline`, with its own verification, including recording tooling and calibration.
+- **Bounce, walk, and lane detectors are NOT track-only.** `BounceDetector` and `WalkDetector` are part of `CadenceTracker`, which `LocomotionAnalyzer` runs for Athletics. `LanePositionTracker` feeds `laneZone` to `AdaptiveCalibrator` for every sport. Removing the track does not make any of them dead.
 
 ## 3. What must be verified before deleting anything
 
@@ -49,8 +51,8 @@ The cleanup plan claimed `step`/`sprint`/`jump` events in `actionPipeline.ts` an
 
 1. Rebase HUD typing off `TrackHudState` (behaviour-preserving type surgery).
 2. Remove the `Sport` literal, `GameLobby` entry, `GameCanvas` branch, `App.tsx` guards — the game becomes unreachable.
-3. Delete `src/games/track/` + the 13 direct test files (minus shared-detector coverage, which moves or stays with the detectors).
-4. Separately: prune newly dead kinematics (jump/bounce/walk/lane pipeline branches) with measurement of the per-frame cost saved in `ActionPipeline.update`.
+3. Delete `src/games/track/` + the tests that cover only it; trim the track cases from the mixed files listed in §1.
+4. Separately: check whether the jump branch is dead and prune only that with measurement of the per-frame cost saved in `ActionPipeline.update`.
 5. Update AGENTS.md/docs that mention the legacy course.
 
 ## 5. Rollback checklist
@@ -61,5 +63,5 @@ The cleanup plan claimed `step`/`sprint`/`jump` events in `actionPipeline.ts` an
 ## Evidence inventory
 
 - Track unreachable from menu: `NevergearMenu.tsx:9-14` (only challenge/athletics/boxing/tennis channels).
-- Reachable today via: `GameLobby.tsx:9` sport entry → `GameCanvas` `Sport` union.
+- No menu path reaches it: `HomeMenu.onPick` only passes the ids listed above.
 - File/line counts measured with `wc -l` on `main` @ `55e2cad`; test-file import list via `grep -l "games/track" tests/`.
