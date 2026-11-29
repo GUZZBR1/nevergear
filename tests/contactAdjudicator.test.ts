@@ -117,6 +117,36 @@ describe('adjudicateContact — contacts', () => {
     expect(earlyBackhand.direction).toBe('cross');
   });
 
+  it('lets the measured swing bias direction while keeping timing in the blend', () => {
+    const leftSweep = adjudicateContact(query({
+      swing: swing({ measurement: { direction: { x: -1.5, y: 0, z: 0 }, directionConfidence: 1, sampleCount: 4, durationMs: 100 } }),
+    }));
+    const rightSweep = adjudicateContact(query({
+      swing: swing({ measurement: { direction: { x: 1.5, y: 0, z: 0 }, directionConfidence: 1, sampleCount: 4, durationMs: 100 } }),
+    }));
+    if (leftSweep.kind !== 'contact' || rightSweep.kind !== 'contact') throw new Error('expected contact');
+    expect(leftSweep.direction).toBe('line');
+    expect(rightSweep.direction).toBe('cross');
+    expect(leftSweep.aimX).toBeGreaterThan(rightSweep.aimX);
+
+    const timed = adjudicateContact(query({
+      ballAtPeak: incoming({ z: 7.2 + 1.4 }),
+      swing: swing({ measurement: { direction: { x: 1.5, y: 0, z: 0 }, directionConfidence: 1, sampleCount: 4, durationMs: 100 } }),
+    }));
+    if (timed.kind !== 'contact') throw new Error('expected contact');
+    expect(timed.aimX).toBeGreaterThan(rightSweep.aimX);
+  });
+
+  it('keeps timing-only aim when the measured direction is absent or untrusted', () => {
+    const legacy = adjudicateContact(query({ ballAtPeak: incoming({ z: 8.6 }) }));
+    const invalid = adjudicateContact(query({
+      ballAtPeak: incoming({ z: 8.6 }),
+      swing: swing({ measurement: { direction: { x: 1, y: 0, z: 0 }, directionConfidence: 0, sampleCount: 1, durationMs: 0 } }),
+    }));
+    if (legacy.kind !== 'contact' || invalid.kind !== 'contact') throw new Error('expected contact');
+    expect(invalid.aimX).toBe(legacy.aimX);
+  });
+
   it('the outgoing trajectory crosses the net toward the opponent court', () => {
     const out = adjudicateContact(query());
     if (out.kind !== 'contact') throw new Error('expected contact');
@@ -142,6 +172,17 @@ describe('adjudicateContact — contacts', () => {
     if (topspin.kind !== 'contact' || slice.kind !== 'contact') throw new Error('expected contact');
     expect(topspin.spin).toBeGreaterThan(0.5);
     expect(slice.spin).toBeLessThan(-0.5);
+  });
+
+  it('classifies swing pace into stable bands instead of using the raw peak continuously', () => {
+    const light = adjudicateContact(query({ swing: swing({ power01: 0.1 }) }));
+    const medium = adjudicateContact(query({ swing: swing({ power01: 0.5 }) }));
+    const strong = adjudicateContact(query({ swing: swing({ power01: 0.9 }) }));
+    expect([light, medium, strong].map((outcome) => outcome.kind === 'contact' && outcome.powerBand))
+      .toEqual(['light', 'medium', 'strong']);
+    if (light.kind !== 'contact' || medium.kind !== 'contact' || strong.kind !== 'contact') throw new Error('expected contact');
+    expect(Math.abs(light.outgoing.z)).toBeLessThan(Math.abs(medium.outgoing.z));
+    expect(Math.abs(medium.outgoing.z)).toBeLessThan(Math.abs(strong.outgoing.z));
   });
 
   it('smashes a high ball with bonus pace', () => {

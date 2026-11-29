@@ -79,6 +79,49 @@ describe('pipeline swing-start and enriched events', () => {
     expect(swing.onsetTimestampMs).toBe(100);
     expect(typeof swing.contactY).toBe('number');
     expect(typeof swing.verticalSpeed).toBe('number');
+    expect(swing.measurement?.sampleCount).toBeGreaterThan(0);
+    expect(swing.measurement?.directionConfidence).toBeGreaterThan(0.5);
+  });
+
+  it('reports both confirmed candidates and the one lost to cross-hand arbitration', () => {
+    const pipeline = new ActionPipeline();
+    const profile = calibration();
+    let emittedSwingEvents = 0;
+    for (let frame = 0; frame < 8; frame += 1) {
+      const result = pipeline.update(pose(frame * 33, { wristLateral: 0.5, leftWristLateral: -0.5 }), profile);
+      emittedSwingEvents += result.events.filter((event) => event.type === 'swing').length;
+    }
+    for (let frame = 1; frame <= 5; frame += 1) {
+      const result = pipeline.update(pose(264 + frame * 33, {
+        wristLateral: 0.5 - frame * 0.2,
+        leftWristLateral: -0.5 + frame * 0.2,
+      }), profile);
+      emittedSwingEvents += result.events.filter((event) => event.type === 'swing').length;
+    }
+    for (let frame = 1; frame <= 3; frame += 1) {
+      const result = pipeline.update(pose(429 + frame * 33, { wristLateral: -0.5, leftWristLateral: 0.5 }), profile);
+      emittedSwingEvents += result.events.filter((event) => event.type === 'swing').length;
+    }
+
+    const diagnostics = pipeline.swingDiagnostics;
+    expect(emittedSwingEvents).toBe(1);
+    expect(diagnostics.confirmed).toBe(2);
+    expect(diagnostics.emitted).toBe(1);
+    expect(diagnostics.suppressedByArbitration).toBe(1);
+    expect(diagnostics.recent.map((record) => record.disposition).sort()).toEqual(['arbitration', 'emitted']);
+  });
+
+  it('counts pending swings interrupted when tracking is reset', () => {
+    const pipeline = new ActionPipeline();
+    const profile = calibration();
+    [0, 33, 66].forEach((time) => {
+      pipeline.update(pose(time), profile);
+    });
+    pipeline.update(pose(100, { wristLateral: -0.3 }), profile);
+
+    pipeline.reset(133);
+
+    expect(pipeline.swingDiagnostics.pendingAbortedByTrackingLoss).toBe(1);
   });
 
   it('does not emit swing-start when the wrist gate is lost', () => {

@@ -34,6 +34,18 @@ export interface CalibrationProfile {
 export type PunchKind = 'unknown' | 'straight' | 'hook' | 'uppercut';
 export type PunchTargetZone = 'unknown' | 'head' | 'body';
 
+/** Confirmed racket-arm trajectory from the start of its measured window to the speed peak. */
+export interface SwingMeasurement {
+  /** Body-relative displacement: x points from the racket side across the body; y is up. */
+  direction: Point3;
+  /** Confidence shared by the onset and peak wrist/shoulder samples (0..1). */
+  directionConfidence: number;
+  /** Number of observed samples in the confirmed swing window. */
+  sampleCount: number;
+  /** Elapsed time from detected onset to the physical speed peak, in milliseconds. */
+  durationMs: number;
+}
+
 /** One wrist trajectory sample in shoulder widths, in the body frame used by punch detection. */
 export interface PunchTrajectorySample {
   timestampMs: number;
@@ -139,6 +151,8 @@ export type SportActionEvent =
       contactY: number;
       /** Vertical wrist speed at the peak in shoulder widths/s, up positive — topspin/slice proxy. */
       verticalSpeed: number;
+      /** Immutable body-relative trajectory evidence captured from onset through the peak. */
+      measurement?: SwingMeasurement;
     }
   /**
    * Unconfirmed real-time notice that an arm started extending forward. Feints and aborted

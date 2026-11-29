@@ -1,12 +1,14 @@
+import type { SwingMeasurement } from '@nevergear/spatial-core';
 import { solveOverNet, type BallState } from './ballistics';
+import { quantizedSwingPower, type SwingPowerBand } from './swingPower';
 
 /**
  * Pure swing adjudication by timing — the heart of the tennis design
  * (docs/design-tenis.md §3.4). No DOM, no Three.js, no randomness, no global time.
  *
- * Direction comes from WHEN the swing peaked relative to the ball's arrival, computed
- * spatially against the ball state rewound to the physical peak instant, so detection
- * latency cannot corrupt timing. Adds spin, smash and movement-penalty effects.
+ * Timing remains the fine direction control. A reliable body-relative swing vector supplies a
+ * bounded bias; intensity is quantized into bands, and the vertical arc drives spin physics.
+ * The ball state is rewound to the physical peak so detection latency cannot corrupt timing.
  */
 
 export interface SwingContactInput {
@@ -16,6 +18,8 @@ export interface SwingContactInput {
   verticalSpeed: number;
   /** Wrist height relative to the shoulder at the peak, in shoulder widths. */
   contactY: number;
+  /** Body-relative onset-to-peak trajectory. Missing data preserves timing-only aiming. */
+  measurement?: SwingMeasurement;
 }
 
 export interface ContactGeometry {
@@ -71,6 +75,10 @@ export function strokeHeight(contactY: number, side: 'forehand' | 'backhand'): '
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const clampSigned = (value: number) => Math.min(1, Math.max(-1, value));
+/** At full confidence the gesture can shift at most half of the fine timing aim. */
+const MAX_GESTURE_DIRECTION_WEIGHT = 0.5;
+const GESTURE_FULL_AIM_TRAVEL_SW = 1.5;
+const SPIN_DIRECTION_THRESHOLD_SW = 0.35;
 
 /**
  * Timing error in milliseconds derived spatially: how far the ball is from the contact plane,
@@ -94,6 +102,7 @@ export type ContactOutcome =
       aimX: number;
       timingErrorMs: number;
       quality01: number;
+      powerBand: SwingPowerBand;
       spin: number;
       smash: boolean;
       height: 'high' | 'normal' | 'low';
@@ -112,9 +121,8 @@ export interface AdjudicationQuery {
 }
 
 /**
- * Nevergear-style contact adjudication: direction comes from WHEN the swing peaked relative to the
- * ball's arrival, never from where the arm ended up. Everything is computed against the ball
- * state rewound to the physical peak instant, so detection latency cannot corrupt timing.
+ * Contact timing remains primary. A reliable body-relative swing trajectory can bias its aim,
+ * while the ball and the rest of the outcome are still resolved at the physical peak instant.
  */
 export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
   const geo: ContactGeometry = { ...DEFAULT_GEOMETRY, ...query.geometry };
@@ -136,11 +144,23 @@ export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
 
   const quality01 = 1 - clamp01(Math.abs(timingErrorMs) / geo.maxTimingMs);
 
-  // Direction: the continuous timing-to-angle mapping, mirrored for the backhand — early
-  // contact pulls across, late contact pushes down the line, like the real sport.
+  // Direction: timing remains the full input when there is no useful trajectory. At maximum
+  // confidence the gesture contributes half of the aim; intermediate confidence fades smoothly.
   const normalizedTiming = clampSigned(timingErrorMs / geo.timingSpanMs);
   const sideMirror = swing.side === 'forehand' ? 1 : -1;
-  const aimX = normalizedTiming * sideMirror * geo.maxLateralTargetX;
+  const measurement = swing.measurement;
+  const directionConfidence = measurement
+    && measurement.sampleCount >= 2
+    && Number.isFinite(measurement.direction.x)
+    && Number.isFinite(measurement.directionConfidence)
+    ? clamp01(measurement.directionConfidence)
+    : 0;
+  const gestureWeight = MAX_GESTURE_DIRECTION_WEIGHT * directionConfidence;
+  const gestureAim = measurement
+    ? clampSigned((-sideMirror * measurement.direction.x) / GESTURE_FULL_AIM_TRAVEL_SW)
+    : 0;
+  const normalizedAim = normalizedTiming * (1 - gestureWeight) + gestureAim * gestureWeight;
+  const aimX = normalizedAim * sideMirror * geo.maxLateralTargetX;
   const direction =
     Math.abs(aimX) < geo.centerAimX
       ? ('center' as const)
@@ -152,9 +172,10 @@ export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
   const smash = ballAtPeak.position.y >= geo.smashHeight;
   const movementCap = 1 - 0.35 * clamp01(query.movementPenalty01);
   const qualityCap = 0.7 + 0.3 * quality01;
+  const power = quantizedSwingPower(swing.power01);
   const powerCap = movementCap * qualityCap * (smash ? 1.2 : 1);
   const forwardSpeed =
-    geo.minForwardSpeed + (geo.maxForwardSpeed - geo.minForwardSpeed) * clamp01(swing.power01) * powerCap;
+    geo.minForwardSpeed + (geo.maxForwardSpeed - geo.minForwardSpeed) * power.value01 * powerCap;
 
   // Depth follows pace: harder shots land deeper; flight time is imposed by the pace.
   const depthT = clamp01((forwardSpeed - geo.minForwardSpeed) / (geo.maxForwardSpeed - geo.minForwardSpeed));
@@ -164,8 +185,14 @@ export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
   const flightTime = ((ballAtPeak.position.z - targetZ) / forwardSpeed) * (height === 'high' ? 1.5 : height === 'low' ? 0.85 : 1);
 
   const clearance = height === 'high' ? 2.8 : height === 'low' ? 1.05 : 1.25;
-  const outgoing = solveOverNet(ballAtPeak.position, { x: aimX, z: targetZ }, flightTime, clearance);
-  const spin = clampSigned(swing.verticalSpeed / 3);
+  const measuredVerticalArc = measurement
+    && directionConfidence > 0
+    && Number.isFinite(measurement.direction.y)
+    ? measurement.direction.y
+    : 0;
+  const spinSignal = Math.abs(measuredVerticalArc) >= SPIN_DIRECTION_THRESHOLD_SW ? measuredVerticalArc : swing.verticalSpeed / 3;
+  const spin = spinSignal >= SPIN_DIRECTION_THRESHOLD_SW ? 1 : spinSignal <= -SPIN_DIRECTION_THRESHOLD_SW ? -1 : 0;
+  const outgoing = solveOverNet(ballAtPeak.position, { x: aimX, z: targetZ }, flightTime, clearance, spin);
 
   return {
     kind: 'contact',
@@ -174,6 +201,7 @@ export function adjudicateContact(query: AdjudicationQuery): ContactOutcome {
     aimX,
     timingErrorMs,
     quality01,
+    powerBand: power.band,
     spin,
     smash,
     height,

@@ -19,18 +19,20 @@ import { createAthlete, createRacket, expDamp } from './athlete';
 import { createTennisEffects } from './effects';
 import { buildTennisStadium } from './stadium';
 import { LEARNING_TRAVEL, TennisTutorial } from './tutorial';
-import { advanceBall, createBall, solveOutgoing, solveOverNet, timeAtPlane, type BallState } from './ballistics';
-import { adjudicateContact, DEFAULT_GEOMETRY, strokeHeight, type ContactOutcome } from './contactAdjudicator';
+import { advanceBall, createBall, DEFAULT_BALLISTICS, solveOutgoing, solveOverNet, timeAtPlane, type BallState } from './ballistics';
+import { adjudicateContact, DEFAULT_GEOMETRY, strokeHeight, type ContactOutcome, type SwingContactInput } from './contactAdjudicator';
 import { adaptOpponentSkill, canContactBall, chooseOpponentTarget, createOpponentAi, observePlayerPlacement, opponentRecoveryX, stepOpponentMotion, type OpponentAiState } from './opponentAi';
 import { ballAtPlannedContact, resolveScheduledOpponentReturn, type OpponentHitPlan } from './opponentReturn';
 import { crossesNetBelowCord } from './rallyPhysics';
 import { BASELINE_Z, COURT_HALF_WIDTH, groundImpact, legalLanding, NET_HEIGHT, serviceSide } from './court';
 import { awardPoint, createScore, pointLabels, type PlayerSide, type TennisScoreState } from './tennisScore';
+import { serveFlightSeconds } from './swingPower';
+import { SERVE_CONTACT_AFTER_TOSS_APEX_MS, ServeTossTracker, type TossPoseFrame } from '../../kinematics/serveToss';
 
 /**
- * Nevergear-Sports-style tennis: a game of WHEN, not WHERE. The player never aims with the arm —
- * direction comes from swing timing relative to the ball's arrival, adjudicated retroactively
- * against the ball state rewound to the swing's physical peak (docs/design-tenis.md §3).
+ * Body-controlled tennis: timing remains the precise aim signal, while the measured swing can bias
+ * direction and shape pace/spin. Outcomes are adjudicated against the ball rewound to the swing's
+ * physical peak (docs/design-tenis.md §3).
  * Movement is automatic; the only skills are timing and reading the ball.
  *
  * Time base: performance.now() milliseconds, because peakTimestampMs lives in it.
@@ -230,6 +232,7 @@ export class TennisGame {
   private opponentServed = false;
   private readySide: -1 | 0 | 1 = 0;
   private tossAtMs = 0;
+  private readonly serveTossTracker = new ServeTossTracker();
   private readonly loop: GameLoop;
   private readonly effects: ReturnType<typeof createTennisEffects>;
   private readonly crowd: THREE.Object3D[];
@@ -362,6 +365,7 @@ export class TennisGame {
       verticalSpeed: event.verticalSpeed ?? 0,
       contactY: event.contactY ?? 0,
       peakTimestampMs: event.peakTimestampMs ?? event.timestampMs,
+      ...(event.measurement ? { measurement: event.measurement } : {}),
     });
   }
 
@@ -410,9 +414,23 @@ export class TennisGame {
     const tossAtMs = Math.max(this.lastSimulationTimeMs, this.simulationTimestampAt(atMs, wallNow));
     this.tossedWith = hand;
     this.tossAtMs = Math.min(now, tossAtMs);
-    this.phase = { kind: 'player-serve', idealHitMs: this.tossAtMs + SERVE_IDEAL_MS };
+    this.serveTossTracker.begin(hand, atMs);
+    const fallbackWallIdealMs = this.serveTossTracker.fallbackIdealHitMs(atMs, SERVE_IDEAL_MS);
+    this.phase = { kind: 'player-serve', idealHitMs: this.tossAtMs + fallbackWallIdealMs - atMs };
     this.status = 'Agora bata com a raquete!';
     this.setFeedback('BATA!', 'good');
+  }
+
+  /** Pose observations refine the serve window to this player's measured hand arc. */
+  setTossObservation(frame: TossPoseFrame): void {
+    const apex = this.serveTossTracker.observe(frame);
+    if (!apex || this.phase.kind !== 'player-serve' || apex.hand !== this.tossedWith) return;
+    const wallNow = nowMs();
+    const apexSimulationMs = this.simulationTimestampAt(apex.apexAtMs, wallNow);
+    this.phase = {
+      kind: 'player-serve',
+      idealHitMs: apexSimulationMs + SERVE_CONTACT_AFTER_TOSS_APEX_MS,
+    };
   }
 
   private holdingServe(simulationTimeMs: number): boolean {
@@ -555,7 +573,7 @@ export class TennisGame {
 
   // ---------------------------------------------------------------- swing resolution
 
-  private resolveSwing(swing: { hand?: Hand; side: 'forehand' | 'backhand'; power01: number; verticalSpeed: number; contactY: number; peakTimestampMs: number }): void {
+  private resolveSwing(swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number }): void {
     const wallNow = nowMs();
     this.notePauseBoundary(wallNow);
     if (isBeforeOrAtPauseBoundary(swing.peakTimestampMs, this.pauseBoundaryWallTimeMs)) return;
@@ -596,7 +614,7 @@ export class TennisGame {
    * from the top and lands in the right box. Timing against the apex only changes pace and angle.
    */
   private resolveServe(
-    swing: { hand?: Hand; side: 'forehand' | 'backhand'; power01: number; verticalSpeed: number; contactY: number; peakTimestampMs: number },
+    swing: SwingContactInput & { hand?: Hand; peakTimestampMs: number },
     now: number,
     wallNow: number,
   ): void {
@@ -648,6 +666,9 @@ export class TennisGame {
     // Rewind + fast-forward: the new flight starts at the physical peak instant,
     // then advances to now — detection latency never enters the physics.
     const lagSec = Math.max(0, (now - peakMs) / 1000);
+    const measuredServeIdealMs = isServe && this.phase.kind === 'player-serve'
+      ? this.phase.idealHitMs
+      : undefined;
     // This flight is re-simulated from the swing's physical instant. The opponent's
     // movement must be restored with the ball, rather than starting from its present position.
     const avatarAtPeak = this.avatarAt(peakMs);
@@ -672,18 +693,24 @@ export class TennisGame {
         this.opponentServed = snapshot.opponentServed;
       }
     }
-    // Struck at the top of the toss: the console game's fast serve, with its white streak.
-    this.fastServe = isServe && this.phase.kind === 'player-serve' && Math.abs(struckAtMs - this.phase.idealHitMs) <= FAST_SERVE_MS;
+    // The serve target may have been refined from a toss-hand apex after this tape snapshot.
+    if (measuredServeIdealMs !== undefined && this.phase.kind === 'player-serve') {
+      this.phase = { ...this.phase, idealHitMs: measuredServeIdealMs };
+    }
+    const alignedServe = isServe
+      && this.phase.kind === 'player-serve'
+      && Math.abs(struckAtMs - this.phase.idealHitMs) <= FAST_SERVE_MS;
+    this.fastServe = alignedServe && outcome.powerBand === 'strong' && outcome.quality01 >= 0.6;
     const outgoing = isServe
       ? solveOutgoing(ballAtPeak.position, {
         x: -serviceSide(this.score.points) * (1.6 + outcome.timingErrorMs / 110),
         z: -4 - outcome.timingErrorMs / 150,
-      }, this.fastServe ? 0.62 : 0.95)
+      }, serveFlightSeconds(outcome.powerBand, outcome.quality01), DEFAULT_BALLISTICS, outcome.spin)
       : outcome.outgoing;
     this.pendingPoint = undefined;
     this.lastPlayerHitMs = peakMs;
     this.servingFlight = isServe;
-    this.ball = createBall(ballAtPeak.position, outgoing, 'player');
+    this.ball = createBall(ballAtPeak.position, outgoing, 'player', outcome.spin);
     this.phase = { kind: 'rally' };
     this.opponentHitPlan = null;
     this.replaceFlightTape([{ tMs: peakMs, ball: this.ball }]);
@@ -693,7 +720,7 @@ export class TennisGame {
     this.playOnce('player-racket', peakMs, () => this.audio?.racket(0.4 + 0.6 * outcome.quality01, panAt(ballAtPeak.position.x)));
     this.hotShot = outcome.smash || outcome.quality01 > 0.85;
     // A smash or a fast serve hits as hard as it gets, however clean the timing was.
-    this.effects.impact(ballAtPeak.position, outcome.smash || this.fastServe ? 1 : outcome.quality01);
+    this.effects.impact(ballAtPeak.position, outcome.smash || (isServe && outcome.powerBand === 'strong') ? 1 : outcome.quality01);
     for (let elapsed = 0; elapsed < lagSec && this.phase.kind === 'rally';) {
       const dt = Math.min(1 / 60, lagSec - elapsed);
       elapsed += dt;
@@ -707,7 +734,7 @@ export class TennisGame {
     const dirLabel = outcome.direction === 'cross' ? 'CRUZADA' : outcome.direction === 'line' ? 'PARALELA' : 'CENTRO';
     if (outcome.smash) this.setFeedback('SMASH!', 'good');
     else if (outcome.quality01 > 0.85) this.setFeedback('NO PONTO!', 'good');
-    if (this.fastServe) this.setFeedback('SAQUE FORTE!', 'good');
+    if (isServe && outcome.powerBand === 'strong') this.setFeedback('SAQUE FORTE!', 'good');
     const heightLabel = outcome.height === 'high' ? ' · ALTA' : outcome.height === 'low' ? ' · RASANTE' : '';
     this.status = isServe ? 'Saque diagonal' : `${dirLabel}${heightLabel}${spinLabel}`;
   }
@@ -1310,6 +1337,7 @@ export class TennisGame {
   }
 
   dispose(): void {
+    this.serveTossTracker.reset();
     this.loop.dispose();
   }
 }

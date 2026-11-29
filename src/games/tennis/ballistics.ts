@@ -26,6 +26,8 @@ export interface BallState {
   /** Bounces since the last hit; the hitter's first bounce is 1. */
   readonly bounces: number;
   readonly lastHitter: BallHitter;
+  /** Signed arcade spin in [-1, 1]: positive is topspin, negative is backspin/slice. */
+  readonly spin01: number;
 }
 
 export interface BallisticsConfig {
@@ -52,13 +54,27 @@ export const DEFAULT_BALLISTICS: BallisticsConfig = {
 /** Hard cap on the bounces resolved inside a single advance; geometric decay hits rest long before. */
 const MAX_BOUNCES_PER_STEP = 32;
 const TIME_EPSILON_SECONDS = 1e-12;
+/** Maximum spin-induced gravity change at ordinary tennis speeds. */
+const SPIN_GRAVITY_FACTOR = 0.14;
+const SPIN_REFERENCE_SPEED = 18;
+/** Topspin grips the court and drives the ball forward; backspin does the opposite. */
+const SPIN_BOUNCE_FORWARD_IMPULSE = 1.2;
+const SPIN_BOUNCE_VERTICAL_IMPULSE = 0.3;
+const SPIN_BOUNCE_RETENTION = 0.62;
 
-export function createBall(position: Vec3, velocity: Vec3, lastHitter: BallHitter): BallState {
+function gravityFor(vz: number, spin01: number, config: BallisticsConfig): number {
+  const speedFactor = Math.min(1.5, Math.abs(vz) / SPIN_REFERENCE_SPEED);
+  const multiplier = Math.max(0.65, Math.min(1.4, 1 + spin01 * SPIN_GRAVITY_FACTOR * speedFactor));
+  return config.gravity * multiplier;
+}
+
+export function createBall(position: Vec3, velocity: Vec3, lastHitter: BallHitter, spin01 = 0): BallState {
   return {
     position: { x: position.x, y: position.y, z: position.z },
     velocity: { x: velocity.x, y: velocity.y, z: velocity.z },
     bounces: 0,
     lastHitter,
+    spin01: Math.max(-1, Math.min(1, Number.isFinite(spin01) ? spin01 : 0)),
   };
 }
 
@@ -73,7 +89,7 @@ export function advanceBall(
 ): BallState {
   if (!(dtSeconds > 0)) return ball;
 
-  const { gravity, groundY } = config;
+  const { groundY } = config;
   let x = ball.position.x;
   let y = ball.position.y;
   let z = ball.position.z;
@@ -81,6 +97,7 @@ export function advanceBall(
   let vy = ball.velocity.y;
   let vz = ball.velocity.z;
   let bounces = ball.bounces;
+  let spin01 = ball.spin01;
   let remaining = dtSeconds;
 
   for (let iteration = 0; remaining > TIME_EPSILON_SECONDS && iteration < MAX_BOUNCES_PER_STEP; iteration += 1) {
@@ -97,14 +114,15 @@ export function advanceBall(
 
     // Positive root of y + vy·t − ½g·t² = groundY — the next ground impact, always
     // positive when the ball is airborne or moving up from the ground.
-    const discriminant = vy * vy + 2 * gravity * drop;
-    const impactTime = discriminant >= 0 ? (vy + Math.sqrt(discriminant)) / gravity : Number.POSITIVE_INFINITY;
+    const effectiveGravity = gravityFor(vz, spin01, config);
+    const discriminant = vy * vy + 2 * effectiveGravity * drop;
+    const impactTime = discriminant >= 0 ? (vy + Math.sqrt(discriminant)) / effectiveGravity : Number.POSITIVE_INFINITY;
 
     if (impactTime > remaining) {
       x += vx * remaining;
       z += vz * remaining;
-      y += vy * remaining - 0.5 * gravity * remaining * remaining;
-      vy -= gravity * remaining;
+      y += vy * remaining - 0.5 * effectiveGravity * remaining * remaining;
+      vy -= effectiveGravity * remaining;
       remaining = 0;
       break;
     }
@@ -113,11 +131,13 @@ export function advanceBall(
     x += vx * impactTime;
     z += vz * impactTime;
     y = groundY;
-    vy -= gravity * impactTime;
+    vy -= effectiveGravity * impactTime;
     remaining -= impactTime;
     vx *= config.horizontalBounceDamping;
     vz *= config.horizontalBounceDamping;
-    vy = -vy * config.bounceDamping;
+    vz += Math.sign(vz) * spin01 * SPIN_BOUNCE_FORWARD_IMPULSE;
+    vy = Math.max(0, -vy * config.bounceDamping - spin01 * SPIN_BOUNCE_VERTICAL_IMPULSE);
+    spin01 *= SPIN_BOUNCE_RETENTION;
     bounces += 1;
 
     if (vy < config.restVerticalSpeed) {
@@ -133,6 +153,7 @@ export function advanceBall(
     velocity: { x: vx, y: vy, z: vz },
     bounces,
     lastHitter: ball.lastHitter,
+    spin01,
   };
 }
 
@@ -147,15 +168,18 @@ export function solveOutgoing(
   target: { readonly x: number; readonly z: number },
   flightTimeSeconds: number,
   config: BallisticsConfig = DEFAULT_BALLISTICS,
+  spin01 = 0,
 ): Vec3 {
   if (!Number.isFinite(flightTimeSeconds) || flightTimeSeconds <= 0) {
     throw new RangeError(`flightTimeSeconds must be a positive finite number, got ${flightTimeSeconds}`);
   }
   const t = flightTimeSeconds;
+  const vz = (target.z - from.z) / t;
+  const effectiveGravity = gravityFor(vz, spin01, config);
   return {
     x: (target.x - from.x) / t,
-    y: (config.groundY - from.y + 0.5 * config.gravity * t * t) / t,
-    z: (target.z - from.z) / t,
+    y: (config.groundY - from.y + 0.5 * effectiveGravity * t * t) / t,
+    z: vz,
   };
 }
 
@@ -212,14 +236,20 @@ export function timeAtPlane(
  * As solveOutgoing, but lofted until the ball clears the net by `clearance`: as in the console game,
  * a stroke that connects does not die on the tape.
  */
-export function solveOverNet(from: Vec3, target: { x: number; z: number }, flightSeconds: number, clearance = 1.25): Vec3 {
+export function solveOverNet(
+  from: Vec3,
+  target: { x: number; z: number },
+  flightSeconds: number,
+  clearance = 1.25,
+  spin01 = 0,
+): Vec3 {
   let seconds = flightSeconds;
-  let velocity = solveOutgoing(from, target, seconds);
+  let velocity = solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
   for (let tries = 0; tries < 20; tries += 1) {
     const atNet = -from.z / velocity.z;
-    if (!(atNet > 0) || advanceBall(createBall(from, velocity, 'player'), atNet).position.y >= clearance) break;
+    if (!(atNet > 0) || advanceBall(createBall(from, velocity, 'player', spin01), atNet).position.y >= clearance) break;
     seconds *= 1.08;
-    velocity = solveOutgoing(from, target, seconds);
+    velocity = solveOutgoing(from, target, seconds, DEFAULT_BALLISTICS, spin01);
   }
   return velocity;
 }

@@ -97,7 +97,7 @@ it('reconstructs opponent motion with the ball when a stroke is confirmed late',
     const hit = createBall({ x: 1, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: -2, z: -8 }, 1.3),
-      direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'cross', aimX: -2, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -148,7 +148,7 @@ it('replays a stroke through the opponent contact with identical seeded result a
     const hit = createBall({ x: 0.4, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 0, z: -8 }, 0.7),
-      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -184,7 +184,7 @@ it('commits a replayed out point once with the same score and audio', () => {
     const hit = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 5, z: -7 }, 0.9),
-      direction: 'cross', aimX: 5, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'cross', aimX: 5, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
@@ -221,7 +221,7 @@ it('restores policy, score, serve state and random stream at the accepted swing 
     const hit = createBall({ x: 0, y: 1.1, z: 7.2 }, { x: 0, y: 0, z: 5 }, 'opponent');
     const outcome = {
       kind: 'contact', outgoing: solveOverNet(hit.position, { x: 0, z: -8 }, 1.4),
-      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, spin: 0, smash: false, height: 'normal',
+      direction: 'center', aimX: 0, timingErrorMs: 0, quality01: 0.8, powerBand: 'medium', spin: 0, smash: false, height: 'normal',
     };
     state.phase = { kind: 'rally' };
     state.ball = hit;
