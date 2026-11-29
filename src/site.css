@@ -1240,8 +1240,11 @@ body.intro-active :is(.archive-trace rect, .archive-art-surface, .archive-art-su
 }
 
 /* /product: a pixel digger on each side of the "under construction" pill. */
-.uc-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.uc-sign { display: block; flex: none; width: 48px; height: 48px; background: #ffd400; }
+.uc-row { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 100%; }
+/* Both rows share the button width and the icon slot, so the icons line up in two columns. */
+.uc-row .product-status { width: 216px; min-width: 0; justify-content: center; }
+.uc-sign { display: block; flex: none; margin-inline: 6px; width: 48px; height: 48px; background: #ffd400; }
+.uc-camera { flex: none; image-rendering: pixelated; }
 .uc-sign img, .uc-sign svg { display: block; image-rendering: pixelated; }
 .uc-frame-a { animation: uc-blink .88s steps(1, end) infinite; }
 .uc-frame-b { animation: uc-blink .88s steps(1, end) -.44s infinite; }

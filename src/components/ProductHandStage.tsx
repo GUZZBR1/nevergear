@@ -280,19 +280,23 @@ export default function ProductHandStage({ ref }: { ref?: Ref<ProductHandStageHa
         />
       </div>
       <div className="hand-stage-controls">
-        <button
-          type="button"
-          className="product-status"
-          onPointerEnter={warmAssets}
-          onFocus={warmAssets}
-          onClick={() => {
-            if (camera === 'off') void enableCamera();
-            else stopCamera();
-          }}
-        >
-          <span className={camera === 'on' ? 'status-dot is-live' : 'status-dot'} />
-          {buttonText}
-        </button>
+        <div className="uc-row">
+          <img className="uc-camera" src="/images/retro-camera.gif" alt="" width={60} height={60} />
+          <button
+            type="button"
+            className="product-status"
+            onPointerEnter={warmAssets}
+            onFocus={warmAssets}
+            onClick={() => {
+              if (camera === 'off') void enableCamera();
+              else stopCamera();
+            }}
+          >
+            <span className={camera === 'on' ? 'status-dot is-live' : 'status-dot'} />
+            {buttonText}
+          </button>
+          <img className="uc-camera" src="/images/retro-camera.gif" alt="" width={60} height={60} />
+        </div>
         <p className="hand-stage-status" role="status">
           {noWebgl
             ? tr('Este navegador não conseguiu desenhar a mão em 3D.', 'This browser could not draw the 3D hand.')
