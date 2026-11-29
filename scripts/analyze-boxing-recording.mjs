@@ -255,7 +255,7 @@ if (!recordingPath) {
     const summaries = [...reports.values()].map((report) => {
       const durationMs = report.timestamps.length > 1 ? report.timestamps.at(-1) - report.timestamps[0] : 0;
       const sequence = scoringModule.scorePunchSequence(report.expectedHands, report.expectedReps, report.punches);
-      const cueClassification = scoringModule.scorePunchCueClassification(report.kind, report.punches);
+      const cueAgreement = scoringModule.scorePunchCueAgreement(report.kind, report.expectedReps, sequence.punches);
       report.nextExpectedHandIndex = sequence.nextExpectedHandIndex;
       const punches = sequence.punches.map(({ timestampMs, peakTimestampMs, ...punch }) => punch);
       return {
@@ -266,7 +266,7 @@ if (!recordingPath) {
         expectedHands: report.expectedHands,
         expectedSequenceConfirmations: sequence.expectedSequenceConfirmations,
         correctHandConfirmations: sequence.correctHandConfirmations,
-        cueClassification,
+        cueAgreement,
         wrongHandConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'wrong-hand').length,
         extraConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'extra').length,
         falsePositiveConfirmations: punches.filter(({ sequenceResult }) => sequenceResult === 'false-positive').length,
@@ -298,14 +298,15 @@ if (!recordingPath) {
     const falseConfirmed = negativeSegments.reduce((sum, segment) => sum + segment.punches.length, 0);
     const byKind = Object.fromEntries([...new Set(punchSegments.map(({ kind }) => kind))].map((kind) => {
       const sameKind = punchSegments.filter((segment) => segment.kind === kind);
-      const detections = sameKind.flatMap((segment) => segment.punches);
+      const punches = sameKind.flatMap((segment) => segment.punches);
+      const expectedReps = sameKind.reduce((sum, segment) => sum + segment.expectedReps, 0);
       return [kind, {
         windows: sameKind.length,
         windowsWithPunch: sameKind.filter((segment) => segment.punches.length > 0).length,
         confirmations: sameKind.reduce((sum, segment) => sum + segment.punches.length, 0),
         expectedSequenceConfirmations: sameKind.reduce((sum, segment) => sum + segment.expectedSequenceConfirmations, 0),
-        cueClassification: scoringModule.scorePunchCueClassification(kind, detections),
-        detectedTypes: detections.map(({ kind: detected }) => detected),
+        cueAgreement: scoringModule.scorePunchCueAgreement(kind, expectedReps, punches),
+        detectedTypes: punches.map(({ kind: detected }) => detected),
       }];
     }));
     const firstMs = frames[0]?.timestampMs ?? 0;
@@ -318,7 +319,7 @@ if (!recordingPath) {
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
           expectedSequenceConfirmations: segment.expectedSequenceConfirmations,
-          cueClassification: segment.cueClassification,
+          cueAgreement: segment.cueAgreement,
           extraConfirmations: segment.extraConfirmations,
           falsePositiveConfirmations: segment.falsePositiveConfirmations,
           onsetCount: segment.onsets.length,
@@ -342,7 +343,7 @@ if (!recordingPath) {
           expectedHands: segment.expectedHands,
           expectedSequenceComplete: segment.expectedSequenceComplete,
           expectedSequenceConfirmations: segment.expectedSequenceConfirmations,
-          cueClassification: segment.cueClassification,
+          cueAgreement: segment.cueAgreement,
           correctHandConfirmations: segment.correctHandConfirmations,
           wrongHandConfirmations: segment.wrongHandConfirmations,
           extraConfirmations: segment.extraConfirmations,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scorePunchCueClassification, scorePunchSequence } from '../src/kinematics/boxingRecordingScore';
+import { scorePunchCueAgreement, scorePunchSequence } from '../src/kinematics/boxingRecordingScore';
 
 describe('guided boxing punch scoring', () => {
   it('scores one-two punches by their unrounded peak time, not callback order', () => {
@@ -88,19 +88,27 @@ describe('guided boxing punch scoring', () => {
     expect(result.correctHandConfirmations).toBe(0);
   });
 
-  it('separates hook sequence credit from uppercut classification', () => {
+  it('reports hook-prompt agreement separately from sequence credit and extras', () => {
     const sequence = scorePunchSequence(
       [],
       1,
-      [{ hand: 'left' as const, timestampMs: 100, kind: 'uppercut' as const, target: 'head' as const }],
+      [
+        { hand: 'left' as const, timestampMs: 100, kind: 'uppercut' as const, target: 'head' as const },
+        { hand: 'right' as const, timestampMs: 200, kind: 'hook' as const, target: 'head' as const },
+      ],
     );
 
     expect(sequence.expectedSequenceConfirmations).toBe(1);
-    expect(scorePunchCueClassification('hook', sequence.punches)).toEqual({
+    expect(sequence.punches.map(({ sequenceResult }) => sequenceResult)).toEqual(['expected', 'extra']);
+    expect(scorePunchCueAgreement('hook', 1, sequence.punches)).toEqual({
       criterion: 'punch-kind',
       expected: 'hook',
+      basis: 'script-prompt',
+      expectedReps: 1,
       matchingConfirmations: 0,
       mismatchedConfirmations: 1,
+      missedConfirmations: 0,
+      agreement01: 0,
     });
   });
 
@@ -109,24 +117,46 @@ describe('guided boxing punch scoring', () => {
     ['cross', 'straight'],
     ['hook', 'hook'],
     ['uppercut', 'uppercut'],
-  ] as const)('checks the %s cue against detected %s punches', (cue, kind) => {
-    expect(scorePunchCueClassification(cue, [{ kind, target: 'head' }])).toMatchObject({
+  ] as const)('checks the %s prompt against detected %s punches', (cue, kind) => {
+    const sequence = scorePunchSequence([], 1, [{ hand: 'left' as const, timestampMs: 100, kind, target: 'head' as const }]);
+    expect(scorePunchCueAgreement(cue, 1, sequence.punches)).toMatchObject({
       criterion: 'punch-kind',
       expected: kind,
+      basis: 'script-prompt',
       matchingConfirmations: 1,
       mismatchedConfirmations: 0,
+      missedConfirmations: 0,
+      agreement01: 1,
     });
   });
 
-  it('checks body-shot cues against target zone, not punch shape', () => {
-    expect(scorePunchCueClassification('bodyshot', [
-      { kind: 'straight', target: 'body' },
-      { kind: 'hook', target: 'head' },
-    ])).toEqual({
+  it('checks body-shot prompts against target zone, not punch shape', () => {
+    const sequence = scorePunchSequence([], 2, [
+      { hand: 'left' as const, timestampMs: 0, kind: 'straight' as const, target: 'body' as const },
+      { hand: 'right' as const, timestampMs: 100, kind: 'hook' as const, target: 'head' as const },
+    ]);
+    expect(scorePunchCueAgreement('bodyshot', 2, sequence.punches)).toEqual({
       criterion: 'target-zone',
       expected: 'body',
+      basis: 'script-prompt',
+      expectedReps: 2,
       matchingConfirmations: 1,
       mismatchedConfirmations: 1,
+      missedConfirmations: 0,
+      agreement01: 0.5,
+    });
+  });
+
+  it('counts missed expected punches against cue agreement', () => {
+    const sequence = scorePunchSequence([], 2, [
+      { hand: 'left' as const, timestampMs: 100, kind: 'hook' as const, target: 'head' as const },
+    ]);
+
+    expect(scorePunchCueAgreement('hook', 2, sequence.punches)).toMatchObject({
+      matchingConfirmations: 1,
+      mismatchedConfirmations: 0,
+      missedConfirmations: 1,
+      agreement01: 0.5,
     });
   });
 });

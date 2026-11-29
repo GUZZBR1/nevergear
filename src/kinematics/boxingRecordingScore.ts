@@ -22,11 +22,15 @@ export interface PunchSequenceScore<T extends PunchConfirmationTime> {
   correctHandConfirmations: number;
 }
 
-export interface PunchCueClassificationScore {
+export interface PunchCueAgreementScore {
   criterion: 'punch-kind' | 'target-zone';
   expected: 'straight' | 'hook' | 'uppercut' | 'body';
+  basis: 'script-prompt';
+  expectedReps: number;
   matchingConfirmations: number;
   mismatchedConfirmations: number;
+  missedConfirmations: number;
+  agreement01: number;
 }
 
 /** Scores physical peak order against the expected hand sequence or repetition count. */
@@ -79,13 +83,14 @@ export function scorePunchSequence<T extends PunchConfirmationTime>(
   };
 }
 
-/** Measures technique recognition independently of repetition and hand-sequence completion. */
-export function scorePunchCueClassification(
+/** Compares expected sequence slots with the recording prompt; this is not labeled classifier accuracy. */
+export function scorePunchCueAgreement<T extends PunchConfirmationTime & { kind: PunchKind; target: PunchTargetZone }>(
   cue: string,
-  detections: readonly { kind: PunchKind; target: PunchTargetZone }[],
-): PunchCueClassificationScore | undefined {
-  let criterion: PunchCueClassificationScore['criterion'];
-  let expected: PunchCueClassificationScore['expected'];
+  expectedReps: number,
+  punches: readonly ScoredPunch<T>[],
+): PunchCueAgreementScore | undefined {
+  let criterion: PunchCueAgreementScore['criterion'];
+  let expected: PunchCueAgreementScore['expected'];
   switch (cue) {
     case 'jab':
     case 'cross':
@@ -108,13 +113,20 @@ export function scorePunchCueClassification(
       return undefined;
   }
 
-  const matchingConfirmations = detections.filter((detection) => criterion === 'punch-kind'
-    ? detection.kind === expected
-    : detection.target === expected).length;
+  const expectedPunches = punches.filter(({ sequenceResult }) => sequenceResult === 'expected');
+  const matchingConfirmations = expectedPunches.filter((punch) => criterion === 'punch-kind'
+    ? punch.kind === expected
+    : punch.target === expected).length;
+  const mismatchedConfirmations = expectedPunches.length - matchingConfirmations;
+  const missedConfirmations = Math.max(0, expectedReps - expectedPunches.length);
   return {
     criterion,
     expected,
+    basis: 'script-prompt',
+    expectedReps,
     matchingConfirmations,
-    mismatchedConfirmations: detections.length - matchingConfirmations,
+    mismatchedConfirmations,
+    missedConfirmations,
+    agreement01: expectedReps > 0 ? matchingConfirmations / expectedReps : 0,
   };
 }
