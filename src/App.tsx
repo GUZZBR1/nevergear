@@ -280,7 +280,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       poseFramesRef.current += 1;
       const receivedAtMs = performance.now();
       poseDelayRef.current = receivedAtMs - raw.timestampMs;
-      if (keepPhotos) photoTrailRef.current.add(raw.timestampMs, videoRef.current);
+      if (keepPhotos) photoTrailRef.current.add(receivedAtMs, videoRef.current, raw.timestampMs);
       const frame = perceive(raw);
       const recordedFrame = { snapshot: raw, receivedAtMs, avatarPose: frame.avatarPose ?? null };
       // Keep each saved pose and its derived visual sample together in the rolling diagnostic buffer.
