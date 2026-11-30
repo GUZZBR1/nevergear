@@ -11,6 +11,7 @@ const WAVE_MS = 1600;
 /** 3D preview of the draft; drag to rotate. Use one renderer per mount. */
 export default function MiiPreview({ mii, greet = false }: { mii: SiteMii; greet?: boolean }) {
   const { tr } = useLang();
+  const displayName = mii.name || tr('Você', 'You');
   const hostRef = useRef<HTMLDivElement>(null);
   const miiRef = useRef(mii);
   const rebuildRef = useRef<() => void>(() => {});
@@ -82,7 +83,7 @@ export default function MiiPreview({ mii, greet = false }: { mii: SiteMii; greet
       ref={hostRef}
       className="mii-preview"
       role="img"
-      aria-label={tr(`Prévia 3D do Kwi ${mii.name}`, `3D preview of Kwi ${mii.name}`)}
+      aria-label={tr(`Prévia 3D do Kwi ${displayName}`, `3D preview of Kwi ${displayName}`)}
     >
       {failed && <p>{tr('Prévia 3D indisponível sem WebGL.', '3D preview needs WebGL.')}</p>}
     </div>
