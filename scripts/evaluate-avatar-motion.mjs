@@ -30,7 +30,7 @@ if (!recordingPath) {
       evaluationModule,
     ] = await Promise.all([
       server.ssrLoadModule('/packages/core/src/providers/poseReplayProvider.ts'),
-      server.ssrLoadModule('/src/cv/adaptiveCalibrator.ts'),
+      server.ssrLoadModule('/src/kinematics/adaptiveCalibrator.ts'),
       server.ssrLoadModule('/src/kinematics/actionPipeline.ts'),
       server.ssrLoadModule('/src/kinematics/avatarPoseMotion.ts'),
       server.ssrLoadModule('/packages/core/src/filters/oneEuroFilter.ts'),
