@@ -29,9 +29,11 @@ interface WorkspaceBuildLaunch {
 export function workspaceBuildLaunch(root: string, platform: NodeJS.Platform = process.platform): WorkspaceBuildLaunch {
   const windows = platform === 'win32';
   return {
-    command: windows ? 'npm.cmd' : 'npm',
-    args: ['run', 'build:inner', '--workspace', '@nevergear/spatial-core'],
-    options: { cwd: root, stdio: 'inherit', shell: windows },
+    command: windows ? 'cmd.exe' : 'npm',
+    args: windows
+      ? ['/d', '/s', '/c', 'npm.cmd run build:inner --workspace @nevergear/spatial-core']
+      : ['run', 'build:inner', '--workspace', '@nevergear/spatial-core'],
+    options: { cwd: root, stdio: 'inherit', shell: false },
   };
 }
 
