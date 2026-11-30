@@ -19,10 +19,23 @@ describe('Mii shared between the site and games', () => {
   it('the face saved by the site is the one loaded by the games, and vice versa', () => {
     stubStorage();
     const mii = { ...siteMiiFromProfile(CPU_MIIS[3]), name: 'Ana' };
-    saveSiteMii(mii);
+    const saved = saveSiteMii(mii);
+    expect(saved.persisted).toBe(true);
     expect(loadPlayerMii()).toEqual(mii.face);
     savePlayerMii({ ...mii.face, hair: 11 });
     expect(loadSiteMii()).toMatchObject({ name: 'Ana', shirtColor: mii.shirtColor, face: { hair: 11 } });
+  });
+
+  it('reports persisted false when storage throws, while the face still survives in memory', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('denied');
+      },
+    });
+    const saved = saveSiteMii({ ...siteMiiFromProfile(CPU_MIIS[3]), name: 'Ana' });
+    expect(saved.persisted).toBe(false);
+    expect(loadPlayerMii()).toEqual(saved.mii.face);
   });
 
   it('converts the entire cast into valid faces', () => {

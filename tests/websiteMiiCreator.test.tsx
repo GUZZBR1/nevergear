@@ -196,4 +196,34 @@ describe('website MiiCreator', () => {
       container.remove();
     }
   });
+
+  it('tells the truth about persistence: saved when storage works, session-only when it fails', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(createElement(LangProvider, null, createElement(MiiCreator)));
+      });
+      const status = () => container.querySelector('.mii-status')?.textContent ?? '';
+      const save = () => container.querySelector('.mii-save') as HTMLButtonElement;
+
+      await act(async () => save().click());
+      expect(status()).toBe('Kwi salvo neste navegador.');
+
+      // Swap in a localStorage whose writes fail; reads are irrelevant to the save path.
+      vi.stubGlobal('localStorage', {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('denied');
+        },
+      });
+      await act(async () => save().click());
+      expect(status()).toBe('Salvo apenas nesta sessão: o armazenamento persistente não está disponível.');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

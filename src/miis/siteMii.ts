@@ -13,6 +13,7 @@ import {
   savePlayerMii as saveFace,
   DEFAULT_MII_FACE_SPEC,
 } from '../mii/miiSpec';
+import { readStored, writeStored } from '../lib/storage';
 import { DEFAULT_PLAYER_MII, sanitizeMiiProfile, STORAGE_KEY } from './miiCatalog';
 import { type MiiProfile, SHIRT_COLORS } from './miiTypes';
 
@@ -93,7 +94,7 @@ export function randomSiteMii(current: SiteMii, rng: () => number = Math.random)
 export function loadSiteMii(): SiteMii {
   let stored: unknown;
   try {
-    stored = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? 'null');
+    stored = JSON.parse(readStored(STORAGE_KEY) ?? 'null');
   } catch {
     stored = null;
   }
@@ -101,14 +102,15 @@ export function loadSiteMii(): SiteMii {
   return { name, shirtColor, height, build, isCpu: false, skill: 0.5, face: loadFace() };
 }
 
-export function saveSiteMii(mii: SiteMii): SiteMii {
+/**
+ * Sanitizes and saves both layers, returning the saved Mii and whether it was actually persisted.
+ * Either layer may live on in memory only — the face keeps its own session fallback — so the
+ * caller can say honestly when a save is session-only.
+ */
+export function saveSiteMii(mii: SiteMii): { mii: SiteMii; persisted: boolean } {
   const { name, shirtColor, height, build } = sanitizeMiiProfile(mii, DEFAULT_PLAYER_MII);
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify({ name, shirtColor, height, build }));
-  } catch {
-    // Without storage, this value lasts only for the current visit.
-  }
+  const profilePersisted = writeStored(STORAGE_KEY, JSON.stringify({ name, shirtColor, height, build }));
   const face = normalizeMiiFaceSpec(mii.face);
-  saveFace(face);
-  return { name, shirtColor, height, build, face, isCpu: false, skill: 0.5 };
+  const facePersisted = saveFace(face);
+  return { mii: { name, shirtColor, height, build, face, isCpu: false, skill: 0.5 }, persisted: profilePersisted && facePersisted };
 }

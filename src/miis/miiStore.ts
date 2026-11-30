@@ -10,9 +10,12 @@ export function getPlayerMii(): SiteMii {
   return current;
 }
 
-export function setPlayerMii(mii: SiteMii): void {
-  current = saveSiteMii(mii);
+/** Saves both layers and notifies readers; returns whether the save was actually persisted. */
+export function setPlayerMii(mii: SiteMii): boolean {
+  const saved = saveSiteMii(mii);
+  current = saved.mii;
   for (const listener of listeners) listener();
+  return saved.persisted;
 }
 
 function subscribe(listener: () => void) {
