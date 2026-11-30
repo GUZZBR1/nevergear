@@ -60,8 +60,6 @@ export interface PunchTrajectorySample {
   /** Unfiltered articulation cosine: the filtered one lags brief extensions below their peak. */
   rawElbowCosine?: number;
   confidence: number;
-  /** Camera-locked, shoulder-relative projection at the onset orientation; retained for diagnostics. */
-  frozen?: { lateral: number; vertical: number; forward: number };
 }
 
 /** Compact trajectory measurement captured from punch onset through confirmation. */
