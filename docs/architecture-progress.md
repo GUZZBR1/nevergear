@@ -47,7 +47,7 @@ flowchart LR
 | Alternate provider switching | `packages/core/src/runtime/spatialRuntime.ts` | Owns a provider generation. It delegates live capture to providers that support it; each processFrame-only hand activation owns a separate pump. It is exported and tested, but no production caller was found. |
 | Calibration and action history | `src/App.tsx`, `src/cv/adaptiveCalibrator.ts`, `src/kinematics/*` | The coordinator owns long-lived instances; pure detectors own their local filters and timing windows. `adaptiveCalibrator.ts` consumes kinematics helpers; the reverse type dependency was removed in round 2 by importing contracts from `@nevergear/spatial-core`. |
 | Three.js renderer, fixed-step clock and shared scenery | `src/games/core/GameLoop.ts`, `src/games/core/scenery.ts` | Game instances own their scene objects; shared game primitives live under `games/core` rather than a single sport. |
-| Rules and match state | `src/games/track/*`, `src/games/athletics/*`, `src/games/tennis/*`, `src/games/boxing/*` | Pure rules have direct deterministic tests; rendering is owned by each game class. Cross-game imports remain in the backlog for a dedicated ownership pass. |
+| Rules and match state | The per-sport modules for Athletics, Tennis, Boxing and the former obstacle course | Pure rules have direct deterministic tests; rendering is owned by each game class. Cross-game imports remain in the backlog for a dedicated ownership pass. |
 | Website and menu state | React modules under `src/app`, `src/components`, `src/pages`, `src/ui` | Local UI state stays in React. The language provider owns selected language. |
 | Browser persistence | `src/lib/quality.ts`, `src/App.tsx`, `src/i18n.tsx`, legacy `TrackGame.ts` | Local storage holds quality preference, mute, language and obstacle-course records. There is no server-side user store. |
 
@@ -188,8 +188,8 @@ flowchart LR
 
 ### Change
 
-- `createSkyDome` was implemented in `games/track/scenery.ts` and called by Track, Athletics and Tennis. Its location made the other games depend on the legacy obstacle-course module.
-- The implementation moved to `games/core/scenery.ts`; all three games use the shared helper, and `games/track/scenery.ts` keeps only Track-specific objects.
+- `createSkyDome` was implemented in the legacy obstacle course's `scenery.ts` and called by Track, Athletics and Tennis. Its location made the other games depend on that legacy module.
+- The implementation moved to `games/core/scenery.ts`; all three games use the shared helper, and the legacy course's copy kept only Track-specific objects.
 - The other cross-imports remain in the backlog for individual review: `Feedback`, `RunGate` and `MiiRunner` have different semantics and owners, and were not moved based on similar names alone.
 
 ### Verification

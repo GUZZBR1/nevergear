@@ -6,7 +6,7 @@ Date: November 26, 2026 · Branch: `fix/cv-pipeline-bottlenecks` · Diff reviewe
 
 **Review comment:** "New scoring calculation has no regression test — the testing guide (AGENTS.md) requires coverage for changes to gameplay rules. A test is missing to show that multiple ticks worth less than one point increase the score."
 
-The comment is substantiated: AGENTS.md says "Add a test for every new detector behavior or gameplay rule change", and the change in `src/games/track/TrackGame.ts:95` is exactly a gameplay rule (how much the score increases per second). The practical obstacle is real: `new TrackGame()` creates `new GameLoop(canvas, ...)` (`TrackGame.ts:32`), which runs `new THREE.WebGLRenderer({ canvas, ... })` (`src/games/core/GameLoop.ts:34`) + `ResizeObserver` (`GameLoop.ts:37`) + `window.devicePixelRatio` (`GameLoop.ts:35`); `TrackGame` itself also uses `window.setInterval` (`TrackGame.ts:33`). None of these are available in Vitest's `node` environment (`vite.config.ts:8`). This document evaluates the options and proposes the smallest refactor and test.
+The comment is substantiated: AGENTS.md says "Add a test for every new detector behavior or gameplay rule change", and the change in `TrackGame.ts:95` is exactly a gameplay rule (how much the score increases per second). The practical obstacle is real: `new TrackGame()` creates `new GameLoop(canvas, ...)` (`TrackGame.ts:32`), which runs `new THREE.WebGLRenderer({ canvas, ... })` (`src/games/core/GameLoop.ts:34`) + `ResizeObserver` (`GameLoop.ts:37`) + `window.devicePixelRatio` (`GameLoop.ts:35`); `TrackGame` itself also uses `window.setInterval` (`TrackGame.ts:33`). None of these are available in Vitest's `node` environment (`vite.config.ts:8`). This document evaluates the options and proposes the smallest refactor and test.
 
 ---
 
@@ -38,7 +38,7 @@ The old code awarded no distance points for any `speed01 < 25/45 ≈ 0.556` — 
 All score arithmetic in `update()` is independent of Three.js: the distance tick (`TrackGame.ts:95`) and hurdle outcomes (`+100` / `max(0, −35)`, `TrackGame.ts:110-111`). The only remaining 3D logic is the *condition* for clearing a hurdle (lane, `jumpTime`, `runner.position.y`). Therefore, nearly 100% of the scoring rule can be extracted:
 
 ```ts
-// src/games/track/trackScore.ts — pure module with no imports (matching the
+// trackScore.ts — pure module beside TrackGame, with no imports (matching the
 // src/kinematics/ detector convention: small stateful classes with no DOM/Three.js)
 export class TrackScore {
   private value = 0;
@@ -71,7 +71,7 @@ private readonly score = new TrackScore();          // era `private score = 0`
 // publishHud():    const score = this.score.display;
 ```
 
-Name/location: `src/games/track/trackScore.ts` follows the repo's pure-logic module convention (`cadenceTracker.ts`, `oneEuroFilter.ts`, `poseClient.ts` — camelCase) and the "no DOM/Three imports" rule that AGENTS.md already sets for `src/kinematics/`. The `distance` line (`TrackGame.ts:94`) stays in the game — it drives the stride animation, not the score. Optionally, add a `label` getter using `padStart(5,'0')` to test formatting too, but that is unnecessary.
+Name/location: `trackScore.ts` beside the game follows the repo's pure-logic module convention (`cadenceTracker.ts`, `oneEuroFilter.ts`, `poseClient.ts` — camelCase) and the "no DOM/Three imports" rule that AGENTS.md already sets for `src/kinematics/`. The `distance` line (`TrackGame.ts:94`) stays in the game — it drives the stride animation, not the score. Optionally, add a `label` getter using `padStart(5,'0')` to test formatting too, but that is unnecessary.
 
 ### (b) Inject the loop/renderer into the constructor — possible, but disproportionate for now
 
@@ -89,11 +89,10 @@ The only "real" route would be `gl` (headless-gl) + jsdom: the package implement
 
 ## 3. Proposed regression test
 
-File: `tests/trackScore.test.ts`, following the style of `tests/kinematics.test.ts` (Vitest imports, `describe`/`it`, direct instantiation of the pure class). The values below were verified in Node:
+File: `tests/trackScore.test.ts`, following the style of `tests/kinematics.test.ts` (Vitest imports, `describe`/`it`, direct instantiation of the pure class). Import `TrackScore` from its pre-removal location beside `TrackGame`. The values below were verified in Node:
 
 ```ts
 import { describe, expect, it } from 'vitest';
-import { TrackScore } from '../src/games/track/trackScore';
 
 const DT = 1 / 60; // Fixed GameLoop step (src/games/core/GameLoop.ts:48)
 
