@@ -234,7 +234,7 @@ describe('App vision mode lifecycle', () => {
     harness.handInit.mockReturnValue(handInitialization);
 
     const track = { stop: vi.fn() };
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(async () => stream);
     await mountApp();
     await clickStartCamera();
@@ -258,7 +258,7 @@ describe('App vision mode lifecycle', () => {
     harness.handInit.mockResolvedValue(undefined);
 
     const track = { stop: vi.fn() };
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(async () => stream);
     await mountApp();
     await clickStartCamera();
@@ -289,7 +289,7 @@ describe('App vision mode lifecycle', () => {
       resolveStream = resolve;
     });
     const track = { stop: vi.fn() };
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(() => cameraRequest);
     await mountApp();
     await clickStartCamera();
@@ -318,7 +318,7 @@ describe('App vision mode lifecycle', () => {
     harness.handInit.mockResolvedValue(undefined);
 
     const track = { stop: vi.fn() };
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(async () => stream);
     await mountApp();
     await clickStartCamera();
@@ -347,7 +347,7 @@ describe('App vision mode lifecycle', () => {
     harness.poseInit.mockRejectedValue(new Error('Worker constructor failed.'));
 
     const track = { stop: vi.fn() };
-    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(async () => stream);
     await mountApp();
     await clickStartCamera();
@@ -361,7 +361,7 @@ describe('App vision mode lifecycle', () => {
   it('publishes capture-to-delivery latency and worker rate with hand frames', async () => {
     harness.handInit.mockResolvedValue(undefined);
 
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const stream = { getTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream;
     prepareMedia(async () => stream);
     await mountApp();
     await clickStartCamera();

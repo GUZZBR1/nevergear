@@ -420,3 +420,36 @@ it('preserves and saves a guided recording across arena language switches', asyn
     localStorage.clear();
   }
 });
+
+it('releases the camera and says so when the device disconnects', async () => {
+  const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const stream = new MediaStream();
+  Object.assign(stream, { getTracks: () => [track], getVideoTracks: () => [track] });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn(async () => stream) }, configurable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  const button = (text: string) => [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    await act(async () => { button('ATIVAR CÂMERA')!.click(); });
+    await act(flush);
+    expect(button('ATIVAR CÂMERA')).toBeUndefined();
+
+    await act(async () => { track.dispatchEvent(new Event('ended')); });
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(button('ATIVAR CÂMERA')).toBeDefined();
+    expect(container.textContent).toContain('A câmera foi desconectada.');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});

@@ -555,6 +555,14 @@ export default function App({ exit }: { exit?: ReactNode }) {
       });
       if (stale()) { stream.getTracks().forEach((track) => { track.stop(); }); return; }
       streamRef.current = stream;
+      // A dead track stops delivering frames without any other signal, leaving the game on its last input.
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener('ended', () => {
+          if (streamRef.current !== stream) return;
+          stopCamera();
+          setCameraStatus('A câmera foi desconectada.');
+        }, { once: true });
+      }
       const video = videoRef.current;
       if (!video) throw new Error('Prévia da câmera não está disponível.');
       video.srcObject = stream;
