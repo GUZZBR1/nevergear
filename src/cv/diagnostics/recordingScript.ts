@@ -44,7 +44,6 @@ export interface Segment {
 export const RECORDING_SCRIPT_IDENTITIES = {
   track: { id: 'track', version: 1 },
   tennis: { id: 'tennis', version: 1 },
-  boxingTechnique: { id: 'boxing-technique', version: 1 },
   boxingArms: { id: 'boxing-arms', version: 1 },
 } as const;
 
