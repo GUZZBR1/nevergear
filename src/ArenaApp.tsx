@@ -81,7 +81,7 @@ const modeForScreen = (screen: Screen): VisionMode => (inHandMenu(screen) ? 'han
 const readMutedPreference = () => readStored(MUTE_STORAGE_KEY) === '1';
 const writeMutedPreference = (muted: boolean) => void writeStored(MUTE_STORAGE_KEY, muted ? '1' : '0');
 
-export default function App({ exit }: { exit?: ReactNode }) {
+export default function ArenaApp({ exit }: { exit?: ReactNode }) {
   const { lang, tr } = useLang();
   const [splash, setSplash] = useState(true);
   const [screen, setScreen] = useState<Screen>('home');

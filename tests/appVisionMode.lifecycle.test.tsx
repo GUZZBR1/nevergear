@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HandSnapshot } from '@nevergear/spatial-core';
 import { handSnapshot } from './fixtures/syntheticHand';
-import App from '../src/App';
+import ArenaApp from '../src/ArenaApp';
 import { LangProvider } from '../src/i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -212,7 +212,7 @@ describe('App vision mode lifecycle', () => {
     await act(async () =>
       root?.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       ),
     );
