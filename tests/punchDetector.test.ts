@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Hand, Point3, PoseSnapshot } from '../src/cv/protocol';
 import { bodyLocalPoint } from '../src/kinematics/bodyFrame';
+import { classifyPunch } from '../src/kinematics/punchClassifier';
 import { isGuardingPose, PunchDetector, type PunchOutput } from '../src/kinematics/punchDetector';
 import { LEARNING_PUNCH_TRAVEL } from '../src/games/boxing/boxingTutorial';
 import { calibration, pose } from './fixtures/syntheticPose';
@@ -130,6 +131,23 @@ describe('PunchDetector', () => {
     const adapted = new PunchDetector('right');
     adapted.minTravel = LEARNING_PUNCH_TRAVEL;
     expect(kinds(run(adapted, keys))).toEqual(['onset', 'confirmed']);
+  });
+
+  it('names a short confirmed straight as a straight', () => {
+    const compact: Arm = { elbow: { x: 0, y: 0.02, z: -0.12 }, wrist: { x: 0, y: 0.02, z: -0.26 } };
+    const punch = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [400, compact], [900, compact]]).at(-1)!;
+    if (punch.kind !== 'confirmed') throw new Error(punch.kind);
+    expect(punch.measurement.forwardTravel).toBeLessThan(0.22);
+    expect(classifyPunch(punch.measurement).punchKind).toBe('straight');
+  });
+
+  it('confirms a very short punch only at the tutorial learning floor', () => {
+    const tiny: Arm = { elbow: { x: 0, y: 0.06, z: -0.1 }, wrist: { x: 0, y: 0.02, z: -0.24 } };
+    const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [360, tiny], [900, tiny]];
+    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset', 'rejected']);
+    const learning = new PunchDetector('right');
+    learning.minTravel = LEARNING_PUNCH_TRAVEL;
+    expect(kinds(run(learning, keys))).toEqual(['onset', 'confirmed']);
   });
 
   it('does not confirm depth-only motion with the elbow staying bent', () => {
