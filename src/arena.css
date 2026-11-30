@@ -1954,7 +1954,10 @@
     text-align: center;
   }
 
-  /* Mii editor. */
+  /* Mii editor. The arena and site editors share .mii-* class names but style them independently
+     on purpose — the site rules in site.css are scoped under .mii-creator, which this markup never
+     uses, and the .arena nesting here keeps these rules off the site editor even when both sheets
+     are loaded. */
   /* Keep clear of the camera PiP (--pip-w width + 14px margin + 14px breathing room) without raising z-index. */
   .nevergear-mii-button {
     position: absolute;

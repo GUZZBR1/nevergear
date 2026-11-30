@@ -2528,7 +2528,10 @@ body.intro-active
   border-color: var(--accent);
 }
 
-/* Home-page Mii creator and Miis wandering around the site. */
+/* Home-page Mii creator and Miis wandering around the site. The site and arena editors share .mii-*
+   class names but style them independently on purpose — the arena rules in arena.css are nested under
+   .arena, which this markup never sits inside, and the .mii-creator prefix here keeps these rules off
+   the arena editor even when both sheets are loaded. */
 .mii-creator {
   --mii-creator-max-width: 1520px;
   --mii-control-glass: linear-gradient(180deg, #fff 0%, #eaf7fd 55%, #c6ebf9 100%);
