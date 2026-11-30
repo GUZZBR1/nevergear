@@ -1,20 +1,24 @@
 import type { Lang } from './i18n';
+import type { FramingAdvice } from './kinematics/framing';
 
 export function gameText(lang: Lang, portuguese: string, english: string): string {
   return lang === 'pt' ? portuguese : english;
 }
 
-const FRAMING_ADVICE: Record<string, string> = {
-  'Apareça na câmera': 'Step into the camera view',
-  'Afaste-se da câmera': 'Move farther from the camera',
-  'Incline a câmera para cima ou afaste-se': 'Tilt the camera up or move farther away',
-  'Chegue mais perto': 'Move closer to the camera',
-  'Vá para o meio da imagem': 'Move to the center of the frame',
+/** Display text for the language-neutral framing advice codes produced by `framingAdvice`. */
+const FRAMING_ADVICE_TEXT: Record<FramingAdvice, { pt: string; en: string }> = {
+  'no-body': { pt: 'Apareça na câmera', en: 'Step into the camera view' },
+  'too-close': { pt: 'Afaste-se da câmera', en: 'Move farther from the camera' },
+  headroom: { pt: 'Incline a câmera para cima ou afaste-se', en: 'Tilt the camera up or move farther away' },
+  'too-far': { pt: 'Chegue mais perto', en: 'Move closer to the camera' },
+  'off-center': { pt: 'Vá para o meio da imagem', en: 'Move to the center of the frame' },
 };
 
 export function localizedFramingAdvice(lang: Lang, advice: string | undefined): string | undefined {
-  if (lang === 'pt' || advice === undefined) return advice;
-  return FRAMING_ADVICE[advice] ?? advice;
+  if (advice === undefined) return undefined;
+  const lookup: Partial<Record<string, { pt: string; en: string }>> = FRAMING_ADVICE_TEXT;
+  const localized = lookup[advice];
+  return localized ? localized[lang] : advice;
 }
 
 export function placeLabel(place: number, lang: Lang): string {

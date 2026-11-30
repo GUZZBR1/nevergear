@@ -50,17 +50,22 @@ const MAX_SHOULDER_SPAN = 0.42;
 const MIN_CENTER_X = 0.3;
 const MAX_CENTER_X = 0.7;
 
+/**
+ * What is wrong with the picture, as a language-neutral code: game rules compare these tokens,
+ * so they must never be display text. `localizedFramingAdvice` translates them at the HUD boundary.
+ */
+export type FramingAdvice = 'no-body' | 'too-close' | 'headroom' | 'too-far' | 'off-center';
+
 /** What the player should change before a race, or undefined when the picture is good. */
-export function framingAdvice(snapshot: PoseSnapshot): string | undefined {
+export function framingAdvice(snapshot: PoseSnapshot): FramingAdvice | undefined {
   const [nose, left, right] = [0, 11, 12].map((index) => snapshot.landmarks[index]);
-  if (!nose || !left || !right || Math.min(left.visibility ?? 0, right.visibility ?? 0) < 0.5)
-    return 'Apareça na câmera';
+  if (!nose || !left || !right || Math.min(left.visibility ?? 0, right.visibility ?? 0) < 0.5) return 'no-body';
   const span = Math.abs(left.x - right.x);
-  if (span > MAX_SHOULDER_SPAN) return 'Afaste-se da câmera';
-  if (nose.y < MIN_HEADROOM) return 'Incline a câmera para cima ou afaste-se';
-  if (span < MIN_SHOULDER_SPAN) return 'Chegue mais perto';
+  if (span > MAX_SHOULDER_SPAN) return 'too-close';
+  if (nose.y < MIN_HEADROOM) return 'headroom';
+  if (span < MIN_SHOULDER_SPAN) return 'too-far';
   const center = (left.x + right.x) / 2;
-  if (center < MIN_CENTER_X || center > MAX_CENTER_X) return 'Vá para o meio da imagem';
+  if (center < MIN_CENTER_X || center > MAX_CENTER_X) return 'off-center';
   return undefined;
 }
 

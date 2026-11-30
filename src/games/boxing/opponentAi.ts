@@ -99,8 +99,8 @@ export function createOpponentAi(nowMs: number, rng: () => number, skill = DEFAU
 /**
  * Advances the cycle. A windup aims at the zone the player occupies when it starts.
  * `attack` is returned exactly once per windup, on the first step at or after
- * `impactAtMs + IMPACT_GRACE_MS`; the caller collects the player's zones over
- * [impactAtMs, impactAtMs + IMPACT_GRACE_MS] and judges them with `isDodged`.
+ * `impactAtMs + IMPACT_GRACE_MS`; the caller folds the defense samples over
+ * [impactAtMs, impactAtMs + IMPACT_GRACE_MS] with `readDefense`.
  */
 export interface OpponentObservation {
   readonly inRange: boolean;
@@ -167,11 +167,6 @@ export function stepOpponent(
 export function openingAt(state: OpponentAiState, atMs: number): 'open' | 'guard' {
   const phase = atMs < state.phaseStartedMs ? (state.previous ?? state.phase) : state.phase;
   return phase.kind === 'guard' ? 'guard' : 'open';
-}
-
-/** True if any sample shows the player outside `targetZone`; no samples means not dodged. */
-export function isDodged(targetZone: Zone, zonesDuringImpact: readonly Zone[]): boolean {
-  return zonesDuringImpact.some((zone) => zone !== targetZone);
 }
 
 /** The dodge that answers each attack: a hook sweeps the sides, the others come up the middle. */

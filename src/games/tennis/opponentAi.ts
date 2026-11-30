@@ -141,11 +141,6 @@ export function adaptOpponentSkill(
   return { ...state, skill: clamp(state.skill + delta, config.minSkill, config.maxSkill) };
 }
 
-/** A return requires the ball to be within the racket's lateral reach. */
-export function opponentCanReach(opponentX: number, ballX: number, reach: number): boolean {
-  return Math.abs(ballX - opponentX) <= reach;
-}
-
 /** Physical reach in the same court coordinates used to draw the opponent. */
 interface OpponentContactGeometry {
   readonly x: number;

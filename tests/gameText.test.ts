@@ -36,20 +36,23 @@ describe('gameText', () => {
 });
 
 describe('localizedFramingAdvice', () => {
-  it('returns every wording the framing check produces in English, not just the ones hardcoded when written', () => {
+  it('translates every advice code the framing check produces in both languages, not just the ones hardcoded when written', () => {
     const advices = advicesProducedByFraming().filter((advice): advice is string => advice !== undefined);
     expect(advices.length).toBeGreaterThanOrEqual(5);
     for (const advice of advices) {
-      const english = localizedFramingAdvice('en', advice);
-      expect(english, `missing English translation for "${advice}"`).toBeDefined();
-      expect(english).not.toBe(advice);
+      for (const lang of ['pt', 'en'] as const) {
+        const text = localizedFramingAdvice(lang, advice);
+        expect(text, `missing ${lang} translation for "${advice}"`).toBeDefined();
+        expect(text).not.toBe(advice);
+      }
     }
   });
 
-  it('is the identity in Portuguese and for a well-framed picture', () => {
-    for (const advice of advicesProducedByFraming()) {
-      expect(localizedFramingAdvice('pt', advice)).toBe(advice);
-    }
+  it('translates the codes at the display boundary, leaving a good picture empty', () => {
+    expect(localizedFramingAdvice('pt', 'no-body')).toBe('Apareça na câmera');
+    expect(localizedFramingAdvice('en', 'no-body')).toBe('Step into the camera view');
+    expect(localizedFramingAdvice('pt', 'off-center')).toBe('Vá para o meio da imagem');
+    expect(localizedFramingAdvice('pt', undefined)).toBeUndefined();
   });
 
   it('passes an unknown wording through unchanged instead of hiding it', () => {

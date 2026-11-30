@@ -3,6 +3,7 @@ import type { Hand, SportActionEvent } from '../../cv/protocol';
 import type { Lang } from '../../i18n';
 import { localizedFramingAdvice } from '../../gameText';
 import type { ArmMotion } from '../../kinematics/armMotion';
+import type { FramingAdvice } from '../../kinematics/framing';
 import type { SwingTracking } from '../../kinematics/actionPipeline';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
@@ -276,7 +277,7 @@ export class TennisGame {
   private tutorialHand?: Hand;
   /** Simulation time of the warm-up toss, for the ring that marks the top of the ball. */
   private tutorialTossAtMs = 0;
-  private framingAdvice?: string;
+  private framingAdvice?: FramingAdvice;
   private seen = false;
   /** Capture time of the newest pose label applied; older ones are dropped. */
   private readonly trackingClock = new PoseTrackingClock();
@@ -498,7 +499,7 @@ export class TennisGame {
     if (tracking === 'SEM POSE') this.setHandsRaised(false, null);
   }
 
-  setFraming(advice: string | undefined): void {
+  setFraming(advice: FramingAdvice | undefined): void {
     this.framingAdvice = advice;
   }
 
@@ -619,8 +620,9 @@ export class TennisGame {
         power01: 0.35,
         verticalSpeed: 0,
         contactY: 0,
-        // Judged as if it met the ball at the ideal instant.
-        peakTimestampMs: nowMs() - (this.phase.kind === 'player-serve' ? 0 : lateS * 1000),
+        // Judged as if it met the ball at the ideal instant: lateS is the time since that
+        // instant for the serve as much as for the rally, so the backdating is the same.
+        peakTimestampMs: nowMs() - lateS * 1000,
       },
       swingDirection: (forehand === (motion.hand === 'right') ? 1 : -1) as 1 | -1,
     };

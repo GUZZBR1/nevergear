@@ -88,36 +88,6 @@ export function moveAround(self: RingPosition, other: RingPosition, forward: num
   );
 }
 
-interface OpponentMove {
-  readonly position: RingPosition;
-  /** Circling direction to pass back in; it flips at the ropes. */
-  readonly direction: -1 | 1;
-}
-
-/**
- * While guarding or recovering the opponent closes in when out of range and otherwise circles
- * lightly. It plants its feet to wind up, so stepping back is a way out of the punch.
- */
-export function stepOpponentPosition(
-  opponent: RingPosition,
-  player: RingPosition,
-  phase: 'guard' | 'windup' | 'recover',
-  direction: -1 | 1,
-  dtS: number,
-): OpponentMove {
-  if (phase === 'windup') return { position: opponent, direction };
-  const excess = fighterDistance(opponent, player) - OPPONENT_APPROACH_DISTANCE;
-  if (excess > EPSILON) {
-    const forward = Math.min(excess, OPPONENT_APPROACH_SPEED * dtS);
-    return { position: moveAround(opponent, player, forward, 0), direction };
-  }
-  const strafe = direction * OPPONENT_CIRCLE_SPEED * dtS;
-  const position = moveAround(opponent, player, 0, strafe);
-  // Hitting a rope bends the arc, which shows up as a changed distance: turn around instead.
-  const blocked = Math.abs(fighterDistance(position, player) - fighterDistance(opponent, player)) > 1e-6;
-  return blocked ? { position: opponent, direction: direction === 1 ? -1 : 1 } : { position, direction };
-}
-
 export interface OpponentMotion {
   readonly position: RingPosition;
   /** m/s over the last step, for footwork animation. */

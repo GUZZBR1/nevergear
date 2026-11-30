@@ -1,6 +1,7 @@
 import { RestartGesture } from '../core/restartGesture';
 import type { Lang } from '../../i18n';
 import { gameText, localizedFramingAdvice } from '../../gameText';
+import type { FramingAdvice } from '../../kinematics/framing';
 
 export { RESTART_AFTER_S, RESTART_HOLD_S } from '../core/restartGesture';
 /**
@@ -20,7 +21,8 @@ export const WARMUP_S = 5;
 export const FRAMED_S = 1;
 /** Nobody gets stuck: with a body in view, an imperfect picture is accepted after this long. */
 export const FRAMING_PATIENCE_S = 15;
-export const NO_BODY_ADVICE = 'Apareça na câmera';
+/** The advice code meaning the camera sees nobody: framing patience only counts a body in view. */
+export const NO_BODY_ADVICE: FramingAdvice = 'no-body';
 /** A warm-up the camera barely registered is repeated, with advice, this many times. */
 export const WARMUP_RETRIES = 2;
 /** A reading older than this is not believed: a camera that froze without an error stops the runner. */
@@ -162,8 +164,8 @@ export class Race {
   phase: Phase = 'framing';
   countdown = COUNTDOWN_S;
   warmupLeft = WARMUP_S;
-  /** What the camera asks the player to change; null until it has said anything. */
-  advice: string | undefined | null = null;
+  /** What the camera asks the player to change, as a language-neutral code; null until it has said anything. */
+  advice: FramingAdvice | undefined | null = null;
   private framedFor = 0;
   private seenFor = 0;
   /** The camera reading that counts as this player's full effort. */
@@ -258,7 +260,7 @@ export class Race {
   }
 
   /** Undefined advice means the picture is good. */
-  setFraming(advice: string | undefined, handsHidden = false): void {
+  setFraming(advice: FramingAdvice | undefined, handsHidden = false): void {
     this.advice = advice;
     this.handsHidden = handsHidden;
   }

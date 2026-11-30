@@ -720,6 +720,62 @@ describe('BoxingGame training modes', () => {
     expect(read().feedback?.text).toBe('PERDEU O RITMO');
   });
 
+  it('judges a punching-bag punch at its physical peak, not its late confirmation', () => {
+    const { game, run, read } = start({ mode: 'bag' });
+    run(1 - STEP_S); // the countdown's final fixed step is already the first running step
+
+    // The punch peaks exactly on the first beat, but the detector confirms it 200 ms later.
+    run(0.2);
+    game.onAction(punch(wallMs - 200));
+
+    const training = read().boxing.training;
+    expect(training).toMatchObject({ kind: 'bag', score: 200, combo: 1 });
+    expect(training?.precision01).toBeCloseTo(1, 5);
+    expect(read().feedback?.text).toBe('100% · +200');
+  });
+
+  it('does not declare the beat missed before a late confirmation can still claim it', () => {
+    const { game, run, read } = start({ mode: 'bag' });
+    run(1 - STEP_S);
+
+    // Peaked 100 ms after the beat, inside the ±150 ms window, confirmed 300 ms later:
+    // the beat's expiry has passed in real time when the confirmation arrives.
+    run(0.4);
+    game.onAction(punch(wallMs - 300));
+
+    const trainer = (game as unknown as { bagTrainer: { snapshot: { hits: number; misses: number } } }).bagTrainer;
+    expect(trainer.snapshot).toMatchObject({ hits: 1, misses: 0 });
+    expect(read().boxing.training).toMatchObject({ kind: 'bag', combo: 1 });
+  });
+
+  it('pulses the bag target toward each trainer beat', () => {
+    const { game, run } = start({ mode: 'bag' });
+    const bag = (game as unknown as { bag: { cue: (intensity01: number) => void } }).bag;
+    const cue = vi.spyOn(bag, 'cue');
+    const lastIntensity = () => cue.mock.calls.at(-1)![0];
+    const peak = () => Math.max(...cue.mock.calls.map((call) => call[0]));
+
+    run(0.4); // fight time ≈ 0.42: outside the lead-in of the first beat at 1 s, the target rests
+    expect(lastIntensity()).toBe(0);
+
+    run(0.45); // fight time ≈ 0.87: well inside the lead-in
+    expect(lastIntensity()).toBeGreaterThan(0.7);
+
+    run(0.15); // crosses the first beat
+    expect(peak()).toBeGreaterThan(0.9);
+
+    cue.mockClear();
+    run(0.8); // crosses the second beat at 1.8 s: the pulse is the trainer clock, not a one-shot
+    expect(peak()).toBeGreaterThan(0.9);
+  });
+
+  it('shows the safe lane of the first dodge attack while it is telegraphed', () => {
+    const { run, read } = start({ mode: 'dodge' });
+    run(0.3); // inside the first attack's telegraph, before any resolution
+
+    expect(read().status).toBe('Ocupe a esquerda');
+  });
+
   it('lets ring displacement count as the safe lane in the dodge challenge', () => {
     const fight = start({ mode: 'dodge' });
     fight.game.setLateralDash(-1);
