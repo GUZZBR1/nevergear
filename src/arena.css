@@ -155,6 +155,8 @@
   .race-progress b { display: block; height: 100%; background: #8795a0; }
   .race-progress .you b { background: var(--orange); }
   .game-viewport.is-framing ~ .cam-pip:not(.expanded) { width: min(420px, 60vw); right: 50%; transform: translateX(50%); }
+  /* Centred without a transform: the button's own hover scale would replace it. */
+  .recovery-save { position: absolute; left: 0; right: 0; bottom: 12%; width: fit-content; max-width: 90%; height: auto; min-height: 38px; margin-inline: auto; white-space: normal; z-index: 31; }
   .photo-notice { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 8px; background: #000c; color: #ffb4b4; font: 700 12px/1.4 monospace; pointer-events: none; z-index: 30; }
   /* One animation per event; the React key restarts it. */
   .game-feedback { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; z-index: 2; }
