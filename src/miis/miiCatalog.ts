@@ -15,10 +15,7 @@ import {
 export const STORAGE_KEY = 'nevergear-player-mii-v1';
 
 export const DEFAULT_PLAYER_MII: MiiProfile = {
-  id: 'player-mii',
   name: DEFAULT_MII_NAME,
-  isCpu: false,
-  skill: 0.5,
   headShape: 'oval',
   skinTone: '#F4C7A1',
   hairStyle: 'short',
@@ -37,10 +34,7 @@ export const DEFAULT_PLAYER_MII: MiiProfile = {
 
 export const CPU_MIIS: readonly MiiProfile[] = [
   {
-    id: 'cpu-matt',
     name: 'Matt',
-    isCpu: true,
-    skill: 0.95,
     headShape: 'square',
     skinTone: '#7C4828',
     hairStyle: 'bald',
@@ -57,10 +51,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#F59E0B',
   },
   {
-    id: 'cpu-abby',
     name: 'Abby',
-    isCpu: true,
-    skill: 0.82,
     headShape: 'oval',
     skinTone: '#F4C7A1',
     hairStyle: 'ponytail',
@@ -77,10 +68,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#E11D48',
   },
   {
-    id: 'cpu-lucia',
     name: 'Lucia',
-    isCpu: true,
-    skill: 0.88,
     headShape: 'tapered',
     skinTone: '#E0A370',
     hairStyle: 'long',
@@ -97,10 +85,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#7C3AED',
   },
   {
-    id: 'cpu-sakura',
     name: 'Sakura',
-    isCpu: true,
-    skill: 0.74,
     headShape: 'round',
     skinTone: '#FDE2C8',
     hairStyle: 'bob',
@@ -117,10 +102,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0096D6',
   },
   {
-    id: 'cpu-tommy',
     name: 'Tommy',
-    isCpu: true,
-    skill: 0.65,
     headShape: 'square',
     skinTone: '#F4C7A1',
     hairStyle: 'spiky',
@@ -137,10 +119,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#16A34A',
   },
   {
-    id: 'cpu-elisa',
     name: 'Elisa',
-    isCpu: true,
-    skill: 0.79,
     headShape: 'oval',
     skinTone: '#B87444',
     hairStyle: 'ponytail',
@@ -157,10 +136,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0096D6',
   },
   {
-    id: 'cpu-hiro',
     name: 'Hiro',
-    isCpu: true,
-    skill: 0.58,
     headShape: 'square',
     skinTone: '#FDE2C8',
     hairStyle: 'short',
@@ -177,10 +153,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0F172A',
   },
   {
-    id: 'cpu-mia',
     name: 'Mia',
-    isCpu: true,
-    skill: 0.45,
     headShape: 'round',
     skinTone: '#F4C7A1',
     hairStyle: 'long',
@@ -197,10 +170,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#E11D48',
   },
   {
-    id: 'cpu-marco',
     name: 'Marco',
-    isCpu: true,
-    skill: 0.52,
     headShape: 'oval',
     skinTone: '#E0A370',
     hairStyle: 'short',
@@ -217,10 +187,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#16A34A',
   },
   {
-    id: 'cpu-chloe',
     name: 'Chloe',
-    isCpu: true,
-    skill: 0.38,
     headShape: 'tapered',
     skinTone: '#FDE2C8',
     hairStyle: 'bob',
@@ -237,10 +204,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#F59E0B',
   },
   {
-    id: 'cpu-kenji',
     name: 'Kenji',
-    isCpu: true,
-    skill: 0.71,
     headShape: 'tapered',
     skinTone: '#F4C7A1',
     hairStyle: 'spiky',
@@ -257,10 +221,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0F172A',
   },
   {
-    id: 'cpu-nina',
     name: 'Nina',
-    isCpu: true,
-    skill: 0.31,
     headShape: 'oval',
     skinTone: '#B87444',
     hairStyle: 'long',
@@ -277,10 +238,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#7C3AED',
   },
   {
-    id: 'cpu-ren',
     name: 'Ren',
-    isCpu: true,
-    skill: 0.99,
     headShape: 'tapered',
     skinTone: '#FDE2C8',
     hairStyle: 'sideSweep',
@@ -297,10 +255,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0F172A',
   },
   {
-    id: 'cpu-sofia',
     name: 'Sofia',
-    isCpu: true,
-    skill: 0.92,
     headShape: 'oval',
     skinTone: '#E0A370',
     hairStyle: 'curly',
@@ -317,10 +272,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#EC4899',
   },
   {
-    id: 'cpu-diego',
     name: 'Diego',
-    isCpu: true,
-    skill: 0.9,
     headShape: 'square',
     skinTone: '#B87444',
     hairStyle: 'buzz',
@@ -337,10 +289,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#EA580C',
   },
   {
-    id: 'cpu-yuki',
     name: 'Yuki',
-    isCpu: true,
-    skill: 0.85,
     headShape: 'round',
     skinTone: '#FDE2C8',
     hairStyle: 'buns',
@@ -357,10 +306,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#14B8A6',
   },
   {
-    id: 'cpu-bruno',
     name: 'Bruno',
-    isCpu: true,
-    skill: 0.77,
     headShape: 'square',
     skinTone: '#54301A',
     hairStyle: 'mohawk',
@@ -377,10 +323,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#E11D48',
   },
   {
-    id: 'cpu-clara',
     name: 'Clara',
-    isCpu: true,
-    skill: 0.68,
     headShape: 'oval',
     skinTone: '#F4C7A1',
     hairStyle: 'parted',
@@ -397,10 +340,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#64748B',
   },
   {
-    id: 'cpu-rafael',
     name: 'Rafael',
-    isCpu: true,
-    skill: 0.61,
     headShape: 'tapered',
     skinTone: '#E0A370',
     hairStyle: 'curly',
@@ -417,10 +357,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#0096D6',
   },
   {
-    id: 'cpu-hana',
     name: 'Hana',
-    isCpu: true,
-    skill: 0.55,
     headShape: 'round',
     skinTone: '#FDE2C8',
     hairStyle: 'buns',
@@ -437,10 +374,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#EC4899',
   },
   {
-    id: 'cpu-leo',
     name: 'Leo',
-    isCpu: true,
-    skill: 0.48,
     headShape: 'square',
     skinTone: '#F4C7A1',
     hairStyle: 'parted',
@@ -457,10 +391,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#14B8A6',
   },
   {
-    id: 'cpu-maya',
     name: 'Maya',
-    isCpu: true,
-    skill: 0.41,
     headShape: 'oval',
     skinTone: '#7C4828',
     hairStyle: 'curly',
@@ -477,10 +408,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#F59E0B',
   },
   {
-    id: 'cpu-noah',
     name: 'Noah',
-    isCpu: true,
-    skill: 0.34,
     headShape: 'oval',
     skinTone: '#FDE2C8',
     hairStyle: 'sideSweep',
@@ -497,10 +425,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#7C3AED',
   },
   {
-    id: 'cpu-iris',
     name: 'Iris',
-    isCpu: true,
-    skill: 0.27,
     headShape: 'tapered',
     skinTone: '#54301A',
     hairStyle: 'ponytail',
@@ -517,10 +442,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#64748B',
   },
   {
-    id: 'cpu-pedro',
     name: 'Pedro',
-    isCpu: true,
-    skill: 0.24,
     headShape: 'round',
     skinTone: '#E0A370',
     hairStyle: 'buzz',
@@ -537,10 +459,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#16A34A',
   },
   {
-    id: 'cpu-zoe',
     name: 'Zoe',
-    isCpu: true,
-    skill: 0.21,
     headShape: 'round',
     skinTone: '#F4C7A1',
     hairStyle: 'mohawk',
@@ -557,10 +476,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#EA580C',
   },
   {
-    id: 'cpu-tomas',
     name: 'Tomas',
-    isCpu: true,
-    skill: 0.18,
     headShape: 'square',
     skinTone: '#B87444',
     hairStyle: 'bald',
@@ -577,10 +493,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#64748B',
   },
   {
-    id: 'cpu-keiko',
     name: 'Keiko',
-    isCpu: true,
-    skill: 0.15,
     headShape: 'oval',
     skinTone: '#FDE2C8',
     hairStyle: 'bob',
@@ -597,10 +510,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#14B8A6',
   },
   {
-    id: 'cpu-lara',
     name: 'Lara',
-    isCpu: true,
-    skill: 0.12,
     headShape: 'round',
     skinTone: '#E0A370',
     hairStyle: 'spiky',
@@ -617,10 +527,7 @@ export const CPU_MIIS: readonly MiiProfile[] = [
     shirtColor: '#EC4899',
   },
   {
-    id: 'cpu-akira',
     name: 'Akira',
-    isCpu: true,
-    skill: 0.97,
     headShape: 'tapered',
     skinTone: '#F4C7A1',
     hairStyle: 'parted',
@@ -682,9 +589,6 @@ export function validateMiiProfile(raw: unknown): MiiValidationResult {
     return { valid: false, errors: ['profile must be a plain object'] };
   }
 
-  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) {
-    errors.push('id must be a non-empty string');
-  }
   if (typeof raw.name !== 'string') {
     errors.push('name must be a string');
   } else {
@@ -693,8 +597,6 @@ export function validateMiiProfile(raw: unknown): MiiValidationResult {
       errors.push(`name length must be 1..${MII_NAME_MAX_LENGTH}`);
     }
   }
-  if (typeof raw.isCpu !== 'boolean') errors.push('isCpu must be a boolean');
-  if (!isUnitNumber(raw.skill)) errors.push('skill must be a finite number in [0, 1]');
   if (!isUnitNumber(raw.height)) errors.push('height must be a finite number in [0, 1]');
   if (!isUnitNumber(raw.build)) errors.push('build must be a finite number in [0, 1]');
 
@@ -720,16 +622,11 @@ export function validateMiiProfile(raw: unknown): MiiValidationResult {
 }
 
 function sanitizeFields(raw: Record<string, unknown>, base: MiiProfile): MiiProfile {
-  const id = typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : base.id;
   const rawName = typeof raw.name === 'string' ? raw.name.trim().slice(0, MII_NAME_MAX_LENGTH) : '';
   const name = rawName.length > 0 ? rawName : base.name;
-  const isCpu = typeof raw.isCpu === 'boolean' ? raw.isCpu : base.isCpu;
 
   return {
-    id,
     name,
-    isCpu,
-    skill: clampUnit(raw.skill, base.skill),
     headShape: sanitizeEnum(raw.headShape, HEAD_SHAPE_SET, base.headShape),
     skinTone: sanitizeHexColor(raw.skinTone, base.skinTone),
     hairStyle: sanitizeEnum(raw.hairStyle, HAIR_STYLE_SET, base.hairStyle),

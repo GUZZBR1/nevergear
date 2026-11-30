@@ -20,10 +20,7 @@ export type MiiFacialHairStyle = 'none' | 'stubble' | 'mustache' | 'goatee' | 'b
 export type MiiGlassesStyle = 'none' | 'round' | 'square' | 'halfRim' | 'sunglasses';
 
 export interface MiiProfile {
-  readonly id: string;
   readonly name: string;
-  readonly isCpu: boolean;
-  readonly skill: number;
   readonly headShape: MiiHeadShape;
   readonly skinTone: string;
   readonly hairStyle: MiiHairStyle;

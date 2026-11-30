@@ -19,8 +19,6 @@ import { type MiiProfile, SHIRT_COLORS } from './miiTypes';
 
 export interface SiteMii {
   readonly name: string;
-  readonly isCpu: boolean;
-  readonly skill: number;
   readonly shirtColor: string;
   readonly height: number;
   readonly build: number;
@@ -77,8 +75,8 @@ export function faceFromProfile(profile: MiiProfile): MiiFaceSpec {
 }
 
 export function siteMiiFromProfile(profile: MiiProfile): SiteMii {
-  const { name, isCpu, skill, shirtColor, height, build } = profile;
-  return { name, isCpu, skill, shirtColor, height, build, face: faceFromProfile(profile) };
+  const { name, shirtColor, height, build } = profile;
+  return { name, shirtColor, height, build, face: faceFromProfile(profile) };
 }
 
 export function randomSiteMii(current: SiteMii, rng: () => number = Math.random): SiteMii {
@@ -99,7 +97,7 @@ export function loadSiteMii(): SiteMii {
     stored = null;
   }
   const { name, shirtColor, height, build } = sanitizeMiiProfile(stored, DEFAULT_PLAYER_MII);
-  return { name, shirtColor, height, build, isCpu: false, skill: 0.5, face: loadFace() };
+  return { name, shirtColor, height, build, face: loadFace() };
 }
 
 /**
@@ -112,5 +110,5 @@ export function saveSiteMii(mii: SiteMii): { mii: SiteMii; persisted: boolean } 
   const profilePersisted = writeStored(STORAGE_KEY, JSON.stringify({ name, shirtColor, height, build }));
   const face = normalizeMiiFaceSpec(mii.face);
   const facePersisted = saveFace(face);
-  return { mii: { name, shirtColor, height, build, face, isCpu: false, skill: 0.5 }, persisted: profilePersisted && facePersisted };
+  return { mii: { name, shirtColor, height, build, face }, persisted: profilePersisted && facePersisted };
 }

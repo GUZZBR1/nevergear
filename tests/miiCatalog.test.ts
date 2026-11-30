@@ -13,24 +13,14 @@ import {
 } from '../src/miis/miiTypes';
 
 describe('miiCatalog', () => {
-  it('provides at least 24 valid CPU Miis with unique ids, case-insensitive unique names, and distinct skills', () => {
+  it('provides at least 24 valid CPU Miis with case-insensitive unique names', () => {
     expect(CPU_MIIS.length).toBeGreaterThanOrEqual(24);
     expect(CPU_MIIS.length).toBe(30);
-
-    const ids = new Set(CPU_MIIS.map((mii) => mii.id));
-    expect(ids.size).toBe(CPU_MIIS.length);
-    expect(ids.has('player-mii')).toBe(false);
 
     const lowerNames = new Set(CPU_MIIS.map((mii) => mii.name.trim().toLowerCase()));
     expect(lowerNames.size).toBe(CPU_MIIS.length);
 
-    const skills = new Set(CPU_MIIS.map((mii) => mii.skill));
-    expect(skills.size).toBe(CPU_MIIS.length);
-
     for (const mii of CPU_MIIS) {
-      expect(mii.isCpu).toBe(true);
-      expect(mii.skill).toBeGreaterThan(0);
-      expect(mii.skill).toBeLessThanOrEqual(1);
       expect(validateMiiProfile(mii)).toEqual({ valid: true, errors: [] });
     }
   });
@@ -54,8 +44,6 @@ describe('miiCatalog', () => {
   });
 
   it('validates DEFAULT_PLAYER_MII cleanly', () => {
-    expect(DEFAULT_PLAYER_MII.id).toBe('player-mii');
-    expect(DEFAULT_PLAYER_MII.isCpu).toBe(false);
     expect(validateMiiProfile(DEFAULT_PLAYER_MII)).toEqual({ valid: true, errors: [] });
   });
 
@@ -66,10 +54,7 @@ describe('miiCatalog', () => {
 
     const bad = {
       ...DEFAULT_PLAYER_MII,
-      id: '   ',
       name: '   ',
-      isCpu: 'no',
-      skill: Number.NaN,
       height: -0.2,
       build: Number.POSITIVE_INFINITY,
       headShape: 'hexagonal',
@@ -87,7 +72,7 @@ describe('miiCatalog', () => {
     };
     const result = validateMiiProfile(bad);
     expect(result.valid).toBe(false);
-    expect(result.errors.length).toBeGreaterThanOrEqual(15);
+    expect(result.errors.length).toBeGreaterThanOrEqual(12);
 
     const overlong = validateMiiProfile({ ...DEFAULT_PLAYER_MII, name: 'A'.repeat(MII_NAME_MAX_LENGTH + 1) });
     expect(overlong.valid).toBe(false);
@@ -95,10 +80,7 @@ describe('miiCatalog', () => {
 
   it('sanitizeMiiProfile clamps numeric bounds, upgrades legacy V1 profiles, and does not mutate input', () => {
     const legacyInput = {
-      id: 'legacy-1',
       name: '  Ana Clara Silva Extra  ',
-      isCpu: false,
-      skill: 1.8,
       skinTone: '#E0A370',
       hairStyle: 'bob',
       hairColor: '#A83226',
@@ -115,7 +97,6 @@ describe('miiCatalog', () => {
 
     expect(legacyInput).toEqual(snapshot);
     expect(sanitized.name).toBe('Ana Clara Silv');
-    expect(sanitized.skill).toBe(1);
     expect(sanitized.height).toBe(DEFAULT_PLAYER_MII.height);
     expect(sanitized.build).toBe(0);
     expect(sanitized.headShape).toBe(DEFAULT_PLAYER_MII.headShape);
