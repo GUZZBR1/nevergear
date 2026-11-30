@@ -306,7 +306,7 @@ it('shows the auto-upgrade disclosure without requiring hover', async () => {
       root.render(
         <LangProvider>
           <LanguageSwitchButton />
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
