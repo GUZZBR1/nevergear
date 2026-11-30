@@ -5,6 +5,8 @@
   background: #eef1f3;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  /* Arena palette: --ink, --muted and --line share names with the site.css :root variables on
+     purpose, but carry arena-specific values — the two contexts intentionally differ. */
   --ink: #4a525a;
   --muted: #8b949c;
   --line: #c4cbd1;

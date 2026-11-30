@@ -12,6 +12,8 @@
 :root {
   color-scheme: light;
   --paper: #e7f4fb;
+  /* Site palette: --ink, --muted and --line share names with the arena.css .arena variables on
+     purpose, but carry site-specific values — the two contexts intentionally differ. */
   --ink: #05090c;
   --muted: #1f2a32;
   --line: rgba(40, 90, 120, 0.18);
