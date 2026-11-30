@@ -113,6 +113,7 @@ export class SpatialRuntime {
   }
 
   private async initializeContext(context: PerceptionContext, generation: number): Promise<boolean> {
+    if (generation !== this.generation) return false;
     let active: ActiveProvider;
     try {
       if (context === 'hand') {
@@ -144,7 +145,6 @@ export class SpatialRuntime {
           this.preferredDelegate,
         );
       }
-      if (!this.isCurrent(active, generation)) active.client.dispose();
       await initialization;
     } catch (error) {
       if (this.isCurrent(active, generation)) {
@@ -168,10 +168,18 @@ export class SpatialRuntime {
       }
       return false;
     }
-    if (active.context === 'pose') {
-      active.client.beginCapture(this.video, this.poseCallbacks(active, generation));
-    } else {
-      this.startHandCapture(active, generation);
+    try {
+      if (active.context === 'pose') {
+        active.client.beginCapture(this.video, this.poseCallbacks(active, generation));
+      } else {
+        this.startHandCapture(active, generation);
+      }
+    } catch (error) {
+      if (this.isCurrent(active, generation)) {
+        this.disposeActive();
+        this.callbacks.onStatus(context, 'error', error instanceof Error ? error.message : String(error));
+      }
+      return false;
     }
     return true;
   }
