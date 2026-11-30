@@ -72,18 +72,11 @@ describe('buildCore input stability', () => {
 });
 
 describe('workspaceBuildLaunch', () => {
-  it('launches npm through cmd.exe without a shell wrapper on Windows', () => {
-    const launch = workspaceBuildLaunch('/repo', 'win32');
+  it('launches the npm CLI through Node without platform-specific shell parsing', () => {
+    const launch = workspaceBuildLaunch('/repo', '/tools/npm-cli.js');
 
-    expect(launch.command).toBe('cmd.exe');
-    expect(launch.args).toEqual(['/d', '/s', '/c', 'npm.cmd run build:inner --workspace @nevergear/spatial-core']);
-    expect(launch.options.shell).toBe(false);
-  });
-
-  it('launches npm directly on POSIX platforms', () => {
-    const launch = workspaceBuildLaunch('/repo', 'linux');
-
-    expect(launch.command).toBe('npm');
+    expect(launch.command).toBe(process.execPath);
+    expect(launch.args).toEqual(['/tools/npm-cli.js', 'run', 'build:inner', '--workspace', '@nevergear/spatial-core']);
     expect(launch.options.shell).toBe(false);
   });
 });

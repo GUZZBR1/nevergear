@@ -26,13 +26,11 @@ interface WorkspaceBuildLaunch {
   options: SpawnOptions;
 }
 
-export function workspaceBuildLaunch(root: string, platform: NodeJS.Platform = process.platform): WorkspaceBuildLaunch {
-  const windows = platform === 'win32';
+export function workspaceBuildLaunch(root: string, npmExecPath = process.env.npm_execpath): WorkspaceBuildLaunch {
+  if (!npmExecPath) throw new Error('npm_execpath is missing; run the core build through an npm script.');
   return {
-    command: windows ? 'cmd.exe' : 'npm',
-    args: windows
-      ? ['/d', '/s', '/c', 'npm.cmd run build:inner --workspace @nevergear/spatial-core']
-      : ['run', 'build:inner', '--workspace', '@nevergear/spatial-core'],
+    command: process.execPath,
+    args: [npmExecPath, 'run', 'build:inner', '--workspace', '@nevergear/spatial-core'],
     options: { cwd: root, stdio: 'inherit', shell: false },
   };
 }
