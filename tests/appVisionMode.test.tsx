@@ -32,6 +32,8 @@ const captures = vi.hoisted(() => ({
       }
     | undefined,
   onPose: undefined as ((snapshot: PoseSnapshot) => void) | undefined,
+  onStatus: undefined as ((status: string, detail: string) => void) | undefined,
+  poseClient: undefined as { delegate?: string } | undefined,
   gameRenders: 0,
   handBegins: 0,
   handPauses: 0,
@@ -63,11 +65,21 @@ vi.mock('../src/cv/poseClient', () => ({
     static warmVisionAssets(): void {}
     readonly delegate = 'GPU';
     isReady = true;
-    init(callbacks: { onPose(snapshot: PoseSnapshot): void }): Promise<void> {
+    init(callbacks: {
+      onPose(snapshot: PoseSnapshot): void;
+      onStatus(status: string, detail: string): void;
+    }): Promise<void> {
+      captures.poseClient = this;
       captures.onPose = callbacks.onPose;
+      captures.onStatus = callbacks.onStatus;
       return Promise.resolve();
     }
-    beginCapture(): void {
+    beginCapture(
+      _video: HTMLVideoElement,
+      callbacks: { onPose(snapshot: PoseSnapshot): void; onStatus(status: string, detail: string): void },
+    ): void {
+      captures.onPose = callbacks.onPose;
+      captures.onStatus = callbacks.onStatus;
       captures.poseBegins += 1;
     }
     pauseCapture(): void {
@@ -959,6 +971,29 @@ function diagnosticSession() {
       }),
   };
 }
+
+it('keeps diagnostic footage when the active vision provider fails', async () => {
+  const session = diagnosticSession();
+  try {
+    await session.play();
+    await session.feed(1000, 1050);
+
+    // The real client disposes itself before publishing a fatal error, clearing the delegate first.
+    captures.poseClient!.delegate = undefined;
+    await act(async () => {
+      captures.onStatus?.('error', 'Vision worker failed.');
+    });
+
+    expect(session.button('TURN ON CAMERA')).toBeDefined();
+    expect(session.container.textContent).toContain('Vision worker failed.');
+    await session.click('Save footage from before the disconnect (1)');
+    expect(session.download.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount])).toEqual([
+      ['erro', 2],
+    ]);
+  } finally {
+    await session.close();
+  }
+});
 
 it('keeps unsaved footage when the camera disconnects a second time', async () => {
   const session = diagnosticSession();
