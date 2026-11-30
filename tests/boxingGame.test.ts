@@ -355,6 +355,9 @@ describe('BoxingGame before tracking starts', () => {
     run(20);
     expect(state!.boxing).toMatchObject({ playerHp: 100, secondsLeft: 60 });
     expect(state!.banner).toMatchObject({ title: 'CÂMERA', detail: 'Entre no quadro para começar' });
+    game.setLanguage('en');
+    run(0.1);
+    expect(state!.banner).toMatchObject({ title: 'CAMERA', detail: 'Step into frame to start' });
     game.setTracking('TRACKING');
     run(0.1);
     expect(state!.banner?.title).toBe('3');
