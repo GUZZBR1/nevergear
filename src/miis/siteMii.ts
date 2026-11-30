@@ -13,13 +13,12 @@ import {
   savePlayerMii as saveFace,
   DEFAULT_MII_FACE_SPEC,
 } from '../mii/miiSpec';
+import { readStored, writeStored } from '../lib/storage';
 import { DEFAULT_PLAYER_MII, sanitizeMiiProfile, STORAGE_KEY } from './miiCatalog';
 import { type MiiProfile, SHIRT_COLORS } from './miiTypes';
 
 export interface SiteMii {
   readonly name: string;
-  readonly isCpu: boolean;
-  readonly skill: number;
   readonly shirtColor: string;
   readonly height: number;
   readonly build: number;
@@ -42,7 +41,9 @@ const HAIR = {
   sideSweep: 10,
   buzz: 8,
 };
-const BROWS = { classic: 1, arched: 3, thick: 4, flat: 1, raised: 2 };
+// Brow 7 is the short horizontal line: the closest distinct flat look — 2/3/6 are slanted, arched
+// or worried, and 4/5 are the curved brow in other thicknesses.
+const BROWS = { classic: 1, arched: 3, thick: 4, flat: 7, raised: 2 };
 const EYES = { classic: 0, wide: 8, relaxed: 4, wink: 3, sharp: 6, sparkle: 7 };
 const NOSE = { button: 1, straight: 4, wide: 3, pointed: 2 };
 const MOUTH = { smile: 0, grin: 5, neutral: 1, open: 2, smirk: 9, cat: 6 };
@@ -74,8 +75,8 @@ export function faceFromProfile(profile: MiiProfile): MiiFaceSpec {
 }
 
 export function siteMiiFromProfile(profile: MiiProfile): SiteMii {
-  const { name, isCpu, skill, shirtColor, height, build } = profile;
-  return { name, isCpu, skill, shirtColor, height, build, face: faceFromProfile(profile) };
+  const { name, shirtColor, height, build } = profile;
+  return { name, shirtColor, height, build, face: faceFromProfile(profile) };
 }
 
 export function randomSiteMii(current: SiteMii, rng: () => number = Math.random): SiteMii {
@@ -91,22 +92,23 @@ export function randomSiteMii(current: SiteMii, rng: () => number = Math.random)
 export function loadSiteMii(): SiteMii {
   let stored: unknown;
   try {
-    stored = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? 'null');
+    stored = JSON.parse(readStored(STORAGE_KEY) ?? 'null');
   } catch {
     stored = null;
   }
   const { name, shirtColor, height, build } = sanitizeMiiProfile(stored, DEFAULT_PLAYER_MII);
-  return { name, shirtColor, height, build, isCpu: false, skill: 0.5, face: loadFace() };
+  return { name, shirtColor, height, build, face: loadFace() };
 }
 
-export function saveSiteMii(mii: SiteMii): SiteMii {
+/**
+ * Sanitizes and saves both layers, returning the saved Mii and whether it was actually persisted.
+ * Either layer may live on in memory only — the face keeps its own session fallback — so the
+ * caller can say honestly when a save is session-only.
+ */
+export function saveSiteMii(mii: SiteMii): { mii: SiteMii; persisted: boolean } {
   const { name, shirtColor, height, build } = sanitizeMiiProfile(mii, DEFAULT_PLAYER_MII);
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify({ name, shirtColor, height, build }));
-  } catch {
-    // Without storage, this value lasts only for the current visit.
-  }
+  const profilePersisted = writeStored(STORAGE_KEY, JSON.stringify({ name, shirtColor, height, build }));
   const face = normalizeMiiFaceSpec(mii.face);
-  saveFace(face);
-  return { name, shirtColor, height, build, face, isCpu: false, skill: 0.5 };
+  const facePersisted = saveFace(face);
+  return { mii: { name, shirtColor, height, build, face }, persisted: profilePersisted && facePersisted };
 }

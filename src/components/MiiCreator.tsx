@@ -281,12 +281,13 @@ export default function MiiCreator() {
               <input
                 aria-label={tr('Nome', 'Name')}
                 value={draft.name}
+                placeholder={tr('Você', 'You')}
                 maxLength={MII_NAME_MAX_LENGTH}
                 onChange={(event) => change({ name: event.target.value })}
               />
             ) : (
               <button type="button" aria-expanded={false} onClick={() => setOpen(true)}>
-                {draft.name}
+                {draft.name || tr('Você', 'You')}
               </button>
             )}
             <span aria-hidden="true">{open ? '✎' : '▾'}</span>
@@ -317,8 +318,16 @@ export default function MiiCreator() {
                 type="button"
                 className="mii-save"
                 onClick={() => {
-                  setPlayerMii(draft);
-                  setStatus(tr('Kwi salvo neste navegador.', 'Kwi saved in this browser.'));
+                  // The same session-only wording the arena editor shows, so both editors
+                  // describe the same storage reality in the same words.
+                  setStatus(
+                    setPlayerMii(draft)
+                      ? tr('Kwi salvo neste navegador.', 'Kwi saved in this browser.')
+                      : tr(
+                          'Salvo apenas nesta sessão: o armazenamento persistente não está disponível.',
+                          'Saved for this session only: persistent storage is unavailable.',
+                        ),
+                  );
                 }}
               >
                 <span>{tr('Salvar', 'Save')}</span>

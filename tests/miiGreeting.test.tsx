@@ -21,8 +21,6 @@ describe('home Mii welcome', () => {
       shirtColor: '#0088cc',
       height: 0.5,
       build: 0.5,
-      isCpu: false,
-      skill: 0.5,
     });
     const body = model.root.children[0];
     const arm = body.children.filter((child) => child.type === 'Group')[3];

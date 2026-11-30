@@ -246,7 +246,13 @@ function drawBrow(context: CanvasRenderingContext2D, spec: MiiFaceSpec, side: nu
   context.restore();
 }
 
-function drawMouth(context: CanvasRenderingContext2D, spec: MiiFaceSpec): void {
+function shade(hex: number, factor: number): string {
+  const channel = (shift: number) => Math.round(((hex >> shift) & 255) * factor);
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
+}
+
+/** The mouth drawing unit, exported so tests can record exactly what each style draws. */
+export function drawMouth(context: CanvasRenderingContext2D, spec: MiiFaceSpec): void {
   const lip = cssColor(LIP_PALETTE[spec.lipColor]);
   const width = spec.mouthWidth;
   const cx = 50;
@@ -259,21 +265,37 @@ function drawMouth(context: CanvasRenderingContext2D, spec: MiiFaceSpec): void {
   context.lineWidth = 1.9;
 
   if (spec.mouth === 2 || spec.mouth === 8) {
+    // 'Open' parts the lips a little; 'Big' is the same mouth opened wide — wider corners and a
+    // deeper interior, so the teeth band and the tongue grow with it instead of copying it.
+    const wide = spec.mouth === 8 ? 1.14 : 1;
+    const deep = spec.mouth === 8 ? 1.7 : 1;
+    const w = width * wide;
     context.beginPath();
-    context.moveTo(cx - width / 2, cy - curve * 0.16);
-    context.quadraticCurveTo(cx, cy + curve + 5, cx + width / 2, cy - curve * 0.16);
-    context.quadraticCurveTo(cx, cy + curve * 0.35 + 2, cx - width / 2, cy - curve * 0.16);
+    context.moveTo(cx - w / 2, cy - curve * 0.16);
+    context.quadraticCurveTo(cx, cy + curve + 5 * deep, cx + w / 2, cy - curve * 0.16);
+    context.quadraticCurveTo(cx, cy + curve * 0.35 + 2 * deep, cx - w / 2, cy - curve * 0.16);
     context.fillStyle = '#682b31';
     context.fill();
     context.save();
     context.clip();
     context.fillStyle = '#fff';
-    context.fillRect(cx - width * 0.38, cy - 1.4, width * 0.76, 3.2);
+    context.fillRect(cx - w * 0.38, cy - 1.4, w * 0.76, 3.2);
     context.fillStyle = '#d84c5c';
-    ellipsePath(context, cx, cy + curve * 0.35 + 3.2, width * 0.22, 2.8);
+    ellipsePath(context, cx, cy + curve * 0.35 + 3.2 * deep, w * 0.22, spec.mouth === 8 ? 3.5 : 2.8);
     context.fill();
     context.restore();
     context.strokeStyle = lip;
+    context.stroke();
+    return;
+  }
+  if (spec.mouth === 11) {
+    // 'Line' is the mouth reduced to a single thin stroke: no lip volume, no curve — visibly
+    // narrower and darker than the lip-colored neutral line it used to duplicate.
+    context.beginPath();
+    context.moveTo(cx - width / 2, cy);
+    context.lineTo(cx + width / 2, cy);
+    context.strokeStyle = shade(LIP_PALETTE[spec.lipColor], 0.55);
+    context.lineWidth = 1.1;
     context.stroke();
     return;
   }
@@ -308,7 +330,7 @@ function drawMouth(context: CanvasRenderingContext2D, spec: MiiFaceSpec): void {
     return;
   }
   context.beginPath();
-  if (spec.mouth === 1 || spec.mouth === 11) {
+  if (spec.mouth === 1) {
     context.moveTo(cx - width / 2, cy);
     context.lineTo(cx + width / 2, cy);
   } else if (spec.mouth === 3) {

@@ -27,8 +27,6 @@ export interface MiiStage {
   /** Put the models here: dragging turns this group, not the individual Miis. */
   readonly content: THREE.Group;
   render(): void;
-  /** The yaw dragging produced, for owners that animate their content instead. */
-  yaw(): number;
   dispose(): void;
 }
 
@@ -139,7 +137,6 @@ export function createMiiStage(host: HTMLElement, options: MiiStageOptions = {})
     renderer,
     content,
     render,
-    yaw: () => content.rotation.y,
     dispose() {
       window.cancelAnimationFrame(frame);
       observer.disconnect();

@@ -20,10 +20,7 @@ export type MiiFacialHairStyle = 'none' | 'stubble' | 'mustache' | 'goatee' | 'b
 export type MiiGlassesStyle = 'none' | 'round' | 'square' | 'halfRim' | 'sunglasses';
 
 export interface MiiProfile {
-  readonly id: string;
   readonly name: string;
-  readonly isCpu: boolean;
-  readonly skill: number;
   readonly headShape: MiiHeadShape;
   readonly skinTone: string;
   readonly hairStyle: MiiHairStyle;
@@ -41,7 +38,6 @@ export interface MiiProfile {
 }
 
 export const MII_NAME_MAX_LENGTH = 14;
-export const DEFAULT_MII_NAME = 'Você';
 
 export const SKIN_TONES = ['#FDE2C8', '#F4C7A1', '#E0A370', '#B87444', '#7C4828', '#54301A'] as const;
 export const HAIR_COLORS = [
