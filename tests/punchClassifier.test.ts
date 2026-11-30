@@ -3,10 +3,9 @@ import type { PunchMeasurement, PunchTrajectorySample } from '../src/cv/protocol
 import { classifyPunch } from '../src/kinematics/punchClassifier';
 
 /**
- * Fixtures exercise the real classification path: frozen onset-frame coordinates and the
- * self-bracketing shape window. Each point is [timeMs, lateral, vertical, forward, rawElbowCosine]
- * in the frozen frame; the shoulder-relative fields mirror them because rotation is not what
- * these fixtures exercise.
+ * Fixtures exercise the real classification path through the self-bracketing shape window.
+ * Each point is [timeMs, lateral, vertical, forward, rawElbowCosine] in shoulder-relative
+ * body-frame coordinates.
  */
 function sample([time, lateral, vertical, forward, cosine]: readonly [
   number,
@@ -23,7 +22,6 @@ function sample([time, lateral, vertical, forward, cosine]: readonly [
     elbowCosine: cosine,
     rawElbowCosine: cosine,
     confidence: 1,
-    frozen: { lateral, vertical, forward },
   };
 }
 
@@ -130,15 +128,5 @@ describe('classifyPunch', () => {
       ]),
     );
     expect(result.punchKind).toBe('unknown');
-  });
-
-  it('falls back to the shoulder-relative totals when no frozen frame exists', () => {
-    const legacy = measurement([
-      [0, 0, 0.1, 0.2, 0.2],
-      [80, 0.01, 0.08, 0.45, 0.5],
-      [150, 0, 0.05, 0.7, 0.9],
-    ]);
-    for (const point of legacy.samples) delete point.frozen;
-    expect(classifyPunch(legacy).punchKind).toBe('straight');
   });
 });

@@ -3,7 +3,7 @@ import type { Hand, SportActionEvent } from '../cv/protocol';
 import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
-import type { BoxingHudPayload } from '../games/boxing/BoxingGame';
+import type { BoxingHudPayload, BoxingHudState } from '../games/boxing/BoxingGame';
 import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
 import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
@@ -19,16 +19,39 @@ import type { GameHudState as CoreHudState, TennisHudState } from '../games/core
 import { TutorialCue, type TutorialCueState } from './TutorialCue';
 import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudicator';
 
-type GameHudState = CoreHudState & {
-  /** Legacy obstacle-course fields, kept structurally while the unreachable game still exists. */
-  combo?: number;
-  result?: { points: number; ranking: number[]; position?: number };
-  athletics?: AthleticsHudState['athletics'];
-  tennis?: TennisHudState['tennis'];
-  boxing?: BoxingHudPayload;
-};
+type GameHudState = CoreHudState &
+  (
+    | { sport: 'athletics'; athletics?: AthleticsHudState['athletics'] }
+    | { sport: 'tennis'; tennis?: TennisHudState['tennis'] }
+    | { sport: 'boxing'; boxing?: BoxingHudPayload }
+  );
+
+function coreEnvelope<S extends Sport>(sport: S, state: CoreHudState): CoreHudState & { sport: S } {
+  return {
+    sport,
+    score: state.score,
+    label: state.label,
+    speed01: state.speed01,
+    status: state.status,
+    feedback: state.feedback,
+    banner: state.banner,
+    learn: state.learn,
+    notice: state.notice,
+  };
+}
+
+function emptyHud(sport: Sport, status: string): GameHudState {
+  const base = { score: 0, label: '00000', speed01: 0, status };
+  switch (sport) {
+    case 'athletics':
+      return { ...base, sport };
+    case 'tennis':
+      return { ...base, sport };
+    case 'boxing':
+      return { ...base, sport };
+  }
+}
 import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
-import { forwardKeyDown } from './keys';
 import { useLang, type Lang } from '../i18n';
 import { onReducedMotionChange, prefersReducedMotion } from '../lib/motionPreference';
 import { placeLabel } from '../gameText';
@@ -50,16 +73,13 @@ function gameErrorMessage(error: unknown, language: Lang): string {
   return GAME_ERROR_TEXT[error.message]?.[language] ?? error.message;
 }
 
-export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
+export type Sport = 'athletics' | 'tennis' | 'boxing';
 export interface GameEngineHandle {
   onAction(event: SportActionEvent): void;
-  /** Only the legacy obstacle course takes keys. */
-  onKey?(key: string): void;
   getTennisSwingDiagnostics?(): SwingAdjudicationDiagnostics;
   setLanguage?(lang: Lang): void;
   setTracking?(tracking: string): void;
   setPoseTracking?(tracking: string, atMs: number): void;
-  setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
   setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
@@ -196,13 +216,10 @@ function GameRun({
   languageRef.current = lang;
   const ironActive = Boolean(ironMan);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [hud, setHud] = useState<GameHudState>(() => ({
-    score: 0,
-    label: '00000',
-    speed01: 0,
-    status: tr('Pronto para jogar', 'Ready to play'),
-  }));
-  const athletics = hud.athletics;
+  const [hud, setHud] = useState<GameHudState>(() => emptyHud(sport, tr('Pronto para jogar', 'Ready to play')));
+  const athletics = hud.sport === 'athletics' ? hud.athletics : undefined;
+  const tennis = hud.sport === 'tennis' ? hud.tennis : undefined;
+  const boxing = hud.sport === 'boxing' ? hud.boxing : undefined;
   const hudRef = useRef(setHud);
   hudRef.current = setHud;
   const engineRef = useRef<GameEngineHandle | null>(null);
@@ -218,8 +235,7 @@ function GameRun({
   }, [tracking]);
 
   // The 100 m asks for a new run with the body: both hands held up.
-  const restartByBody =
-    Math.max(athletics?.finished?.restart01 ?? 0, hud.tennis?.winner ? hud.tennis.restart01 : 0) >= 1;
+  const restartByBody = Math.max(athletics?.finished?.restart01 ?? 0, tennis?.winner ? tennis.restart01 : 0) >= 1;
   const restartRef = useRef(onRestart);
   restartRef.current = onRestart;
   useEffect(() => {
@@ -227,7 +243,7 @@ function GameRun({
   }, [restartByBody, ironMan]);
 
   // Same rules as playing again: only after the result has been seen, and from arms that were down.
-  const over = Boolean(athletics?.finished || hud.tennis?.winner);
+  const over = Boolean(athletics?.finished || tennis?.winner);
   const checkpoint = checkpointKey(hud);
   const lastCheckpointRef = useRef('');
   const checkpointRef = useRef(onCheckpoint);
@@ -292,18 +308,18 @@ function GameRun({
           sport: 'athletics',
           detail: `${athletics?.finished.detail} · ${placeLabel(athletics?.finished.standings.findIndex((runner) => runner.you) + 1, lang)}`,
         }
-      : sport === 'tennis' && hud.tennis?.winner
+      : sport === 'tennis' && tennis?.winner
         ? {
             sport: 'tennis',
-            detail: `${hud.tennis.winner === 'player' ? tr('Vitória', 'Win') : tr('Derrota', 'Loss')} · ${hud.tennis.games.player} × ${hud.tennis.games.opponent} ${tr('games', 'games')}`,
+            detail: `${tennis.winner === 'player' ? tr('Vitória', 'Win') : tr('Derrota', 'Loss')} · ${tennis.games.player} × ${tennis.games.opponent} ${tr('games', 'games')}`,
           }
-        : sport === 'boxing' && hud.boxing?.winner
+        : sport === 'boxing' && boxing?.winner
           ? {
               sport: 'boxing',
               detail:
-                hud.boxing.winner === 'player'
+                boxing.winner === 'player'
                   ? tr('Vitória', 'Win')
-                  : hud.boxing.winner === 'draw'
+                  : boxing.winner === 'draw'
                     ? tr('Empate', 'Draw')
                     : tr('Derrota', 'Loss'),
             }
@@ -372,58 +388,50 @@ function GameRun({
     if (!canvasRef.current) return;
     let game: GameEngineHandle | undefined;
     let disposed = false;
-    const keydown = (event: KeyboardEvent) => {
-      if (
-        !game?.onKey ||
-        event.defaultPrevented ||
-        (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a'))
-      )
-        return;
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.preventDefault();
-      if (!forwardKeyDown(event.key, event.repeat)) return;
-      void audio?.unlock();
-      game.onKey(event.key);
-    };
-    window.addEventListener('keydown', keydown);
     const mount = async () => {
       try {
         const canvas = canvasRef.current;
         if (disposed || !canvas) return;
-        const updateHud = (state: GameHudState) => hudRef.current(state);
         const language = languageRef.current;
-        const engine: GameEngineHandle =
-          sport === 'track'
-            ? new (await import('../games/track/TrackGame')).TrackGame(canvas, updateHud, language)
-            : sport === 'athletics'
-              ? new (await import('../games/athletics/AthleticsGame')).AthleticsGame(
-                  canvas,
-                  updateHud,
-                  audio,
-                  goal,
-                  language,
-                )
-              : sport === 'tennis'
-                ? new (await import('../games/tennis/TennisGame')).TennisGame(canvas, updateHud, audio, {
-                    tutorial: tutorialRef.current,
-                    language,
-                    initialRacketHand: racketHandRef.current,
-                    onRacketHand: (hand) => racketHandCallbackRef.current?.(hand),
-                    onStrokeTravel: (travel) => travelRef.current?.(travel),
-                  })
-                : new (await import('../games/boxing/BoxingGame')).BoxingGame(canvas, updateHud, audio, undefined, {
-                    mode: boxingMode,
-                    language,
-                    holdResult: ironActive,
-                    opponent: boxingOpponent,
-                    motionRng: Math.random,
-                    initialLeadHand: initialLeadHandRef.current,
-                    onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
-                    onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
-                    onTutorialDone: () => boxingModeRef.current('fight'),
-                    onDiagnosticEvent: boxingDiagnosticsEnabledRef.current
-                      ? (event) => boxingDiagnosticRef.current?.(event)
-                      : undefined,
-                  });
+        let engine: GameEngineHandle;
+        if (sport === 'athletics') {
+          const updateHud = (state: AthleticsHudState) =>
+            hudRef.current({ ...coreEnvelope('athletics', state), athletics: state.athletics });
+          engine = new (await import('../games/athletics/AthleticsGame')).AthleticsGame(
+            canvas,
+            updateHud,
+            audio,
+            goal,
+            language,
+          );
+        } else if (sport === 'tennis') {
+          const updateHud = (state: TennisHudState) =>
+            hudRef.current({ ...coreEnvelope('tennis', state), tennis: state.tennis });
+          engine = new (await import('../games/tennis/TennisGame')).TennisGame(canvas, updateHud, audio, {
+            tutorial: tutorialRef.current,
+            language,
+            initialRacketHand: racketHandRef.current,
+            onRacketHand: (hand) => racketHandCallbackRef.current?.(hand),
+            onStrokeTravel: (travel) => travelRef.current?.(travel),
+          });
+        } else {
+          const updateHud = (state: BoxingHudState) =>
+            hudRef.current({ ...coreEnvelope('boxing', state), boxing: state.boxing });
+          engine = new (await import('../games/boxing/BoxingGame')).BoxingGame(canvas, updateHud, audio, undefined, {
+            mode: boxingMode,
+            language,
+            holdResult: ironActive,
+            opponent: boxingOpponent,
+            motionRng: Math.random,
+            initialLeadHand: initialLeadHandRef.current,
+            onLeadHand: (hand) => leadHandCallbackRef.current?.(hand),
+            onPunchTravel: (travel, hand) => punchTravelRef.current?.(travel, hand),
+            onTutorialDone: () => boxingModeRef.current('fight'),
+            onDiagnosticEvent: boxingDiagnosticsEnabledRef.current
+              ? (event) => boxingDiagnosticRef.current?.(event)
+              : undefined,
+          });
+        }
         engine.setLanguage?.(languageRef.current);
         if (disposed) {
           engine.dispose();
@@ -435,24 +443,22 @@ function GameRun({
         engine.setReducedMotion?.(prefersReducedMotion());
         onEngine(engine);
       } catch (error) {
-        if (!disposed)
-          hudRef.current({ score: 0, label: '—', speed01: 0, status: gameErrorMessage(error, languageRef.current) });
+        if (!disposed) hudRef.current({ ...emptyHud(sport, gameErrorMessage(error, languageRef.current)), label: '—' });
       }
     };
     void mount();
     return () => {
       disposed = true;
-      window.removeEventListener('keydown', keydown);
       game?.dispose();
       engineRef.current = null;
       onEngine(null);
     };
   }, [sport, onEngine, audio, goal, boxingMode, boxingOpponent, ironActive]);
 
-  const boxingControls = hud.boxing?.training
-    ? BOXING_TRAINING_CONTROLS[hud.boxing.training.kind][lang]
+  const boxingControls = boxing?.training
+    ? BOXING_TRAINING_CONTROLS[boxing.training.kind][lang]
     : HUD_TEXT.boxing.controls[lang];
-  const boxingImpact = sport === 'boxing' ? hud.boxing?.impact : undefined;
+  const boxingImpact = sport === 'boxing' ? boxing?.impact : undefined;
 
   const endActions = (again: string) => (
     <div className="game-over-actions">
@@ -469,7 +475,7 @@ function GameRun({
 
   return (
     <div
-      className={`game-viewport ${sport}${hud.learn ? ' is-learning' : ''}${athletics?.framing ? ' is-framing' : ''}${sport === 'boxing' && hud.boxing?.counterActive ? ' is-counter' : ''}`}
+      className={`game-viewport ${sport}${hud.learn ? ' is-learning' : ''}${athletics?.framing ? ' is-framing' : ''}${sport === 'boxing' && boxing?.counterActive ? ' is-counter' : ''}`}
     >
       <canvas ref={canvasRef} />
       {boxingImpact && (
@@ -480,11 +486,10 @@ function GameRun({
           style={{ '--impact-strength': boxingImpact.strength01 } as CSSProperties}
         />
       )}
-      {sport === 'boxing' &&
-        hud.boxing &&
-        hud.boxing.playerHp > 0 &&
-        hud.boxing.playerHp <= hud.boxing.maxHp * 0.25 && <div className="boxing-low-hp" aria-hidden="true" />}
-      {hud.tennis ? (
+      {sport === 'boxing' && boxing && boxing.playerHp > 0 && boxing.playerHp <= boxing.maxHp * 0.25 && (
+        <div className="boxing-low-hp" aria-hidden="true" />
+      )}
+      {tennis ? (
         <table className="tennis-score" aria-label={tr('Placar do tênis', 'Tennis score')}>
           <thead>
             <tr>
@@ -498,33 +503,30 @@ function GameRun({
               <tr key={side}>
                 <th scope="row">
                   {side === 'player' ? tr('Você', 'You') : tr('Adversário', 'Opponent')}
-                  {hud.tennis?.server === side && (
+                  {tennis?.server === side && (
                     <span
                       className="tennis-server"
                       role="img"
-                      aria-label={
-                        hud.tennis.secondServe ? tr('Segundo saque', 'Second serve') : tr('Sacando', 'Serving')
-                      }
+                      aria-label={tennis.secondServe ? tr('Segundo saque', 'Second serve') : tr('Sacando', 'Serving')}
                     >
                       ●
                     </span>
                   )}
                 </th>
-                <td>{hud.tennis?.games[side]}</td>
-                <td>{hud.tennis?.points[side]}</td>
+                <td>{tennis?.games[side]}</td>
+                <td>{tennis?.points[side]}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : sport === 'boxing' ? (
-        hud.boxing && <BoxingHud {...hud.boxing} />
+        boxing && <BoxingHud {...boxing} />
       ) : (
         sport !== 'tennis' && (
           <div className="game-hud">
             <div>
               <span>{HUD_TEXT[sport].score[lang]}</span>
               <strong>{hud.label}</strong>
-              {(hud.combo ?? 0) > 1 && <em>COMBO {hud.combo}</em>}
             </div>
             <div className="game-speed">
               <span>{HUD_TEXT[sport].speed[lang]}</span>
@@ -533,23 +535,23 @@ function GameRun({
           </div>
         )
       )}
-      {hud.tennis?.winner && !ironMan && (
+      {tennis?.winner && !ironMan && (
         <section className="game-over tennis-result" aria-label={tr('Resultado da partida', 'Match result')}>
           <h2>
-            {hud.tennis.winner === 'player' ? tr('Você venceu!', 'You win!') : tr('Adversário venceu', 'Opponent wins')}
+            {tennis.winner === 'player' ? tr('Você venceu!', 'You win!') : tr('Adversário venceu', 'Opponent wins')}
           </h2>
           <p>
-            {hud.tennis.games.player} × {hud.tennis.games.opponent} {tr('games', 'games')}
+            {tennis.games.player} × {tennis.games.opponent} {tr('games', 'games')}
           </p>
           {endActions(tr('Jogar de novo', 'Play again'))}
           <div className="restart-gesture">
-            <b style={{ width: `${hud.tennis.restart01 * 100}%` }} />
+            <b style={{ width: `${tennis.restart01 * 100}%` }} />
             <span>{tr('Levante as duas mãos para jogar de novo', 'Raise both hands to play again')}</span>
           </div>
           {leaveBar}
         </section>
       )}
-      {sport === 'boxing' && !ironMan && hud.boxing?.selectionOpen && (
+      {sport === 'boxing' && !ironMan && boxing?.selectionOpen && (
         <fieldset className="game-goals boxing-setup" aria-label={tr('Configuração do boxe', 'Boxing settings')}>
           <div className="boxing-select-row">
             <span>{tr('MODO', 'MODE')}</span>
@@ -708,28 +710,6 @@ function GameRun({
             {countdown} s
           </p>
         </section>
-      )}
-      {hud.result && (
-        <div className="game-over" role="dialog" aria-label={tr('Fim de corrida', 'Run over')}>
-          <h2>{tr('Você perdeu!', 'You lost!')}</h2>
-          <p>
-            {tr('Sua melhor marca nesta corrida:', 'Your best score this run:')} <strong>{hud.result.points}</strong>{' '}
-            {tr('pontos', 'points')}
-          </p>
-          <h3>{tr('Seu ranking', 'Your ranking')}</h3>
-          <ol>
-            {hud.result.ranking.map((points, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the place is the row's identity and scores may repeat
-              <li key={index} className={hud.result?.position === index + 1 ? 'current' : ''}>
-                <span>{placeLabel(index + 1, lang)}</span>
-                <span>{points}</span>
-              </li>
-            ))}
-          </ol>
-          <button type="button" ref={(button) => button?.focus()} onClick={onRestart}>
-            {tr('Jogar de novo', 'Play again')}
-          </button>
-        </div>
       )}
       <div className="game-ready">
         <i className={tracking.startsWith('TRACKING') ? 'ready' : ''} />

@@ -143,9 +143,13 @@ export async function downloadRecording(
   photos: readonly Photo[] = [],
 ): Promise<void> {
   const text = await serializeRecording(recorder, delegate, photos);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.href = url;
   link.download = `${prefix}-${delegate}-${Date.now()}.json`;
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(link.href);
+  link.remove();
+  // The click only schedules the download; revoking in the same task cancels it in Firefox/Safari.
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }

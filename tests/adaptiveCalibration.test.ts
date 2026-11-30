@@ -30,7 +30,6 @@ describe('adaptive calibration', () => {
     const profile = feed(calibrator, frames);
     expect(profile).toBeDefined();
     expect(profile!.world.shoulderWidth).toBeCloseTo(0.4, 2);
-    expect(profile!.world.readyWristLocal).toBeUndefined();
   });
 
   it('publishes a valid calibration profile even when hips [23, 24] are completely outside a close webcam frame', () => {
@@ -175,55 +174,5 @@ describe('adaptive calibration', () => {
     const swingFrame = pose(1335, { wristLateral: -0.3 });
     const swingEvents = swingPipeline.update(swingFrame, swingCalibrator.update(swingFrame, 0)).events;
     expect(swingEvents.some((event) => event.type === 'swing-start')).toBe(true);
-  });
-
-  it('keeps publishing wrist references while the neutral center is starved off-center', () => {
-    // Regression: a tennis player standing off-center provides no near-center posture evidence,
-    // but scale and wrist learning must not freeze with the center — only the center freezes.
-    // The wrists stay hidden until the rolling window has fully aged out the centered bootstrap,
-    // so the reference can only mature while the center is genuinely starved.
-    const calibrator = new AdaptiveCalibrator();
-    let profile: CalibrationProfile | undefined;
-    for (let time = 0; time <= 1000; time += 35) {
-      profile = calibrator.update(pose(time, { hiddenLandmarks: [15, 16] }), 0) ?? profile;
-    }
-    for (let time = 1035; time <= 9100; time += 35) {
-      profile = calibrator.update(pose(time, { shiftUserRightSw: 0.3, hiddenLandmarks: [15, 16] }), 1) ?? profile;
-    }
-    expect(profile!.world.readyWristLocal?.right).toBeUndefined(); // no wrist evidence yet at all
-
-    for (let time = 9135; time <= 12500; time += 35) {
-      profile = calibrator.update(pose(time, { shiftUserRightSw: 0.3 }), 1) ?? profile;
-    }
-    expect(profile!.world.readyWristLocal?.right).toBeDefined(); // learned despite the starved center
-    expect(profile!.image.shoulderCenterX0).toBeCloseTo(0.5, 2); // while the center stays frozen
-  });
-
-  it('does not infer a wrist reference from one short dwell', () => {
-    const calibrator = new AdaptiveCalibrator();
-    const frames = [];
-    for (let time = 0; time <= 1200; time += 35) frames.push(pose(time));
-    const profile = feed(calibrator, frames);
-
-    expect(profile).toBeDefined();
-    expect(profile!.world.readyWristLocal?.right).toBeUndefined();
-  });
-
-  it('learns a wrist reference only after a low-speed position recurs', () => {
-    const calibrator = new AdaptiveCalibrator();
-    let profile: CalibrationProfile | undefined;
-    for (let time = 0; time <= 1000; time += 35) profile = calibrator.update(pose(time), 0) ?? profile;
-    expect(profile?.world.readyWristLocal?.right).toBeUndefined();
-
-    // A fast lateral rally creates a gap in the low-speed evidence; returning to the same
-    // position later forms a recurrent cluster instead of treating the swing finish as neutral.
-    for (let time = 1035; time <= 1500; time += 35) {
-      const lateral = 0.35 * Math.sin((time - 1035) / 55);
-      profile = calibrator.update(pose(time, { wristLateral: lateral }), 0) ?? profile;
-    }
-    for (let time = 1535; time <= 3200; time += 35) profile = calibrator.update(pose(time), 0) ?? profile;
-
-    expect(profile?.world.readyWristLocal?.right).toBeDefined();
-    expect(profile!.world.readyWristLocal!.right!.y).toBeCloseTo(-1.25, 1);
   });
 });

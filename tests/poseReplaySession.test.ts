@@ -149,6 +149,61 @@ describe('pose replay worker session', () => {
     expect(() => session.assertSingleConfigurationRun()).not.toThrow();
   });
 
+  it('attributes the transition frame to its producing delegate despite the fallback-first ordering', async () => {
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const worker = new FakeWorker();
+    const session = new PoseWorkerSession(worker as unknown as Worker, 'GPU');
+    const initialization = session.initialize('/wasm', '/pose-full.task', '/pose-lite.task');
+    worker.emit({ type: 'READY', delegate: 'GPU' });
+    await initialization;
+
+    const emitSample = async (
+      timestampMs: number,
+      reply: (frame: { requestId: number; captureEpoch: number }) => void,
+    ) => {
+      const sample = session.detect({ close: vi.fn() } as unknown as ImageBitmap, timestampMs);
+      const frame = worker.messages.filter((message) => message.type === 'FRAME').at(-1);
+      if (frame?.type !== 'FRAME') throw new Error('Expected a frame request.');
+      reply(frame);
+      await expect(sample).resolves.toBeDefined();
+    };
+    const poseReply = (
+      frame: { requestId: number; captureEpoch: number },
+      timestampMs: number,
+      delegate?: 'GPU' | 'CPU',
+    ) => ({
+      type: 'POSE' as const,
+      requestId: frame.requestId,
+      captureEpoch: frame.captureEpoch,
+      timestampMs,
+      landmarks: [],
+      worldLandmarks: [],
+      frameWidth: 640,
+      frameHeight: 360,
+      ...(delegate ? { delegate } : {}),
+    });
+
+    for (const timestampMs of [0, 33, 66, 100]) {
+      await emitSample(timestampMs, (frame) => worker.emit(poseReply(frame, timestampMs, 'GPU')));
+    }
+
+    // The real latency-fallback ordering: the FALLBACK notice is posted as soon as the CPU delegate
+    // is warm, and only then does the transition frame's already-computed GPU result follow.
+    await emitSample(133, (frame) => {
+      worker.emit({ type: 'FALLBACK', from: 'GPU', to: 'CPU', reason: 'GPU slow' });
+      worker.emit(poseReply(frame, 133, 'GPU'));
+    });
+
+    expect(session.delegate).toBe('CPU');
+    expect(session.sampledDelegate).toBe('GPU');
+    expect(session.hasMixedConfigurationSamples).toBe(false);
+    expect(() => session.assertSingleConfigurationRun()).not.toThrow();
+
+    await emitSample(166, (frame) => worker.emit(poseReply(frame, 166, 'CPU')));
+    expect(session.hasMixedConfigurationSamples).toBe(true);
+    expect(() => session.assertSingleConfigurationRun()).toThrow(/mixed-configuration replay/);
+  });
+
   it('rejects a frame when CPU inference fails after fallback', async () => {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     const worker = new FakeWorker();

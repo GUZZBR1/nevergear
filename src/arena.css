@@ -5,6 +5,8 @@
   background: #eef1f3;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  /* Arena palette: --ink, --muted and --line share names with the site.css :root variables on
+     purpose, but carry arena-specific values — the two contexts intentionally differ. */
   --ink: #4a525a;
   --muted: #8b949c;
   --line: #c4cbd1;
@@ -333,8 +335,7 @@
     animation: none;
     --accent: var(--blue);
   }
-  .menu.game-lobby.athletics,
-  .menu.game-lobby.track {
+  .menu.game-lobby.athletics {
     --accent: #ee8a63;
   }
   .menu.game-lobby.tennis {
@@ -905,14 +906,11 @@
     font-weight: 800;
     text-shadow: 0 2px 8px #000a;
     opacity: 0;
-    animation: track-pop 0.9s ease-out;
-  }
-  .game-feedback.coin span {
-    color: #ffe066;
+    animation: feedback-pop 0.9s ease-out;
   }
   .game-feedback.hit,
   .game-feedback.bad {
-    animation: track-flash 0.4s ease-out;
+    animation: feedback-flash 0.4s ease-out;
   }
   .game-feedback.hit span,
   .game-feedback.bad span {
@@ -1293,30 +1291,6 @@
     }
     .skip-pill {
       padding-left: 6px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .learn-ring,
-    .game-banner[class*="tone-"],
-    .game-viewport .game-banner.is-done {
-      animation: none;
-    }
-    /* A still pose and its path; the doubled class outranks the per-movement and per-state rules. */
-    .cue-frame.cue-frame,
-    .cue-frame.cue-frame .tutorial-cue * {
-      animation: none;
-      transition: none;
-    }
-    .cue-frame .tutorial-cue :is(.cue-echo-1, .cue-echo-2) {
-      display: none;
-    }
-    .cue-frame.cue-frame .tutorial-cue .cue-move {
-      transform: var(--from);
-    }
-    .tutorial-cue,
-    .approach-ring,
-    .skip-pill > b {
-      transition: none;
     }
   }
   .learn-ring span {
@@ -1976,7 +1950,10 @@
     text-align: center;
   }
 
-  /* Mii editor. */
+  /* Mii editor. The arena and site editors share .mii-* class names but style them independently
+     on purpose — the site rules in site.css are scoped under .mii-creator, which this markup never
+     uses, and the .arena nesting here keeps these rules off the site editor even when both sheets
+     are loaded. */
   /* Keep clear of the camera PiP (--pip-w width + 14px margin + 14px breathing room) without raising z-index. */
   .nevergear-mii-button {
     position: absolute;
@@ -2229,28 +2206,6 @@
     clip-path: inset(0 0 0 50%);
     --open: 50%;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .menu {
-      animation: none;
-    }
-    .nevergear-btn,
-    .channel {
-      transition: none;
-    }
-    .hand-body {
-      transition: none;
-    }
-    .hand-cursor.searching .track,
-    .hand-cursor.syncing .track,
-    .hand-pulse,
-    .hand-cursor.rotating .hand-ring .fill,
-    .hand-cursor.braking .hand-ring .fill {
-      animation: none;
-    }
-    .hand-flash {
-      animation-name: hand-flash-still;
-    }
-  }
 }
 @keyframes menu-in {
   from {
@@ -2355,19 +2310,13 @@
   transform: translateY(-1px);
   transition-duration: 0.12s;
 }
-@media (prefers-reduced-motion: reduce) {
-  .arena-page .arena-exit,
-  .arena-page .arena-exit::before {
-    transition: none;
-  }
-}
 @keyframes nevergear-open {
   to {
     transform: translateX(var(--open));
   }
 }
 
-@keyframes track-pop {
+@keyframes feedback-pop {
   0% {
     opacity: 0;
     transform: translateY(12px) scale(0.8);
@@ -2384,7 +2333,7 @@
     transform: translateY(-18px);
   }
 }
-@keyframes track-flash {
+@keyframes feedback-flash {
   from {
     background: #fa626266;
   }
@@ -2581,11 +2530,6 @@
   box-shadow: inset 0 0 48px rgba(180, 15, 15, 0.55);
   animation: boxing-impact-taken 0.34s ease-out forwards;
 }
-@media (prefers-reduced-motion: reduce) {
-  .boxing-impact-vignette.taken {
-    animation-name: boxing-impact-pulse;
-  }
-}
 /* Speed lines at the edges on heavy hits, counters and KOs */
 .boxing-impact-vignette.heavy::after {
   content: "";
@@ -2630,29 +2574,6 @@
     opacity: 1;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .game-viewport.is-counter::after {
-    animation: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .boxing-impact-vignette.heavy::after {
-    content: none;
-  }
-  .boxing-low-hp {
-    animation: none;
-    opacity: 0.6;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .arena .lobby-backdrop,
-  .arena .lobby-title,
-  .arena .lobby-card,
-  .arena .lobby-actions {
-    animation: none;
-  }
-}
 
 @keyframes screen-out {
   from {
@@ -2679,5 +2600,75 @@
 @media (max-width: 640px) {
   .arena .channel.sports {
     font-size: 3.4vw;
+  }
+}
+/* All reduced-motion overrides in one block, after every base rule they cancel: cascade order decides
+   ties at equal specificity. Selectors with an explicit .arena prefix were flattened out of the nested
+   .arena scope above; the written-out prefix matches the nesting exactly. */
+@media (prefers-reduced-motion: reduce) {
+  .arena .learn-ring,
+  .arena .game-banner[class*="tone-"],
+  .arena .game-viewport .game-banner.is-done {
+    animation: none;
+  }
+  /* A still pose and its path; the doubled class outranks the per-movement and per-state rules. */
+  .arena .cue-frame.cue-frame,
+  .arena .cue-frame.cue-frame .tutorial-cue * {
+    animation: none;
+    transition: none;
+  }
+  .arena .cue-frame .tutorial-cue :is(.cue-echo-1, .cue-echo-2) {
+    display: none;
+  }
+  .arena .cue-frame.cue-frame .tutorial-cue .cue-move {
+    transform: var(--from);
+  }
+  .arena .tutorial-cue,
+  .arena .approach-ring,
+  .arena .skip-pill > b {
+    transition: none;
+  }
+  .arena .menu {
+    animation: none;
+  }
+  .arena .nevergear-btn,
+  .arena .channel {
+    transition: none;
+  }
+  .arena .hand-body {
+    transition: none;
+  }
+  .arena .hand-cursor.searching .track,
+  .arena .hand-cursor.syncing .track,
+  .arena .hand-pulse,
+  .arena .hand-cursor.rotating .hand-ring .fill,
+  .arena .hand-cursor.braking .hand-ring .fill {
+    animation: none;
+  }
+  .arena .hand-flash {
+    animation-name: hand-flash-still;
+  }
+  .arena-page .arena-exit,
+  .arena-page .arena-exit::before {
+    transition: none;
+  }
+  .boxing-impact-vignette.taken {
+    animation-name: boxing-impact-pulse;
+  }
+  .game-viewport.is-counter::after {
+    animation: none;
+  }
+  .boxing-impact-vignette.heavy::after {
+    content: none;
+  }
+  .boxing-low-hp {
+    animation: none;
+    opacity: 0.6;
+  }
+  .arena .lobby-backdrop,
+  .arena .lobby-title,
+  .arena .lobby-card,
+  .arena .lobby-actions {
+    animation: none;
   }
 }

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { WalkDetector } from '../src/kinematics/walk';
-import { gaitFor } from '../src/games/track/gait';
 import { calibration, pose } from './fixtures/syntheticPose';
+
+type Gait = 'idle' | 'walk' | 'run';
+
+// On the CadenceTracker scale these are about 138 steps/min to start running and 130 to drop back.
+function gaitFor(speed01: number, previous: Gait): Gait {
+  if (speed01 <= 0.02) return 'idle';
+  return speed01 >= (previous === 'run' ? 0.5 : 0.55) ? 'run' : 'walk';
+}
 
 function drive(frame: (time: number) => ReturnType<typeof pose>, until = 6000) {
   const pipeline = new ActionPipeline();

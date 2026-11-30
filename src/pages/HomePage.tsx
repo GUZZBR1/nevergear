@@ -7,13 +7,8 @@ import { useLang } from '../i18n';
 // Time each card stays highlighted (as on hover) before advancing to the next one.
 const HIGHLIGHT_MS = 7000;
 
-const PENDING_SUFFIX = ' · pedido';
-
 export default function HomePage() {
   const { tr } = useLang();
-  // Patent dates such as "1903 · filed" are rearranged for the English label; other dates stay as written.
-  const yearLabel = (year: string) =>
-    year.endsWith(PENDING_SUFFIX) ? tr(year, `filed ${year.slice(0, -PENDING_SUFFIX.length)}`) : year;
   const [active, setActive] = useState(-1);
   useEffect(() => {
     // With reduced motion enabled, do not highlight cards automatically; only hover responds.
@@ -56,8 +51,8 @@ export default function HomePage() {
             rel="noreferrer"
             style={{ '--i': index } as React.CSSProperties}
             aria-label={tr(
-              `${drawing.title.pt}, por ${drawing.artist.pt}, ${yearLabel(drawing.year)}. Abrir fonte.`,
-              `${drawing.title.en}, by ${drawing.artist.en}, ${yearLabel(drawing.year)}. Open source.`,
+              `${drawing.title.pt}, por ${drawing.artist.pt}, ${drawing.year}. Abrir fonte.`,
+              `${drawing.title.en}, by ${drawing.artist.en}, ${drawing.year}. Open source.`,
             )}
           >
             <span className="archive-art-surface">
@@ -70,7 +65,7 @@ export default function HomePage() {
               <span className="archive-work">
                 <span className="archive-title">{tr(drawing.title.pt, drawing.title.en)}</span>
                 <span className="archive-credit">
-                  {tr(drawing.artist.pt, drawing.artist.en)} · {yearLabel(drawing.year)}
+                  {tr(drawing.artist.pt, drawing.artist.en)} · {drawing.year}
                 </span>
               </span>
               <span className="archive-source" aria-hidden="true">

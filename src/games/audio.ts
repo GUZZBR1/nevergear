@@ -21,16 +21,19 @@ export class ProceduralAudio {
   /** Long enough for the longest cue (a 1.2 s crowd swell) plus the start offset. */
   private readonly noiseLengthS = 2;
 
-  async unlock(): Promise<void> {
+  /** Resolves to whether the context ended up running, so a caller without user activation can retry later. */
+  async unlock(): Promise<boolean> {
     try {
       if (!this.context) this.context = new AudioContext();
       if (this.context.state === 'suspended') await this.context.resume();
+      return this.context.state === 'running';
     } catch {
       // A context whose resume() rejected is still alive (and still counts against the
       // browser's AudioContext limit) — close it before dropping the reference, or it
       // leaks with no handle left to dispose it.
       void this.context?.close();
       this.context = undefined;
+      return false;
     }
   }
 
@@ -85,10 +88,6 @@ export class ProceduralAudio {
         delay: Math.random() * 1.4,
       });
     }
-  }
-
-  jump(): void {
-    this.hit(0.25);
   }
 
   step(side: 'left' | 'right'): void {

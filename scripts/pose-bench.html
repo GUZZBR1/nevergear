@@ -71,13 +71,15 @@ async function bench(delegate, canvas, label) {
   });
   if (!ready) { worker.terminate(); return out; }
 
+  let nextRequestId = 1;
   for (let i = 0; i < WARMUP + FRAMES; i++) {
     const tb = performance.now();
     const bitmap = await createImageBitmap(canvas);
     const bitmapMs = performance.now() - tb;
     const ts = Math.max(performance.now(), lastTs + 0.01); lastTs = ts;
     const t0 = performance.now();
-    worker.postMessage({ type: 'FRAME', timestampMs: ts, bitmap }, [bitmap]);
+    const requestId = nextRequestId++;
+    worker.postMessage({ type: 'FRAME', timestampMs: ts, bitmap, requestId, captureEpoch: 1 }, [bitmap]);
     const res = await new Promise((resolve) => {
       const to = setTimeout(() => resolve({ type: 'TIMEOUT' }), 15_000);
       worker.onmessage = (e) => {

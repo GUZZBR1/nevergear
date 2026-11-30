@@ -84,7 +84,7 @@ describe('placeLabel', () => {
 
 describe('HUD_TEXT', () => {
   it('has non-empty bilingual score, speed and controls for every sport', () => {
-    for (const sport of ['track', 'athletics', 'tennis', 'boxing'] as const) {
+    for (const sport of ['athletics', 'tennis', 'boxing'] as const) {
       for (const field of ['score', 'speed', 'controls'] as const) {
         const text = HUD_TEXT[sport][field];
         expect(text.pt.length, `${sport}.${field}.pt`).toBeGreaterThan(0);

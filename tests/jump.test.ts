@@ -4,13 +4,15 @@ import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
 // Image units for the fixture's 0.14-wide shoulders in a 16:9 frame: one shoulder width of rise.
 const WIDTH = 0.14 * (1280 / 720);
+/** Room above the nose for a real jump: the default fixture starts with the head near the frame top. */
+const TORSO_DOWN = 0.15;
 
 function drive(riseSw: (time: number) => number, until = 8000, hipsHidden = false) {
   const pipeline = new ActionPipeline();
   const jumps: number[] = [];
   const speeds: { time: number; speed: number }[] = [];
   for (let time = 0; time <= until; time += 33) {
-    const frame = poseWithHipBounce(time, -riseSw(time) * WIDTH);
+    const frame = poseWithHipBounce(time, TORSO_DOWN - riseSw(time) * WIDTH);
     const hidden = {
       ...frame,
       landmarks: frame.landmarks.map((point, index) => (index >= 23 ? { ...point, visibility: 0.1 } : point)),
@@ -47,6 +49,22 @@ describe('jump from the shoulders', () => {
   it('does not fire on a running bounce or on standing', () => {
     expect(drive(stride).jumps).toHaveLength(0);
     expect(drive(() => 0).jumps).toHaveLength(0);
+  });
+
+  it('does not corroborate a shoulder rise while the head is cropped', () => {
+    const pipeline = new ActionPipeline();
+    const jumps: number[] = [];
+    for (let time = 0; time <= 5000; time += 33) {
+      const frame = poseWithHipBounce(time, -hop(time, 2000) * WIDTH);
+      const headHidden = {
+        ...frame,
+        landmarks: frame.landmarks.map((point, index) =>
+          index === 0 ? { ...point, visibility: 0, presence: 0 } : point,
+        ),
+      };
+      if (pipeline.update(headHidden, calibration()).events.some((event) => event.type === 'jump')) jumps.push(time);
+    }
+    expect(jumps).toHaveLength(0);
   });
 
   it('fires in the middle of a run, and the runner keeps running through it', () => {

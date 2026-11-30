@@ -6,10 +6,10 @@ import { BoxingTraceRecorder } from './cv/diagnostics/boxingTrace';
 import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { type Photo, PhotoTrail } from './cv/diagnostics/photoTrail';
 import {
+  ATHLETICS_RECORDING_SCRIPT,
   BOXING_ARMS_SCRIPT,
   RECORDING_SCRIPT_IDENTITIES,
   TENNIS_RECORDING_SCRIPT,
-  TRACK_RECORDING_SCRIPT,
 } from './cv/diagnostics/recordingScript';
 import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
 import type { RecordedPoseFrame } from './cv/diagnostics/recordingDiagnostics';
@@ -18,7 +18,9 @@ import { HandCursorDetector } from './kinematics/handCursor';
 import type { GestureSample } from './games/core/restartGesture';
 import { Perception, type PoseIntake } from './perception';
 import { ProceduralAudio } from './games/audio';
+import { retryAudioUnlockOnGestures } from './games/audioUnlock';
 import { CameraPip } from './ui/CameraPip';
+import { CAMERA_FIRST_FRAME_TIMEOUT_MS, waitForFirstFrame } from './ui/videoFirstFrame';
 import { GameCanvas, type GameEngineHandle, type IronManResult, type Sport } from './ui/GameCanvas';
 import type { BoxingDiagnosticEvent } from './games/boxing/boxingDiagnostics';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from './games/boxing/boxingSetup';
@@ -79,7 +81,7 @@ const modeForScreen = (screen: Screen): VisionMode => (inHandMenu(screen) ? 'han
 const readMutedPreference = () => readStored(MUTE_STORAGE_KEY) === '1';
 const writeMutedPreference = (muted: boolean) => void writeStored(MUTE_STORAGE_KEY, muted ? '1' : '0');
 
-export default function App({ exit }: { exit?: ReactNode }) {
+export default function ArenaApp({ exit }: { exit?: ReactNode }) {
   const { lang, tr } = useLang();
   const [splash, setSplash] = useState(true);
   const [screen, setScreen] = useState<Screen>('home');
@@ -150,6 +152,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
     audioRef.current.setMuted(muted);
   }, [muted]);
 
+  // The arena is hand-driven after the camera starts, so a trusted gesture almost never happens:
+  // the first real click, key or touch is the only chance to start audio. Registered on mount —
+  // before the splash ends — so even a click during the splash unlocks within its activation.
+  useEffect(() => retryAudioUnlockOnGestures(audioRef.current, window), []);
+
   useEffect(() => {
     void navigator.permissions
       ?.query({ name: 'camera' as PermissionName })
@@ -210,11 +217,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   );
   const dispatchEvent = useCallback((event: SportActionEvent) => {
     engineRef.current?.onAction(event);
-    if (sportRef.current === 'track' || sportRef.current === 'athletics') {
-      // Only the track has jumps; athletics still hears its steps.
-      if (event.type === 'jump' && sportRef.current === 'track') audioRef.current.jump();
-      if (event.type === 'step') audioRef.current.step(event.side);
-    }
+    if (sportRef.current === 'athletics' && event.type === 'step') audioRef.current.step(event.side);
   }, []);
   const resetPerception = useCallback(() => {
     for (const event of perceptionRef.current.reset(intakeRef.current)) dispatchEvent(event);
@@ -364,13 +367,17 @@ export default function App({ exit }: { exit?: ReactNode }) {
       }
       resetPerception();
       const script =
-        sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_ARMS_SCRIPT : TRACK_RECORDING_SCRIPT;
+        sport === 'tennis'
+          ? TENNIS_RECORDING_SCRIPT
+          : sport === 'boxing'
+            ? BOXING_ARMS_SCRIPT
+            : ATHLETICS_RECORDING_SCRIPT;
       const scriptIdentity =
         sport === 'tennis'
           ? RECORDING_SCRIPT_IDENTITIES.tennis
           : sport === 'boxing'
             ? RECORDING_SCRIPT_IDENTITIES.boxingArms
-            : RECORDING_SCRIPT_IDENTITIES.track;
+            : RECORDING_SCRIPT_IDENTITIES.athletics;
       recorderRef.current = new PoseRecorder([], {
         captureMode: 'guided',
         script,
@@ -681,13 +688,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       video.srcObject = stream;
       await video.play();
       if (stale()) return;
-      await new Promise<void>((resolve) => {
-        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) resolve();
-        else {
-          video.addEventListener('loadeddata', () => resolve(), { once: true });
-          video.addEventListener('emptied', () => resolve(), { once: true });
-        }
-      });
+      await waitForFirstFrame(video, CAMERA_FIRST_FRAME_TIMEOUT_MS);
       if (stale()) return;
       setCameraOn(true);
     } catch (error) {
