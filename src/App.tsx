@@ -210,11 +210,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
   );
   const dispatchEvent = useCallback((event: SportActionEvent) => {
     engineRef.current?.onAction(event);
-    if (sportRef.current === 'track' || sportRef.current === 'athletics') {
-      // Only the track has jumps; athletics still hears its steps.
-      if (event.type === 'jump' && sportRef.current === 'track') audioRef.current.jump();
-      if (event.type === 'step') audioRef.current.step(event.side);
-    }
+    if (sportRef.current === 'athletics' && event.type === 'step') audioRef.current.step(event.side);
   }, []);
   const resetPerception = useCallback(() => {
     for (const event of perceptionRef.current.reset(intakeRef.current)) dispatchEvent(event);

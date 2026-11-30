@@ -2,14 +2,6 @@ import type { Sport } from './GameCanvas';
 import type { Bilingual } from '../i18n';
 
 export const HUD_TEXT: Record<Sport, { score: Bilingual; speed: Bilingual; controls: Bilingual }> = {
-  track: {
-    score: { pt: 'PONTOS', en: 'SCORE' },
-    speed: { pt: 'RITMO', en: 'PACE' },
-    controls: {
-      pt: '← → trocar raia  ·  ↑ / espaço saltar  ·  ↓ andar / correr / parar',
-      en: '← → change lanes  ·  ↑ / Space jump  ·  ↓ walk / run / stop',
-    },
-  },
   athletics: {
     score: { pt: 'TEMPO', en: 'TIME' },
     speed: { pt: 'INTENSIDADE', en: 'EFFORT' },

@@ -333,8 +333,7 @@
     animation: none;
     --accent: var(--blue);
   }
-  .menu.game-lobby.athletics,
-  .menu.game-lobby.track {
+  .menu.game-lobby.athletics {
     --accent: #ee8a63;
   }
   .menu.game-lobby.tennis {

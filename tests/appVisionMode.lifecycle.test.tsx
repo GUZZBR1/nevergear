@@ -84,7 +84,6 @@ vi.mock('../src/games/audio', () => ({
     unlock(): Promise<void> {
       return Promise.resolve();
     }
-    jump(): void {}
     step(): void {}
     dispose(): void {}
   },

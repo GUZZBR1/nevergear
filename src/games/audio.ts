@@ -87,10 +87,6 @@ export class ProceduralAudio {
     }
   }
 
-  jump(): void {
-    this.hit(0.25);
-  }
-
   step(side: 'left' | 'right'): void {
     if (!this.context || this.muted) return;
     const now = this.context.currentTime;

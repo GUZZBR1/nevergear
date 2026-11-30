@@ -127,7 +127,6 @@ export class Perception {
     const wristsVisible = [15, 16].every((index) => visibleImagePoint(snapshot.landmarks[index], 0.5));
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
-    engine?.setLaneZone?.(result.controls.laneZone);
     engine?.setLocomotion?.(result.locomotion);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);
