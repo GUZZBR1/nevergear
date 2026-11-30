@@ -216,13 +216,22 @@ describe('dodge challenge training rules', () => {
   };
   const oneAttack = [{ attackLane: 0, safeLane: -1 }] as const;
 
+  it('telegraphs the first attack when the challenge starts advancing', () => {
+    const challenge = new DodgeChallenge(oneAttack, timing);
+
+    const events = challenge.advance(0.1, 0);
+
+    expect(events).toEqual([{ kind: 'attack-telegraph', timeSeconds: 0, attackIndex: 0, attackLane: 0, safeLane: -1 }]);
+    expect(challenge.advance(0.1, 0)).toEqual([]);
+  });
+
   it('advances telegraph, active and resolved phases through explicit time', () => {
     const challenge = new DodgeChallenge(oneAttack, timing);
     expect(challenge.snapshot).toMatchObject({ phase: 'telegraph', attackIndex: 0, laneZone: 0 });
 
     const activeEvents = challenge.advance(0.5, 0);
-    expect(activeEvents.map((event) => event.kind)).toEqual(['attack-active']);
-    expect(activeEvents[0]).toMatchObject({ timeSeconds: 0.5, attackIndex: 0 });
+    expect(activeEvents.map((event) => event.kind)).toEqual(['attack-telegraph', 'attack-active']);
+    expect(activeEvents[1]).toMatchObject({ timeSeconds: 0.5, attackIndex: 0 });
     expect(challenge.snapshot).toMatchObject({ phase: 'active', timeSeconds: 0.5, phaseEndsAtSeconds: 0.9 });
 
     const resolvedEvents = challenge.advance(0.4, 0);

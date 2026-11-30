@@ -748,6 +748,13 @@ describe('BoxingGame training modes', () => {
     expect(read().boxing.training).toMatchObject({ kind: 'bag', combo: 1 });
   });
 
+  it('shows the safe lane of the first dodge attack while it is telegraphed', () => {
+    const { run, read } = start({ mode: 'dodge' });
+    run(0.3); // inside the first attack's telegraph, before any resolution
+
+    expect(read().status).toBe('Ocupe a esquerda');
+  });
+
   it('lets ring displacement count as the safe lane in the dodge challenge', () => {
     const fight = start({ mode: 'dodge' });
     fight.game.setLateralDash(-1);

@@ -177,6 +177,8 @@ export class DodgeChallenge {
   private phase: DodgePhase = 'telegraph';
   private attackIndex = 0;
   private attackStartedAtSeconds = 0;
+  /** Attack 0's telegraph begins at construction, so no transition ever announces it: the first advance does. */
+  private initialTelegraphPending = true;
   private laneZone: LaneZone = 0;
   private laneSinceSeconds = 0;
   private score = 0;
@@ -230,6 +232,17 @@ export class DodgeChallenge {
     }
 
     const events: DodgeChallengeEvent[] = [];
+    if (this.initialTelegraphPending) {
+      this.initialTelegraphPending = false;
+      const attack = this.sequence[0]!;
+      events.push({
+        kind: 'attack-telegraph',
+        timeSeconds: this.attackStartedAtSeconds,
+        attackIndex: 0,
+        attackLane: attack.attackLane,
+        safeLane: attack.safeLane,
+      });
+    }
     let remainingSeconds = dtSeconds;
     while (remainingSeconds > 0 && this.status === 'active') {
       const phaseEndTime = this.phaseEndTime();
