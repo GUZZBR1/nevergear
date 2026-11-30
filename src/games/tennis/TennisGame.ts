@@ -619,8 +619,9 @@ export class TennisGame {
         power01: 0.35,
         verticalSpeed: 0,
         contactY: 0,
-        // Judged as if it met the ball at the ideal instant.
-        peakTimestampMs: nowMs() - (this.phase.kind === 'player-serve' ? 0 : lateS * 1000),
+        // Judged as if it met the ball at the ideal instant: lateS is the time since that
+        // instant for the serve as much as for the rally, so the backdating is the same.
+        peakTimestampMs: nowMs() - lateS * 1000,
       },
       swingDirection: (forehand === (motion.hand === 'right') ? 1 : -1) as 1 | -1,
     };
