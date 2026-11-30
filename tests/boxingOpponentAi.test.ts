@@ -160,7 +160,6 @@ describe('boxing opponent AI', () => {
     expect(openingAt(guard, guardAt - 1)).toBe('open');
     expect(openingAt(guard, guardAt)).toBe('guard');
   });
-
 });
 
 describe('readDefense', () => {
