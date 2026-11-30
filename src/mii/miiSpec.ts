@@ -1,5 +1,10 @@
 export const SKIN_PALETTE = [0xffd9b3, 0xf2c29a, 0xdca57c, 0xb97a56, 0x8f543c, 0x5f3527] as const;
-export const HAIR_PALETTE = [0x17120f, 0x3a2418, 0x5b3824, 0x8a5a32, 0xb88755, 0xd8d3c8, 0xb7432f, 0x4f6f9f] as const;
+// Indices are storage: new colors are only ever appended. Blonde (8) and gray (9) complete the
+// palette so every catalog hair color maps to a distinct in-game color instead of collapsing
+// onto sandy (4) and light gray (5).
+export const HAIR_PALETTE = [
+  0x17120f, 0x3a2418, 0x5b3824, 0x8a5a32, 0xb88755, 0xd8d3c8, 0xb7432f, 0x4f6f9f, 0xe6c25a, 0x9ca3af,
+] as const;
 export const EYE_PALETTE = [0x191919, 0x4a2f1f, 0x2f5f8f, 0x3e7a4f, 0x6b4f8f, 0x7d6b57] as const;
 export const LIP_PALETTE = [0xb96f68, 0xd1847a, 0x9e5257, 0x7e3f48, 0xc99a8d, 0x6e4a44] as const;
 export const GLASSES_PALETTE = [0x1d252d, 0x6d4b32, 0x8d9299, 0x244d7a, 0x7a2440, 0xd7b23f] as const;

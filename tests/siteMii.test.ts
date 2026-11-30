@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadPlayerMii, MII_STYLE_COUNT, normalizeMiiFaceSpec, savePlayerMii } from '../src/mii/miiSpec';
 import { FACE_SLIDERS, FACE_STYLES } from '../src/miis/faceLabels';
-import { CPU_MIIS } from '../src/miis/miiCatalog';
-import { loadSiteMii, saveSiteMii, siteMiiFromProfile } from '../src/miis/siteMii';
+import { CPU_MIIS, DEFAULT_PLAYER_MII } from '../src/miis/miiCatalog';
+import { HAIR_COLORS } from '../src/miis/miiTypes';
+import { faceFromProfile, loadSiteMii, saveSiteMii, siteMiiFromProfile } from '../src/miis/siteMii';
 
 function stubStorage() {
   const saved = new Map<string, string>();
@@ -29,6 +30,19 @@ describe('Mii shared between the site and games', () => {
       const { face } = siteMiiFromProfile(profile);
       expect(normalizeMiiFaceSpec(face)).toEqual(face);
     }
+  });
+
+  it('maps every catalog hair color onto a distinct face palette index', () => {
+    // Regression: the palette used to lack blonde and gray, collapsing 8 catalog colors onto 6.
+    const indices = HAIR_COLORS.map((hairColor) => faceFromProfile({ ...DEFAULT_PLAYER_MII, hairColor }).hairColor);
+    expect(new Set(indices).size).toBe(HAIR_COLORS.length);
+  });
+
+  it('maps classic and flat eyebrows onto different brow styles', () => {
+    // Regression: both used to collapse onto index 1, so the choice changed nothing in-game.
+    const classic = faceFromProfile({ ...DEFAULT_PLAYER_MII, eyebrowStyle: 'classic' }).brows;
+    const flat = faceFromProfile({ ...DEFAULT_PLAYER_MII, eyebrowStyle: 'flat' }).brows;
+    expect(flat).not.toBe(classic);
   });
 
   it('has a name for every style and uses only existing controls', () => {

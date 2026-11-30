@@ -42,7 +42,9 @@ const HAIR = {
   sideSweep: 10,
   buzz: 8,
 };
-const BROWS = { classic: 1, arched: 3, thick: 4, flat: 1, raised: 2 };
+// Brow 7 is the short horizontal line: the closest distinct flat look — 2/3/6 are slanted, arched
+// or worried, and 4/5 are the curved brow in other thicknesses.
+const BROWS = { classic: 1, arched: 3, thick: 4, flat: 7, raised: 2 };
 const EYES = { classic: 0, wide: 8, relaxed: 4, wink: 3, sharp: 6, sparkle: 7 };
 const NOSE = { button: 1, straight: 4, wide: 3, pointed: 2 };
 const MOUTH = { smile: 0, grin: 5, neutral: 1, open: 2, smirk: 9, cat: 6 };
