@@ -133,13 +133,33 @@ export const FACE_STYLES: readonly (readonly [
 // normalizeMiiFaceSpec would quietly clamp back.
 export const FACE_SLIDERS = [
   ['eyeY', { pt: 'Altura dos olhos', en: 'Eye height' }, MII_FACE_LIMITS.eyeY[0], MII_FACE_LIMITS.eyeY[1]],
-  ['eyeSpacing', { pt: 'Espaço entre olhos', en: 'Eye spacing' }, MII_FACE_LIMITS.eyeSpacing[0], MII_FACE_LIMITS.eyeSpacing[1]],
+  [
+    'eyeSpacing',
+    { pt: 'Espaço entre olhos', en: 'Eye spacing' },
+    MII_FACE_LIMITS.eyeSpacing[0],
+    MII_FACE_LIMITS.eyeSpacing[1],
+  ],
   ['eyeScale', { pt: 'Tamanho dos olhos', en: 'Eye size' }, MII_FACE_LIMITS.eyeScale[0], MII_FACE_LIMITS.eyeScale[1]],
   ['eyeTilt', { pt: 'Inclinação dos olhos', en: 'Eye tilt' }, MII_FACE_LIMITS.eyeTilt[0], MII_FACE_LIMITS.eyeTilt[1]],
   ['browY', { pt: 'Altura da sobrancelha', en: 'Brow height' }, MII_FACE_LIMITS.browY[0], MII_FACE_LIMITS.browY[1]],
-  ['browTilt', { pt: 'Inclinação da sobrancelha', en: 'Brow tilt' }, MII_FACE_LIMITS.browTilt[0], MII_FACE_LIMITS.browTilt[1]],
+  [
+    'browTilt',
+    { pt: 'Inclinação da sobrancelha', en: 'Brow tilt' },
+    MII_FACE_LIMITS.browTilt[0],
+    MII_FACE_LIMITS.browTilt[1],
+  ],
   ['noseY', { pt: 'Altura do nariz', en: 'Nose height' }, MII_FACE_LIMITS.noseY[0], MII_FACE_LIMITS.noseY[1]],
   ['mouthY', { pt: 'Altura da boca', en: 'Mouth height' }, MII_FACE_LIMITS.mouthY[0], MII_FACE_LIMITS.mouthY[1]],
-  ['mouthWidth', { pt: 'Largura da boca', en: 'Mouth width' }, MII_FACE_LIMITS.mouthWidth[0], MII_FACE_LIMITS.mouthWidth[1]],
-  ['mouthCurve', { pt: 'Curva da boca', en: 'Mouth curve' }, MII_FACE_LIMITS.mouthCurve[0], MII_FACE_LIMITS.mouthCurve[1]],
+  [
+    'mouthWidth',
+    { pt: 'Largura da boca', en: 'Mouth width' },
+    MII_FACE_LIMITS.mouthWidth[0],
+    MII_FACE_LIMITS.mouthWidth[1],
+  ],
+  [
+    'mouthCurve',
+    { pt: 'Curva da boca', en: 'Mouth curve' },
+    MII_FACE_LIMITS.mouthCurve[0],
+    MII_FACE_LIMITS.mouthCurve[1],
+  ],
 ] as const;

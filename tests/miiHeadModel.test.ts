@@ -20,7 +20,11 @@ describe('createMiiHeadModel', () => {
       expect(material.metalness).toBe(0);
     }
     const colors = meshes.map((mesh) => (mesh.material as THREE.MeshStandardMaterial).color.getHex());
-    expect(colors).toEqual([SKIN_PALETTE[DEFAULT_MII_FACE_SPEC.skin], miiHairColor(DEFAULT_MII_FACE_SPEC), SKIN_PALETTE[DEFAULT_MII_FACE_SPEC.skin]]);
+    expect(colors).toEqual([
+      SKIN_PALETTE[DEFAULT_MII_FACE_SPEC.skin],
+      miiHairColor(DEFAULT_MII_FACE_SPEC),
+      SKIN_PALETTE[DEFAULT_MII_FACE_SPEC.skin],
+    ]);
   });
 
   it('omits the hair mesh for a bald spec', () => {
