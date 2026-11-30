@@ -1,6 +1,6 @@
 # Verification of code review findings — PR #2 (`docs/mediapipe-cv-research`)
 
-Date: November 25, 2026 · Repo: `santleme/wii` · Branch reviewed: `docs/mediapipe-cv-research` (`fd69a8d`)
+Date: November 25, 2026 · Repo: `santleme/nevergear` · Branch reviewed: `docs/mediapipe-cv-research` (`fd69a8d`)
 Method: each finding was checked against **primary sources** — the repository code, files in the installed package (`node_modules/@mediapipe/tasks-vision/`), upstream source code (`google-ai-edge/mediapipe` on GitHub, master branch), WICG/W3C specifications, and MDN/BCD. No claim was validated through a secondary source.
 
 > **Status (November 29, 2026): historical record.** This verification describes the committed state `fd69a8d` of a since-merged documentation branch; file paths and line numbers refer to that state, not the current tree.

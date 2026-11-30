@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLang } from '../i18n';
 
-const ArenaApp = lazy(() => import('../App'));
+const ArenaApp = lazy(() => import('../ArenaApp'));
 
 /** `/app` frame for the sports arena and its exit transition. */
 export default function ArenaShell() {

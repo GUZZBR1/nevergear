@@ -500,7 +500,7 @@ it('renders the impact flash from the boxing payload', async () => {
   });
 });
 
-it('reports a replay for every sport, so diagnostics can start over', async () => {
+it('drops foreign sport payloads at the consumer boundary', async () => {
   games.length = 0;
   const container = document.createElement('div');
   const root = createRoot(container);
@@ -522,7 +522,7 @@ it('reports a replay for every sport, so diagnostics can start over', async () =
       athletics: { finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 } },
     } as unknown as BoxingTestHud);
   });
-  expect(onRunRestart).toHaveBeenCalled();
+  expect(onRunRestart).not.toHaveBeenCalled();
   await act(async () => {
     root.unmount();
   });

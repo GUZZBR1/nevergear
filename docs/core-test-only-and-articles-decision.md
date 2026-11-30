@@ -1,6 +1,6 @@
 # Core test-only subsystems + duplicated English articles — decision document
 
-> **Status: decision request, awaiting owner approval. Nothing has been deleted.**
+> **Status: decided (2026-11-30).** Part 1: the test-only core subsystems are **kept as an intentional experimental API** — decision and rationale in §Part 1. Part 2: the canonical English article copy is `src/data/articles-en/` and the `docs/research/` duplicates are dropped — executed in a separate pull request.
 > Written against `main` @ `55e2cad`. Consumer evidence: `grep` for each exported class name across `src/` — a hit in strings/lazy/worker context would count as alive; none was found for the modules below unless noted.
 
 ## Part 1 — `@nevergear/spatial-core` modules with no production consumer
@@ -33,6 +33,12 @@ Cost: irreversible-ish (recoverable from git history, but effectively dead). Ben
 
 **Recommendation: B if the roadmap does not include spatial-runtime adoption within a release cycle, A if it does.** Ask the owner: is `SpatialRuntime` the planned input architecture? If yes — keep and wire, do not prune. If the answer is "not soon" — move to `lab/` so the production graph is honest. Deleting (C) is not recommended: the code is tested, pure, and small.
 
+### Decision (2026-11-30): Option A — keep as an intentional experimental API
+
+The roadmap evidence answers the question above: `docs/architecture-backlog.md` lists `SpatialRuntime` adoption as open architecture work ("decide whether this is an official runtime, an extension API or code without a contractual consumer"; "do not remove yet"), and the hand-tracking expansion notes treat this layer as the scaffolding for planned gesture work, not as accident residue. The modules are tested, pure, and small, and the package is the semvered workspace boundary for exactly this kind of perception API.
+
+The cost of option A — the phantom-architecture effect, where a reader assumes the runtime is wired in — is addressed in the package README instead of by moving code: the README now states which layer the application uses (the provider clients directly) and which layer is experimental and adopted by nothing yet. If adoption does not land within a release cycle, revisit option B with fresh evidence.
+
 ## Part 2 — duplicated English articles
 
 Each of the 5 English research articles exists twice:
@@ -42,7 +48,7 @@ Each of the 5 English research articles exists twice:
 
 Measured: the pairs differ **only** in figure paths — exactly 3 rewritten `![]()` lines per pair (6 diff lines), zero prose differences today. No sync script exists — the copies are hand-maintained, and `scripts/check-articles.mjs` verifies presence/bundling but **not** that the two copies' prose stays identical, so drift is only a matter of time.
 
-### Decision requested
+### Decision (2026-11-30)
 
 **Canonical source: `src/data/articles-en/*.md`** (the live copy). Recommended mechanics:
 
@@ -52,6 +58,7 @@ Measured: the pairs differ **only** in figure paths — exactly 3 rewritten `![]
 
 The reverse direction (canonical in `docs/`) is equivalent in cost — what matters is picking one and enforcing it. The deciding factor: `src/data/articles-en/` is what ships; `docs/research/` imports into nothing.
 
-## What this slice deliberately does not do
+## Execution record
 
-No core module deleted, no article copy removed, no sync script written — all pending the owner's decision above.
+- Part 1 decided 2026-11-30: keep as an intentional experimental API (above). No core module deleted or moved; the adoption truth is documented in `packages/core/README.md`.
+- Part 2 decided 2026-11-30 and executed in a separate pull request: `src/data/articles-en/` is canonical; the `docs/research/0X-*.md` duplicates are dropped there.
