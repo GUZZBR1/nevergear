@@ -28,7 +28,7 @@ export function summarize(frames: readonly PoseSnapshot[]) {
   const first = frames[0]?.timestampMs ?? 0;
   const rows = frames.flatMap((snapshot) => {
     profile = calibrator.update(snapshot, pipeline.laneZone) ?? profile;
-    const { controls, rawEffort } = pipeline.update(snapshot, profile);
+    const { controls, locomotion } = pipeline.update(snapshot, profile);
     const current = segmentAt(snapshot.timestampMs - first);
     return current
       ? [
@@ -36,7 +36,7 @@ export function summarize(frames: readonly PoseSnapshot[]) {
             kind: current.segment.kind,
             intoS: current.segment.seconds - current.remainingMs / 1000,
             moving: controls.sprintSpeed01 > 0,
-            effort: rawEffort,
+            effort: locomotion.intensity01,
           },
         ]
       : [];
@@ -52,7 +52,7 @@ export function summarize(frames: readonly PoseSnapshot[]) {
   return {
     still: share(['still']),
     arms: share(['arms']),
-    // The race input: mean raw effort per segment. Arms without a bounce must read zero.
+    // The race input: mean locomotion intensity per segment. Arms without a bounce must read zero.
     armsEffort: meanEffort(['arms']),
     runEffort: meanEffort(['run'], 6),
     // After 6 s the player is surely running; 1.5 s after "stop" they are surely meant to be stopped.

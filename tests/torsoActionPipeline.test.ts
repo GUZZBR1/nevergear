@@ -40,7 +40,7 @@ describe('torso action pipeline integration', () => {
       const landmarks = snapshot.landmarks.map((point, i) =>
         i === 15 ? { ...point, y: offset + Math.sin(t / 70) * 0.2, visibility, presence } : point,
       );
-      expect(pipeline.update({ ...snapshot, landmarks }).rawEffort).toBe(0);
+      expect(pipeline.update({ ...snapshot, landmarks }).locomotion.intensity01).toBe(0);
     }
   });
 
@@ -58,7 +58,7 @@ describe('torso action pipeline integration', () => {
         if (index === 0 || index === 11 || index === 12) return { ...point, y: point.y + bounceY };
         return point;
       });
-      peak = Math.max(peak, pipeline.update({ ...snapshot, landmarks }).rawEffort);
+      peak = Math.max(peak, pipeline.update({ ...snapshot, landmarks }).locomotion.intensity01);
     }
     expect(peak).toBeGreaterThan(0.1);
   });
@@ -89,10 +89,13 @@ describe('torso action pipeline integration', () => {
     const still = measure(0, false);
     const easy = measure(0.08);
     const hard = measure(0.16);
-    expect(still.rawEffort).toBe(0);
-    expect(easy.rawEffort).toBeGreaterThan(0.12);
-    expect(hard.rawEffort).toBeGreaterThan(easy.rawEffort + 0.1);
-    expect(hard.effortSampleAtMs).toBe(hard.snapshot.timestampMs);
+    expect(still.locomotion.intensity01).toBe(0);
+    expect(easy.locomotion.intensity01).toBeGreaterThan(0.12);
+    // Locomotion intensity is cadence-led: stronger arm pumping raises it through runner form,
+    // but no longer scales it one-for-one like the retired raw effort channel.
+    expect(hard.locomotion.intensity01).toBeGreaterThan(easy.locomotion.intensity01);
+    expect(hard.locomotion.form.armSwing01).toBeGreaterThan(easy.locomotion.form.armSwing01);
+    expect(hard.locomotion.measuredAtMs).toBe(hard.snapshot.timestampMs);
   });
 
   it('keeps cadence and jump active without a calibration profile', () => {

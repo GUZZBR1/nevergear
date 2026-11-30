@@ -124,7 +124,7 @@ describe.skipIf(Object.keys(recordings).length === 0)('scoreboard for real recor
     let peak = 0;
     for (const snapshot of frames) {
       profile = calibrator.update(snapshot, pipeline.laneZone) ?? profile;
-      peak = Math.max(peak, pipeline.update(snapshot, profile).rawEffort);
+      peak = Math.max(peak, pipeline.update(snapshot, profile).locomotion.intensity01);
     }
     expect(peak, 'arm movement without running fed the race effort').toBe(0);
   });
@@ -144,7 +144,7 @@ describe.skipIf(Object.keys(recordings).length === 0)('scoreboard for real recor
     const endS = (frames.at(-1)!.timestampMs - first) / 1000;
     for (const snapshot of frames) {
       profile = calibrator.update(snapshot, pipeline.laneZone) ?? profile;
-      const effort = pipeline.update(snapshot, profile).rawEffort;
+      const effort = pipeline.update(snapshot, profile).locomotion.intensity01;
       peak = Math.max(peak, effort);
       sum += effort;
       if (effort > 0.01) withEffort++;
