@@ -9,7 +9,6 @@ import {
 import { preferredDelegate } from './delegate';
 
 // The pinned runtime and model hashes stay in one place; this module turns them into URLs.
-export { FACE_MODEL_SHA8, HAND_MODEL_SHA8, MEDIAPIPE_WASM_VERSION, POSE_FULL_MODEL_SHA8, POSE_MODEL_SHA8 };
 
 /** Off the page (tests, replays) there is no origin; relative paths still need a base to resolve. */
 const origin = () => globalThis.location?.origin ?? 'http://localhost';

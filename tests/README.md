@@ -4,7 +4,7 @@
 
 ## The recordings suite is manual and local
 
-Nine files replay **real webcam recordings** through the detectors and scoreboards. They use `describe.skipIf` and skip silently when the recordings are absent — which is always the case in CI and on a fresh clone, because `tests/recordings/` is gitignored personal data that must never be committed (see the privacy rules in `AGENTS.md`). This is intentional: the deterministic suite is the CI gate, and the recordings suite is a manual floor each developer runs on their own machine when changing a detector.
+Eight files replay **real webcam recordings** through the detectors and scoreboards. They use `describe.skipIf` and skip silently when the recordings are absent — which is always the case in CI and on a fresh clone, because `tests/recordings/` is gitignored personal data that must never be committed (see the privacy rules in `AGENTS.md`). This is intentional: the deterministic suite is the CI gate, and the recordings suite is a manual floor each developer runs on their own machine when changing a detector.
 
 ### Running it
 
@@ -13,7 +13,7 @@ Nine files replay **real webcam recordings** through the detectors and scoreboar
 
    | Files | Suites |
    | --- | --- |
-   | `corrida-*.json`, `erro-*.json` | `recordedTrack.test.ts`, `recordedLocomotion.test.ts` |
+   | `erro-CPU-*.json` | `recordedLocomotion.test.ts` |
    | `tenis-*.json` | `recordedTennis.test.ts` (two suites), `armMotion.test.ts` |
    | `boxe-*.json` | `recordedBoxing.test.ts`, `boxingScoreboard.eval.test.ts`, `boxingRuler.eval.test.ts` |
    | `utd-mhad/a*_s*_t*.json` | `utdMhadBoxing.test.ts`, `utdMhadNegatives.test.ts` — local pose replays of the public UTD-MHAD clips, never committed either |

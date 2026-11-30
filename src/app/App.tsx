@@ -123,9 +123,11 @@ export default function App() {
         </m.div>
         {!inArena && <ScrollbarControl />}
         {!inArena && !introOpen && plazaReady && (
-          <Suspense fallback={null}>
-            <SiteMiiPlaza />
-          </Suspense>
+          <LocalErrorBoundary label="Failed to load the Mii plaza" fallback={null}>
+            <Suspense fallback={null}>
+              <SiteMiiPlaza />
+            </Suspense>
+          </LocalErrorBoundary>
         )}
         {!inArena && <SiteHandControls />}
       </SiteHandProvider>

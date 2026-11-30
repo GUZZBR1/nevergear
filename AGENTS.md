@@ -14,14 +14,14 @@ Site and game UI text is bilingual (Portuguese and English). `src/i18n.tsx` pref
 
 - `packages/core/` — `@nevergear/spatial-core`, the headless perception package the app is built on: pose/hand workers (`providers/pose.worker.ts`: MediaPipe Pose Landmarker in a module Web Worker, GPU→CPU fallback), the warm-worker clients (`providers/poseClient.ts`: `init` / `beginCapture` / `pauseCapture` / `dispose`, one frame in flight), the worker protocols and snapshot types (`providers/poseProtocol.ts`, `types.ts`), the 1-Euro filter (`filters/oneEuroFilter.ts`), pose replay, and the hand/gesture and spatial-runtime modules. Built to `dist/` by `npm run build:core`; outside tests the app resolves the package source through the Vite alias in `vite.config.ts`, while tests resolve the built `dist/` (which is why `pretest` builds core first).
 - `src/cv/` — the app's thin pose wiring over `@nevergear/spatial-core`: `poseClient.ts` / `handClient.ts` (subclasses injecting local asset URLs and warming them), `delegate.ts` (CPU by default, `?delegate=gpu`), `protocol.ts` (one-line re-export of core types), and `mediapipeAssets.ts` (versioned local WASM/model URLs and asset warm-up; pinned versions and hashes live in `src/lib/mediapipe.ts`). `diagnostics/` contains developer tools, enabled in development or with `?debug` / `?fotos`: `poseRecorder.ts`, `recordingScript.ts`, `photoTrail.ts`, and `flags.ts`.
-- `src/kinematics/` — pure, testable detectors and pose-derived estimators over `PoseSnapshot`, including `adaptiveCalibrator.ts` (implicit online calibration). `handCursor.ts` / `handSwipe.ts` drive the menu hand cursor and sideways swipe; `actionPipeline.ts` produces `SportActionEvent`s and effort signals; `torsoVertical.ts` is the shared upper-body channel (shoulders required, hips not); intensity drives Athletics, swing detection drives Tennis, and punch, guard, dodge, and footwork detectors drive Boxing. Bounce, walk, jump, cadence, and lane-posture detectors serve the legacy obstacle course.
-- `src/games/` — `core/GameLoop.ts` (fixed 1/60 timestep, Three.js renderer, disposal helpers) plus Athletics, Tennis, Boxing, and the legacy `track/` obstacle course. Shared modules in `games/core/` include the run gate, HUD envelope, and vertex-color utilities. Athletics, Tennis, and Boxing are body-controlled.
-- `src/main.tsx` + `src/app/` — the website shell: `src/app/App.tsx` is the React Router for the site pages (`src/pages/`) and components (`src/components/`), and the arena is lazy-loaded through `src/components/ArenaShell.tsx` at the `/app` route. Beware the similar names: `src/app/App.tsx` is the site router; `src/App.tsx` at the root of `src/` is the arena coordinator (camera lifecycle, recordings, audio, screens). The split is intentional — lazy-loading keeps Three.js out of the initial site bundle.
-- `src/perception.ts` — owns the frame-to-game chain: adaptive calibration, `ActionPipeline`, context classification, tracking state, pose overlay, and engine setters. `App.tsx` owns camera lifecycle, recordings, audio, and screens.
+- `src/kinematics/` — pure, testable detectors and pose-derived estimators over `PoseSnapshot`, including `adaptiveCalibrator.ts` (implicit online calibration). `handCursor.ts` / `handSwipe.ts` drive the menu hand cursor and sideways swipe; `actionPipeline.ts` produces `SportActionEvent`s and effort signals; `torsoVertical.ts` is the shared upper-body channel (shoulders required, hips not); intensity and locomotion drive Athletics, swing detection drives Tennis, and punch, guard, dodge, and footwork detectors drive Boxing.
+- `src/games/` — `core/GameLoop.ts` (fixed 1/60 timestep, Three.js renderer, disposal helpers) plus Athletics, Tennis, and Boxing. Shared modules in `games/core/` include the run gate, HUD envelope, and vertex-color utilities. All three sports are body-controlled.
+- `src/main.tsx` + `src/app/` — the website shell: `src/app/App.tsx` is the React Router for the site pages (`src/pages/`) and components (`src/components/`), and the arena is lazy-loaded through `src/components/ArenaShell.tsx` at the `/app` route. `src/ArenaApp.tsx` is the arena coordinator (camera lifecycle, recordings, audio, screens). The split is intentional — lazy-loading keeps Three.js out of the initial site bundle.
+- `src/perception.ts` — owns the frame-to-game chain: adaptive calibration, `ActionPipeline`, context classification, tracking state, pose overlay, and engine setters. `ArenaApp.tsx` owns camera lifecycle, recordings, audio, and screens.
 - `src/data/articles-en/` and `src/data/articles-pt/` — published article Markdown in both languages; Portuguese figure sources live alongside the Portuguese articles.
 - `src/mii/` and `src/miis/` — one saved face, two layers. `src/mii/` owns the face model (`MiiFaceSpec`, palettes, storage key `nevergear-mii-face-v1` in `miiSpec.ts`), draws it on game avatars (`miiHead.ts`, `faceRenderer.ts`), and is edited in the arena by `src/ui/MiiCreator.tsx`. `src/miis/` is the site layer behind the home-page editor (`src/components/MiiCreator.tsx`): `siteMii.ts` reads and writes that same face, keeps only the name, shirt colour, height, and build under `nevergear-player-mii-v1`, and `miiStore.ts` re-reads after the arena editor has been open. `miiCatalog.ts`/`miiTypes.ts` describe CPU and photo-suggested profiles with named styles and hex colours, which `faceFromProfile` maps onto the face model.
 - `src/ui/` — `GameCanvas` (lazy-loads a game per sport), `CameraPip` (video PiP + overlay), `PoseOverlay` (2D skeleton draw).
-- `tests/` — Vitest, synthetic pose fixtures, and deterministic detector tests. `tests/recordings/` (gitignored, personal data) holds optional real recordings used by track, tennis, and boxing replay tests; those tests skip when recordings are absent, including in CI.
+- `tests/` — Vitest, synthetic pose fixtures, and deterministic detector tests. `tests/recordings/` (gitignored, personal data) holds optional real recordings used by locomotion, tennis, and boxing replay tests; those tests skip when recordings are absent, including in CI.
 - `scripts/` — `copy-mediapipe-wasm.mjs` (prebuild/predev): pins tasks-vision, copies only the **module** WASM variant to `public/mediapipe/wasm-<version>/`, verifies the model SHA-256 against `SHA256SUMS`, and checks that pins in `src/lib/mediapipe.ts` match (version-addressed URLs make `immutable` caching safe). `research-figures/` generates article figures: Portuguese output goes to `src/data/articles-pt/figures/`, English output to `docs/research/figures/en/`. Manual browser tools include `pose-bench.html`, `hand-bench.html`, `dropout-bench.html`, and the pose-replay trio (`pose-replay.html`, `pose-replay.ts`, `poseReplaySession.ts`, `poseReplayVideo.ts`).
 - `public/mediapipe/models/` — four tracked models (filenames carry their hash): `pose_landmarker_lite.<sha8>.task`, `pose_landmarker_full.<sha8>.task`, `hand_landmarker.<sha8>.task`, `face_landmarker.<sha8>.task`, plus the tracked `SHA256SUMS`. The WASM runtime lives in `public/mediapipe/wasm-<version>/` (gitignored, generated by the script).
 - `docs/` — start at `docs/README.md` (index) and `docs/jogos-pelo-corpo.md` (current games, technique, measurements, what is left). Older analysis notes: `analise-de-gargalos.md` (bottleneck audit), `auditoria-mediapipe.md` + `pesquisa-pipeline-cv.md` (MediaPipe/CV deep-dive — read before touching the pose pipeline).
@@ -38,7 +38,7 @@ npm run lint      # biome lint .
 npm run format    # biome format --write .
 ```
 
-Camera access needs HTTPS in production; `localhost` works in development. Athletics, Tennis, and Boxing use body input only. The legacy obstacle course is outside the menu and still has keyboard controls.
+Camera access needs HTTPS in production; `localhost` works in development. Athletics, Tennis, and Boxing use body input only.
 
 ## Coding Style & Naming Conventions
 
@@ -46,12 +46,12 @@ Camera access needs HTTPS in production; `localhost` works in development. Athle
 - Detectors in `src/kinematics/` must stay pure (no DOM/Three.js imports) so tests keep working with synthetic fixtures.
 - Game code owns its Three.js objects: dispose via `disposeObjectTree` (`src/games/core/GameLoop.ts`).
 - Worker protocol changes go through `packages/core/src/providers/poseProtocol.ts` (re-exported by `src/cv/protocol.ts`) — keep `WorkerRequest`/`WorkerReply` and `PoseSnapshot` in sync with `packages/core/src/providers/pose.worker.ts` and `packages/core/src/providers/poseClient.ts`.
-- TypeScript modules are camelCase (`poseClient.ts`, `trackScore.ts`); classes and React components are PascalCase (`PoseClient`, `GameCanvas.tsx`, `TrackGame.ts`). Scripts, docs, and config files are kebab-case (`copy-mediapipe-wasm.mjs`).
+- TypeScript modules are camelCase (`poseClient.ts`, `hudText.ts`); classes and React components are PascalCase (`PoseClient`, `GameCanvas.tsx`, `AthleticsGame.ts`). Scripts, docs, and config files are kebab-case (`copy-mediapipe-wasm.mjs`).
 
 ## Testing Guidelines
 
 - `npm test` runs `tests/**/*.test.{ts,tsx}` under Vitest (node environment). Add a test for every new detector behavior or gameplay rule change.
-- While iterating, run only the tests that cover the touched module (`tests/trackScore.test.ts` for track scoring, etc.); the final gate stays the full suite plus `npm run lint && npm run build`.
+- While iterating, run only the tests that cover the touched module (`tests/athleticsRace.test.ts` for athletics race rules, etc.); the final gate stays the full suite plus `npm run lint && npm run build`.
 - The CV worker fallback path has automated coverage (`tests/poseWorkerFallback.test.ts`, `tests/poseClient.test.ts`), but the real camera flow does not — `vite` serves a real browser worker; verify camera flow manually (`npm run dev` → ENABLE CAMERA → TRACKING) and measure per-frame latency with `scripts/pose-bench.html` (`npm run build && cp scripts/pose-bench.html dist/bench.html && npm run preview` → `/bench.html`).
 
 ## Change Philosophy
@@ -83,12 +83,13 @@ Before changing shared state or worker↔main boundaries (`packages/core/src/pro
 
 ## Commit & Pull Request Guidelines
 
-Short imperative subjects (`Add initial project structure`), one logical change per commit. PRs explain the change and motivation, link issues when available, and list the commands run for verification. Always open pull requests against `santleme/wii` (`upstream`) targeting `main` (from the `GUZZBR1` fork branch), rather than `GUZZBR1/wii` (`origin`), unless explicitly asked otherwise.
+Short imperative subjects (`Add initial project structure`), one logical change per commit. PRs explain the change and motivation, link issues when available, and list the commands run for verification. Always open pull requests against `santleme/nevergear` (`upstream`) targeting `main` (from the `GUZZBR1` fork branch), rather than `GUZZBR1/nevergear` (`origin`), unless explicitly asked otherwise.
 
 ## Security & Configuration
 
 - Video is processed on-device; nothing is uploaded. The one exception to staying local is the opt-in `npm run auto-upgrade`, where the terminal AI reads body points (never video). The MediaPipe runtime may phone performance metrics to Google — disclosed in README/THIRD_PARTY_NOTICES.
 - No secrets in this repo. Machine-specific config belongs in `~/.config`, never in project files.
+- Dependencies are pinned to exact versions (no ranges); upgrades are deliberate PRs.
 
 ## Auto-upgrade
 

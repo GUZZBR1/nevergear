@@ -3,6 +3,21 @@
 A headless browser package for MediaPipe Pose and Hand perception, pose replay, hand geometry, input
 intents, and typed spatial events. It has no React or Three.js dependency.
 
+## Adoption status
+
+The package has two layers, and being explicit about which one is live matters:
+
+- **Production backbone — adopted by the app:** `PoseClient`, `HandClient`, the pose/hand workers and
+  protocols, `OneEuroFilter`, `palmBasis`, `RotationalFlickDetector`, and the pose-recording replay
+  helpers. The application instantiates the provider clients directly and owns the video element and
+  camera stream.
+- **Experimental — adopted by nothing yet:** `SpatialRuntime`, `SpatialInputBus`, `HandIntentEngine`,
+  `PinchClutch`, the bimanual controls, and the few-shot gesture classifiers (DTW, prototype,
+  recorder). These are tested and pure, but no production consumer exists today; they are kept
+  deliberately as the scaffolding for planned gesture-recognition work (see
+  `docs/core-test-only-and-articles-decision.md` in the repository). Do not assume the runtime is
+  wired into the app when reading the application code.
+
 The host owns the video element and camera stream. Supply versioned WASM and model URLs when creating
 a runtime. The runtime owns worker lifetimes and runs one perception provider at a time:
 

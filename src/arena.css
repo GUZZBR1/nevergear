@@ -333,8 +333,7 @@
     animation: none;
     --accent: var(--blue);
   }
-  .menu.game-lobby.athletics,
-  .menu.game-lobby.track {
+  .menu.game-lobby.athletics {
     --accent: #ee8a63;
   }
   .menu.game-lobby.tennis {
@@ -905,14 +904,11 @@
     font-weight: 800;
     text-shadow: 0 2px 8px #000a;
     opacity: 0;
-    animation: track-pop 0.9s ease-out;
-  }
-  .game-feedback.coin span {
-    color: #ffe066;
+    animation: feedback-pop 0.9s ease-out;
   }
   .game-feedback.hit,
   .game-feedback.bad {
-    animation: track-flash 0.4s ease-out;
+    animation: feedback-flash 0.4s ease-out;
   }
   .game-feedback.hit span,
   .game-feedback.bad span {
@@ -2367,7 +2363,7 @@
   }
 }
 
-@keyframes track-pop {
+@keyframes feedback-pop {
   0% {
     opacity: 0;
     transform: translateY(12px) scale(0.8);
@@ -2384,7 +2380,7 @@
     transform: translateY(-18px);
   }
 }
-@keyframes track-flash {
+@keyframes feedback-flash {
   from {
     background: #fa626266;
   }

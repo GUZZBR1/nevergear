@@ -2,7 +2,7 @@
 
 Date: November 28, 2026. **Status: playable; validation across people and real-world setups remains incomplete.**
 
-The menu offers **Athletics** (100, 200, or 400 m), **Tennis**, and **Boxing**, plus the three-sport **Iron Man** challenge. Athletics, Tennis, and Boxing use body input only. The legacy obstacle course remains in the code, outside the menu.
+The menu offers **Athletics** (100, 200, or 400 m), **Tennis**, and **Boxing**, plus the three-sport **Iron Man** challenge. Athletics, Tennis, and Boxing use body input only.
 
 > **Main caveat.** Evidence varies by sport. Athletics and Tennis thresholds come from a small number of webcam recordings, including one early running recording with 42% detection. Boxing has offline dataset results and an initial real recording, but punch type and target still need validation on frontal webcam recordings, and all three sports need broader player testing. These results do not establish performance for other people or setups.
 
@@ -24,9 +24,8 @@ To return to the menu from the results screen, **cross your forearms into an X**
 webcam ─▶ PoseClient (Worker, MediaPipe Pose Lite on CPU) ─▶ App.onPose
             └─ ActionPipeline (src/kinematics/actionPipeline.ts)
                  ├─ TorsoVerticalChannel: shared upper-body signal
-                 │    ├─ IntensityMeter ─▶ effort ─▶ Athletics
-                 │    ├─ Dodge / guard / duck / footwork ─▶ Boxing
-                 │    └─ Legacy obstacle-course detectors ─▶ Track
+                 │    ├─ IntensityMeter / locomotion ─▶ Athletics
+                 │    └─ Dodge / guard / duck / footwork ─▶ Boxing
                  ├─ SwingDetector (one per wrist) ─▶ swing ─▶ Tennis
                  └─ PunchDetector (one per arm) ─▶ punch ─▶ Boxing
             framingAdvice / handsHidden / handsRaised (src/kinematics/framing.ts) ─▶ games
@@ -142,33 +141,22 @@ Replay of five scripted sessions from one person (7 to 11 poses per second): a p
 | Warning when the head is out of frame (after 1.5 s) | `HeadWarning` in `framing.ts` |
 | Reduce resolution when frame processing is too slow | `src/games/core/qualityGovernor.ts` (PR 41) |
 
-## 7. Obstacle course (outside the menu)
-
-It remains in the code without maintenance. The detectors below are used only by this mode:
-
-| Action | Technique | File |
-| --- | --- | --- |
-| Run | How much both shoulders and the head rise and fall together over 1 s | `bounce.ts` |
-| Walk | Side-to-side shoulder movement, one per step, with the head nearly still | `walk.ts` |
-| Jump | Shoulders and head ≥ 0.45 widths above their previous position; consecutive jumps are measured from the floor | `jumpDetector.ts` |
-| Lane | Center measured after the person stands still for 1 s | `postureSignals.ts` |
-
-## 8. How to measure (development tools)
+## 7. How to measure (development tools)
 
 Tools live in `src/cv/diagnostics/` and are enabled only in development or with `?debug`/`?fotos`, so a visitor cannot restart a recording accidentally.
 
-- **G**: records a guided sequence for running, tennis, or boxing, depending on the active game.
+- **G**: records a guided sequence for athletics, tennis, or boxing, depending on the active game.
 - **E**: saves the last 20 s after an error.
 - `?fotos`: **E** includes small camera images. These show the person: do not commit them and share them only with that person’s consent.
 - `?fps`: display, camera, and pose rates, plus the chip drawing WebGL.
-- Recordings in `tests/recordings/` and clips in `tests/recordings/errors/` are ignored by Git. `tests/recordedTrack.test.ts` fails if a recording regresses; **without local recordings, none of this runs**, including in CI.
+- Recordings in `tests/recordings/` and clips in `tests/recordings/errors/` are ignored by Git. The local locomotion, tennis, and boxing replay suites fail if a recording regresses; **without local recordings, none of this runs**, including in CI.
 - `scripts/pose-replay.html` generates the same format from a video at 30 frames per second.
 
-## 9. Other caveats
+## 8. Other caveats
 
 - Webcam measurements are limited to a small number of recordings and do not represent a player population. The separate boxing dataset floor does not replace real-camera evaluation.
 
-## 10. Remaining work
+## 9. Remaining work
 
 1. Complete an Athletics race and Tennis match using the camera without keyboard or mouse, then do the same for a Boxing bout.
 2. Record more tennis examples (another person, soft swings, and a left-handed player).

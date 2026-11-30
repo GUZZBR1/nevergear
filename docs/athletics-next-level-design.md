@@ -67,7 +67,7 @@ Expected internal changes:
 
 - expose whether the current evidence is walking or running instead of forcing consumers to infer it from `speed01`;
 - expose evidence quality/recency needed for confidence and phase correction;
-- keep the existing `speed01`/`sprint` behavior for the legacy obstacle course unless a test proves a change is safe.
+- keep the existing `speed01`/`sprint` event compatibility unless a test proves a change is safe.
 
 ### 3. Gait classification uses cadence with hysteresis
 
@@ -123,7 +123,7 @@ Every amplitude is smoothed separately and decays toward the speed-derived defau
 
 ### 7. Mii animation API stays backward-compatible
 
-`MiiRunner.animate` keeps its current arguments and gains an optional measured form object. Legacy track and rivals can continue using speed-derived form. Athletics passes measured form only for the player:
+`MiiRunner.animate` keeps its current arguments and gains an optional measured form object. Rivals can continue using speed-derived form. Athletics passes measured form only for the player:
 
 ```ts
 animate(stridePhase, speed01, lean, celebration01?, measuredForm?);

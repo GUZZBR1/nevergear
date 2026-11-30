@@ -28,16 +28,16 @@ interface CoreObservation {
   timestampMs: number;
   confidence: number;
   shoulderWidth: number;
-  /** Shoulder-center x in normalized image coordinates — the lane-control neutral evidence. */
+  /** Shoulder-center x in normalized image coordinates — the lateral-control neutral evidence. */
   shoulderCenterX: number;
   /** Image-space shoulder width of the same frame; normalizes center deviations scale-free. */
   imageShoulderWidth: number;
   /**
-   * The lane zone when this frame was captured. Admission is a property of the moment the
+   * The lateral-control zone when this frame was captured. Admission is a property of the moment the
    * evidence was produced — never of the present — or returning to center would retroactively
    * admit every held-lane sample still inside the rolling window and the mode would chase it.
    */
-  laneZone: -1 | 0 | 1;
+  lateralZone: -1 | 0 | 1;
 }
 
 interface CoreFrameValidity {
@@ -122,19 +122,19 @@ export class AdaptiveCalibrator {
   private scaleDisagreementSince?: number;
   private poseDisagreementSince?: number;
   private centerStarvedSince?: number;
-  private laneZone: -1 | 0 | 1 = 0;
+  private lateralZone: -1 | 0 | 1 = 0;
   private centerBandSw = EXIT_LANE_SW;
 
   /**
-   * Consumes one frame. `laneZone` is the lane state machine's current zone: it is the only
-   * reliable discriminator between stance and control input inside the hysteresis band — while
-   * the zone is center, no lane is held, so a band displacement must be the player's stance.
+   * Consumes one frame. `lateralZone` is the active lateral-control state machine's zone: it is
+   * the only reliable discriminator between stance and control input inside the hysteresis band —
+   * while the zone is center, no lateral control is held, so a band displacement must be stance.
    * `centerBandSw` is that machine's return-to-center displacement: boxing's dodge is far tighter.
    */
-  update(snapshot: PoseSnapshot, laneZone: -1 | 0 | 1, centerBandSw = EXIT_LANE_SW): CalibrationProfile | undefined {
+  update(snapshot: PoseSnapshot, lateralZone: -1 | 0 | 1, centerBandSw = EXIT_LANE_SW): CalibrationProfile | undefined {
     this.centerBandSw = centerBandSw;
     const now = snapshot.timestampMs;
-    this.laneZone = laneZone;
+    this.lateralZone = lateralZone;
     const core = this.extractCore(snapshot);
     this.coreFrameValidity.push({ timestampMs: now, valid: core !== undefined });
     if (core) this.coreObservations.push(core);
@@ -189,7 +189,7 @@ export class AdaptiveCalibrator {
       shoulderWidth,
       shoulderCenterX: (leftShoulder.x + rightShoulder.x) / 2,
       imageShoulderWidth,
-      laneZone: this.laneZone,
+      lateralZone: this.lateralZone,
     };
   }
 
@@ -229,13 +229,14 @@ export class AdaptiveCalibrator {
       deviationSw:
         priorCenterX === undefined ? 0 : Math.abs(sample.shoulderCenterX - priorCenterX) / sample.imageShoulderWidth,
     }));
-    // The lane zone is the discriminator the bare distance cannot be: inside the hysteresis
-    // band (between EXIT and ENTER) a displacement is control input when a lane is active, but
-    // it is the player's stance when the zone is center — no lane was ever entered to hold.
+    // The lateral-control zone is the discriminator the bare distance cannot be: inside the hysteresis
+    // band (between EXIT and ENTER) a displacement is control input when a lateral control is active,
+    // but it is the player's stance when the zone is center — no control was ever entered to hold.
     // Zone-center evidence is therefore admitted at any deviation: transitory dodge frames leak
     // in, but they are brief and symmetric while stance is sustained, and the mode is consensus.
-    const isPosture = (deviationSw: number, laneZone: number) => deviationSw < this.centerBandSw || laneZone === 0;
-    const admitted = deviations.filter(({ sample, deviationSw }) => isPosture(deviationSw, sample.laneZone)).length;
+    const isPosture = (deviationSw: number, lateralZone: number) =>
+      deviationSw < this.centerBandSw || lateralZone === 0;
+    const admitted = deviations.filter(({ sample, deviationSw }) => isPosture(deviationSw, sample.lateralZone)).length;
     // Escape hatch: if almost nothing counts as neutral evidence for a long stretch, the player
     // is not holding a lane — nobody holds one for half a minute — they physically moved, and
     // the gate reference is what is wrong. Admission reopens and the change-point blend hurries.
@@ -245,7 +246,7 @@ export class AdaptiveCalibrator {
     const relocating = this.centerStarvedSince !== undefined && now - this.centerStarvedSince >= CENTER_RELOCATION_MS;
     const centerSamples = deviations.map(({ sample, deviationSw }) => ({
       value: sample.shoulderCenterX,
-      confidence: sample.confidence * (relocating || isPosture(deviationSw, sample.laneZone) ? 1 : 0),
+      confidence: sample.confidence * (relocating || isPosture(deviationSw, sample.lateralZone) ? 1 : 0),
     }));
     // No posture evidence means no center estimate: with every near-center sample gated out,
     // a zero-weight mode would still report the held lane position as neutral and the blend

@@ -1,6 +1,6 @@
 /**
- * Diagnostic recording script. This is the single source of truth: the screen shows these instructions, and replay
- * (tests/recordedTrack.test.ts) uses the same timings to evaluate detector behavior.
+ * Diagnostic recording scripts. These are the single source of truth for the instructions shown
+ * while recording and for the timing labels replay tooling uses to evaluate detector behavior.
  */
 import type { Bilingual } from '../../i18n';
 
@@ -10,13 +10,7 @@ export type SegmentKind =
   | 'arms'
   | 'run'
   | 'stop'
-  | 'jump'
-  | 'center'
-  | 'left'
-  | 'right'
   | 'walk'
-  | 'runjump'
-  | 'hops'
   | 'forehand'
   | 'backhand'
   | 'prepare'
@@ -42,13 +36,13 @@ export interface Segment {
 }
 
 export const RECORDING_SCRIPT_IDENTITIES = {
-  track: { id: 'track', version: 1 },
+  athletics: { id: 'athletics', version: 1 },
   tennis: { id: 'tennis', version: 1 },
-  boxingTechnique: { id: 'boxing-technique', version: 1 },
   boxingArms: { id: 'boxing-arms', version: 1 },
 } as const;
 
-export const TRACK_RECORDING_SCRIPT: readonly Segment[] = [
+/** Run/walk locomotion controls plus still and arm-only negative controls for the athletics camera input. */
+export const ATHLETICS_RECORDING_SCRIPT: readonly Segment[] = [
   {
     kind: 'warmup',
     seconds: 5,
@@ -66,27 +60,7 @@ export const TRACK_RECORDING_SCRIPT: readonly Segment[] = [
   },
   { kind: 'run', seconds: 10, prompt: { pt: 'CORRA no lugar', en: 'RUN in place' } },
   { kind: 'stop', seconds: 5, prompt: { pt: 'PARE', en: 'STOP' } },
-  { kind: 'jump', seconds: 3, prompt: { pt: 'PULE uma vez (1 de 4)', en: 'JUMP once (1 of 4)' } },
-  { kind: 'jump', seconds: 3, prompt: { pt: 'PULE uma vez (2 de 4)', en: 'JUMP once (2 of 4)' } },
-  { kind: 'jump', seconds: 3, prompt: { pt: 'PULE uma vez (3 de 4)', en: 'JUMP once (3 of 4)' } },
-  { kind: 'jump', seconds: 3, prompt: { pt: 'PULE uma vez (4 de 4)', en: 'JUMP once (4 of 4)' } },
-  { kind: 'center', seconds: 4, prompt: { pt: 'Fique no CENTRO', en: 'Stand in the CENTER' } },
-  { kind: 'left', seconds: 4, prompt: { pt: 'Vá para a SUA ESQUERDA e fique', en: 'Move to YOUR LEFT and hold' } },
-  { kind: 'center', seconds: 4, prompt: { pt: 'Volte ao CENTRO', en: 'Return to the CENTER' } },
-  { kind: 'right', seconds: 4, prompt: { pt: 'Vá para a SUA DIREITA e fique', en: 'Move to YOUR RIGHT and hold' } },
-  { kind: 'center', seconds: 4, prompt: { pt: 'Volte ao CENTRO', en: 'Return to the CENTER' } },
-  // Added later: new segments go at the end, so older recordings keep their timing.
   { kind: 'walk', seconds: 10, prompt: { pt: 'ANDE no lugar, devagar', en: 'WALK slowly in place' } },
-  {
-    kind: 'runjump',
-    seconds: 12,
-    prompt: { pt: 'CORRA e pule 3 vezes sem parar de correr', en: 'RUN and jump 3 times without stopping' },
-  },
-  {
-    kind: 'hops',
-    seconds: 10,
-    prompt: { pt: 'PULE várias vezes SEGUIDAS, sem correr', en: 'JUMP several times in a row without running' },
-  },
 ];
 
 export const TENNIS_RECORDING_SCRIPT: readonly Segment[] = [
@@ -235,7 +209,7 @@ export const BOXING_ARMS_SCRIPT: readonly Segment[] = [
 /** The segment running `elapsedMs` after the first recorded frame; undefined once the script is over. */
 export function segmentAt(
   elapsedMs: number,
-  script = TRACK_RECORDING_SCRIPT,
+  script: readonly Segment[],
 ): { segment: Segment; index: number; remainingMs: number } | undefined {
   let end = 0;
   for (const [index, segment] of script.entries()) {
