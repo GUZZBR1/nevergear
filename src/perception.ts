@@ -61,14 +61,6 @@ export class Perception {
   setPunchTravel = (travel: number, hand?: Hand) => this.actions.setPunchTravel(travel, hand);
   resetSwings = () => this.actions.resetSwings();
 
-  get laneZone() {
-    return this.actions.laneZone;
-  }
-
-  get dodgeZone() {
-    return this.actions.dodgeZone;
-  }
-
   get swingDiagnostics(): SwingDiagnostics {
     return this.actions.swingDiagnostics;
   }
