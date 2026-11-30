@@ -720,6 +720,34 @@ describe('BoxingGame training modes', () => {
     expect(read().feedback?.text).toBe('PERDEU O RITMO');
   });
 
+  it('judges a punching-bag punch at its physical peak, not its late confirmation', () => {
+    const { game, run, read } = start({ mode: 'bag' });
+    run(1 - STEP_S); // the countdown's final fixed step is already the first running step
+
+    // The punch peaks exactly on the first beat, but the detector confirms it 200 ms later.
+    run(0.2);
+    game.onAction(punch(wallMs - 200));
+
+    const training = read().boxing.training;
+    expect(training).toMatchObject({ kind: 'bag', score: 200, combo: 1 });
+    expect(training?.precision01).toBeCloseTo(1, 5);
+    expect(read().feedback?.text).toBe('100% · +200');
+  });
+
+  it('does not declare the beat missed before a late confirmation can still claim it', () => {
+    const { game, run, read } = start({ mode: 'bag' });
+    run(1 - STEP_S);
+
+    // Peaked 100 ms after the beat, inside the ±150 ms window, confirmed 300 ms later:
+    // the beat's expiry has passed in real time when the confirmation arrives.
+    run(0.4);
+    game.onAction(punch(wallMs - 300));
+
+    const trainer = (game as unknown as { bagTrainer: { snapshot: { hits: number; misses: number } } }).bagTrainer;
+    expect(trainer.snapshot).toMatchObject({ hits: 1, misses: 0 });
+    expect(read().boxing.training).toMatchObject({ kind: 'bag', combo: 1 });
+  });
+
   it('lets ring displacement count as the safe lane in the dodge challenge', () => {
     const fight = start({ mode: 'dodge' });
     fight.game.setLateralDash(-1);

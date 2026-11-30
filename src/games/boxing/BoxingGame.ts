@@ -843,7 +843,11 @@ export class BoxingGame {
     const observedAtMs = performance.now();
     if (this.mode === 'bag') {
       if (event.peakTimestampMs < this.runningSinceWallMs) return;
-      if (this.trainingActive()) this.landBagPunch(event.power01, event.hand);
+      // Same peak-time model as the fight: a punch is judged where the body peaked it, so the
+      // detector's confirmation latency cannot push an on-beat punch out of the hit window.
+      const ageMs = Math.max(0, observedAtMs - event.peakTimestampMs);
+      if (ageMs > MAX_PUNCH_LOOKBACK_MS) return;
+      if (this.trainingActive()) this.landBagPunch(event.power01, event.hand, ageMs);
       return;
     }
     if (this.mode === 'dodge') return;
@@ -1167,7 +1171,7 @@ export class BoxingGame {
     if (result.ko || this.match.winner !== decided) this.endMatch();
   }
 
-  private landBagPunch(power01: number, hand: Hand): void {
+  private landBagPunch(power01: number, hand: Hand, ageMs: number): void {
     if (this.bagTrainer?.snapshot.status !== 'active') return;
     this.landGlove(hand);
     if (!inPunchRange(this.playerPos, this.opponentPos)) {
@@ -1175,7 +1179,12 @@ export class BoxingGame {
       this.audio?.whoosh(0.45);
       return;
     }
-    const events = this.bagTrainer.punch({ timeSeconds: this.fightMs / 1000, strength01: power01 });
+    // The trainer clock never moves backwards: a punch whose confirmation overtook an earlier
+    // one is scored no earlier than it, and the trainer only trails the fight clock by the
+    // lookback (see stepBag), so the clamp does not bind for punches confirmed in order.
+    const peakSeconds = (this.fightMs - ageMs) / 1000;
+    const timeSeconds = Math.max(peakSeconds, this.bagTrainer.snapshot.timeSeconds);
+    const events = this.bagTrainer.punch({ timeSeconds, strength01: power01 });
     const landed = events.some(({ kind }) => kind === 'hit');
     this.feelImpact(landed ? (power01 >= 0.7 ? 'heavy' : 'hit') : 'blocked', 'opponent', hand, undefined, () => {
       this.bag?.hit(hand, power01);
@@ -1353,7 +1362,11 @@ export class BoxingGame {
 
     this.fightMs += dtMs;
     this.movePlayer(dtMs);
-    this.applyBagEvents(trainer.advanceTo(this.fightMs / 1000));
+    // The trainer trails the fight clock by the punch lookback: a beat is only declared missed
+    // once every punch that could still claim it has had its confirmation arrive. Punches jump
+    // the clock forward to their peak, so the frame target is clamped to keep it monotonic.
+    const laggedSeconds = (this.fightMs - MAX_PUNCH_LOOKBACK_MS) / 1000;
+    this.applyBagEvents(trainer.advanceTo(Math.max(laggedSeconds, trainer.snapshot.timeSeconds)));
   }
 
   private stepDodge(dtMs: number): void {
