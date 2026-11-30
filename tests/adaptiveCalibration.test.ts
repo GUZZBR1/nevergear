@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CalibrationProfile } from '../src/cv/protocol';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { pose, poseWithWorldShoulderWidth } from './fixtures/syntheticPose';
 

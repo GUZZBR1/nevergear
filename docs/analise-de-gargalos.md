@@ -2,7 +2,7 @@
 
 Date: November 25, 2026 · Commit analyzed: `d455ebc` ("Make the game the whole site")
 
-> **Path note (November 29, 2026):** file paths and line numbers refer to the analyzed commit. The pose worker, client and 1-Euro filter now live in `packages/core/src/providers/` and `packages/core/src/filters/oneEuroFilter.ts`, and the explicit `Calibrator` was superseded by continuous adaptive calibration in `src/cv/adaptiveCalibrator.ts`.
+> **Path note (November 29, 2026):** file paths and line numbers refer to the analyzed commit. The pose worker, client and 1-Euro filter now live in `packages/core/src/providers/` and `packages/core/src/filters/oneEuroFilter.ts`, and the explicit `Calibrator` was superseded by continuous adaptive calibration in `src/kinematics/adaptiveCalibrator.ts`.
 
 ---
 
