@@ -1,6 +1,7 @@
 /**
  * Opt-in (`?fotos`) small camera pictures kept beside the body points of a mistake clip, so whoever
- * debugs it can see what the player did instead of asking. In memory only until E saves the clip.
+ * debugs it can see what the player did instead of asking. In memory only until E, or the recovery button after a
+ * lost camera, saves the clip.
  */
 export interface Photo {
   /** Monotonic time when the current video image was copied into the diagnostic canvas. */
