@@ -590,7 +590,8 @@ describe('racket hand', () => {
 describe('action pipeline (upper-body only)', () => {
   /** Full torso-core visibility, legs and wrists absent in BOTH spaces the whole time. */
   const torsoOnly = (time: number, hipYOffset = 0) => {
-    const snapshot = poseWithHipBounce(time, hipYOffset);
+    // Lower the neutral torso enough that the jump fixtures keep the nose inside the image.
+    const snapshot = poseWithHipBounce(time, 0.15 + hipYOffset);
     return {
       ...snapshot,
       landmarks: snapshot.landmarks.map((point, index) =>

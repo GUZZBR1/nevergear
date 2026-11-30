@@ -3,6 +3,8 @@ import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
 const TORSO_HEIGHT = 0.4;
+/** Room above the nose for the jump fixtures: the default pose starts with the head near the frame top. */
+const TORSO_DOWN = 0.18;
 
 /** Twice the old profile: real recordings put jumps at 0.5–0.9 shoulder widths of rise. */
 function jumpRise(timeMs: number): number {
@@ -99,7 +101,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = 0; timeMs <= 7200; timeMs += 33) {
       const rise = runningRise(timeMs) + jumpRise(timeMs);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT));
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT));
       frames.push({ timeMs, ...result });
     }
 
@@ -119,7 +121,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = 0; timeMs <= 7200; timeMs += 33) {
       const rise = runningRise(timeMs) + jumpRise(timeMs);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT), calibration());
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT), calibration());
       frames.push({ timeMs, ...result });
     }
 
@@ -136,7 +138,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = -600; timeMs <= 6000; timeMs += 33) {
       const rise = timeMs < 0 ? 0 : 0.14 * Math.sin((2 * Math.PI * 3 * timeMs) / 1000);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT), calibration());
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT), calibration());
       jumps.push(...result.events.filter((event) => event.type === 'jump'));
     }
 
