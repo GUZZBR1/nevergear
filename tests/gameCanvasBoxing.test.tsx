@@ -499,3 +499,31 @@ it('renders the impact flash from the boxing payload', async () => {
     root.unmount();
   });
 });
+
+it('drops foreign sport payloads at the consumer boundary', async () => {
+  games.length = 0;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const onRunRestart = vi.fn();
+  await act(async () => {
+    root.render(
+      <LangProvider>
+        <GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" onRunRestart={onRunRestart} />
+      </LangProvider>,
+    );
+  });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  await act(async () => {
+    games[0]!.updateHud!({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      athletics: { finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 } },
+    } as unknown as BoxingTestHud);
+  });
+  expect(onRunRestart).not.toHaveBeenCalled();
+  await act(async () => {
+    root.unmount();
+  });
+});

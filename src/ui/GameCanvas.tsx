@@ -27,6 +27,20 @@ type GameHudState = CoreHudState &
     | { sport: 'boxing'; boxing?: BoxingHudPayload }
   );
 
+function coreEnvelope<S extends Sport>(sport: S, state: CoreHudState): CoreHudState & { sport: S } {
+  return {
+    sport,
+    score: state.score,
+    label: state.label,
+    speed01: state.speed01,
+    status: state.status,
+    feedback: state.feedback,
+    banner: state.banner,
+    learn: state.learn,
+    notice: state.notice,
+  };
+}
+
 function emptyHud(sport: Sport, status: string): GameHudState {
   const base = { score: 0, label: '00000', speed01: 0, status };
   switch (sport) {
@@ -403,10 +417,12 @@ function GameRun({
         const language = languageRef.current;
         let engine: GameEngineHandle;
         if (sport === 'track') {
-          const updateHud = (state: TrackHudState) => hudRef.current({ ...state, sport: 'track' });
+          const updateHud = (state: TrackHudState) =>
+            hudRef.current({ ...coreEnvelope('track', state), track: state.track });
           engine = new (await import('../games/track/TrackGame')).TrackGame(canvas, updateHud, language);
         } else if (sport === 'athletics') {
-          const updateHud = (state: AthleticsHudState) => hudRef.current({ ...state, sport: 'athletics' });
+          const updateHud = (state: AthleticsHudState) =>
+            hudRef.current({ ...coreEnvelope('athletics', state), athletics: state.athletics });
           engine = new (await import('../games/athletics/AthleticsGame')).AthleticsGame(
             canvas,
             updateHud,
@@ -415,7 +431,8 @@ function GameRun({
             language,
           );
         } else if (sport === 'tennis') {
-          const updateHud = (state: TennisHudState) => hudRef.current({ ...state, sport: 'tennis' });
+          const updateHud = (state: TennisHudState) =>
+            hudRef.current({ ...coreEnvelope('tennis', state), tennis: state.tennis });
           engine = new (await import('../games/tennis/TennisGame')).TennisGame(canvas, updateHud, audio, {
             tutorial: tutorialRef.current,
             language,
@@ -424,7 +441,8 @@ function GameRun({
             onStrokeTravel: (travel) => travelRef.current?.(travel),
           });
         } else {
-          const updateHud = (state: BoxingHudState) => hudRef.current({ ...state, sport: 'boxing' });
+          const updateHud = (state: BoxingHudState) =>
+            hudRef.current({ ...coreEnvelope('boxing', state), boxing: state.boxing });
           engine = new (await import('../games/boxing/BoxingGame')).BoxingGame(canvas, updateHud, audio, undefined, {
             mode: boxingMode,
             language,
