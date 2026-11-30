@@ -6,8 +6,6 @@ export interface CalibrationProfile {
   completedAtMs: number;
   world: {
     shoulderWidth: number;
-    /** Each wrist relative to its own shoulder; each hand has an independent optional reference. */
-    readyWristLocal?: Partial<Record<Hand, Point3>>;
   };
   image: {
     /**
