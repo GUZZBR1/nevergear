@@ -16,7 +16,7 @@
     "prebuild": "node scripts/copy-mediapipe-wasm.mjs",
     "pretest": "npm run build:core",
     "pretest:watch": "npm run build:core",
-    "build:core": "npm run build --workspace @nevergear/spatial-core",
+    "build:core": "npm run build --workspace @nevergear/spatial-core && node scripts/check-core-dist-freshness.ts --write-manifest",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test tests/quality.test.mjs && vitest run --maxWorkers=2",
     "test:watch": "vitest",

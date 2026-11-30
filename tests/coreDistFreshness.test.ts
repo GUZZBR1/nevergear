@@ -1,26 +1,23 @@
-import { mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assertCoreDistFresh, registerCoreDistFreshnessRerun } from '../scripts/check-core-dist-freshness';
+import {
+  assertCoreDistFresh,
+  registerCoreDistFreshnessRerun,
+  writeCoreDistManifest,
+} from '../scripts/check-core-dist-freshness';
 
-async function writeTimed(path: string, text: string, mtimeMs: number): Promise<void> {
+async function writeInput(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
-  const at = new Date(mtimeMs);
-  await utimes(path, at, at);
 }
 
-async function setDirectoryTimes(directory: string, mtimeMs: number): Promise<void> {
-  const at = new Date(mtimeMs);
-  await utimes(directory, at, at);
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) await setDirectoryTimes(join(directory, entry.name), mtimeMs);
-  }
-}
-
-async function setSourceDirectoryTimes(root: string, mtimeMs: number): Promise<void> {
-  await setDirectoryTimes(join(root, 'packages/core/src'), mtimeMs);
+async function writeFixture(root: string): Promise<void> {
+  await writeInput(join(root, 'packages/core/src/index.ts'), 'export {}');
+  await writeInput(join(root, 'packages/core/dist/index.js'), 'export {}');
+  await writeInput(join(root, 'packages/core/dist/index.d.ts'), 'export {}');
+  await writeCoreDistManifest(root);
 }
 
 describe('spatial-core dist freshness gate', () => {
@@ -35,40 +32,42 @@ describe('spatial-core dist freshness gate', () => {
   });
 
   it('fails before tests when the package dist is missing', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
+    await writeInput(join(root, 'packages/core/src/index.ts'), 'export {}');
 
     await expect(assertCoreDistFresh(root)).rejects.toThrow('npm run build:core');
   });
 
-  it('fails when any core source is newer than the oldest dist output', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/src/providers/poseClient.ts'), 'export {}', 4_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 3_000);
-    await setSourceDirectoryTimes(root, 500);
+  it('fails when the build input manifest is missing', async () => {
+    await writeInput(join(root, 'packages/core/src/index.ts'), 'export {}');
+    await writeInput(join(root, 'packages/core/dist/index.js'), 'export {}');
 
-    await expect(assertCoreDistFresh(root)).rejects.toThrow(
-      join('packages', 'core', 'src', 'providers', 'poseClient.ts'),
-    );
+    await expect(assertCoreDistFresh(root)).rejects.toThrow('input manifest is missing');
     await expect(assertCoreDistFresh(root)).rejects.toThrow('npm run build:core');
   });
 
-  it('fails when a core build input is newer than the dist output', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/vite.config.ts'), 'export {}', 4_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 3_000);
-    await setSourceDirectoryTimes(root, 500);
+  it('fails when core source content changes after the build', async () => {
+    await writeInput(join(root, 'packages/core/src/providers/poseClient.ts'), 'export {}');
+    await writeFixture(root);
 
-    await expect(assertCoreDistFresh(root)).rejects.toThrow(join('packages', 'core', 'vite.config.ts'));
+    await writeInput(join(root, 'packages/core/src/providers/poseClient.ts'), 'export { /* edited */ }');
+
+    await expect(assertCoreDistFresh(root)).rejects.toThrow('changed input packages/core/src/providers/poseClient.ts');
+    await expect(assertCoreDistFresh(root)).rejects.toThrow('npm run build:core');
+  });
+
+  it('fails when a core build input changes after the build', async () => {
+    await writeInput(join(root, 'packages/core/vite.config.ts'), 'export {}');
+    await writeFixture(root);
+
+    await writeInput(join(root, 'packages/core/vite.config.ts'), 'export { /* edited */ }');
+
+    await expect(assertCoreDistFresh(root)).rejects.toThrow('changed input packages/core/vite.config.ts');
     await expect(assertCoreDistFresh(root)).rejects.toThrow('npm run build:core');
   });
 
   it('fails when a core source is renamed while preserving the file mtime', async () => {
-    await writeTimed(join(root, 'packages/core/src/old-name.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 3_000);
-    await setSourceDirectoryTimes(root, 1_500);
+    await writeInput(join(root, 'packages/core/src/old-name.ts'), 'export {}');
+    await writeFixture(root);
 
     await rename(join(root, 'packages/core/src/old-name.ts'), join(root, 'packages/core/src/new-name.ts'));
 
@@ -76,22 +75,34 @@ describe('spatial-core dist freshness gate', () => {
   });
 
   it('fails when a core source is deleted without leaving a newer file behind', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/src/deleted.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 3_000);
-    await setSourceDirectoryTimes(root, 1_500);
+    await writeInput(join(root, 'packages/core/src/deleted.ts'), 'export {}');
+    await writeFixture(root);
 
     await rm(join(root, 'packages/core/src/deleted.ts'));
 
     await expect(assertCoreDistFresh(root)).rejects.toThrow('dist is stale');
   });
 
+  it('fails when a dist output changes after the build', async () => {
+    await writeFixture(root);
+
+    await writeInput(join(root, 'packages/core/dist/index.js'), 'export { /* overwritten */ }');
+
+    await expect(assertCoreDistFresh(root)).rejects.toThrow('changed output packages/core/dist/index.js');
+  });
+
+  it('stays fresh when an editor swap file is created and removed without a source edit', async () => {
+    await writeFixture(root);
+    const swap = join(root, 'packages/core/src/.index.ts.swp');
+
+    await writeInput(swap, 'temporary editor state');
+    await rm(swap);
+
+    await expect(assertCoreDistFresh(root)).resolves.toBeUndefined();
+  });
+
   it('rechecks freshness each time Vitest reruns tests in watch mode', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 3_000);
-    await setSourceDirectoryTimes(root, 500);
+    await writeFixture(root);
     const rerunCallbacks: Array<(testFiles: unknown[]) => Promise<void> | void> = [];
 
     registerCoreDistFreshnessRerun(
@@ -104,7 +115,7 @@ describe('spatial-core dist freshness gate', () => {
     );
     expect(rerunCallbacks).toHaveLength(1);
 
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export { /* edited */ }', 4_000);
+    await writeInput(join(root, 'packages/core/src/index.ts'), 'export { /* edited */ }');
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const staleRun = [{ moduleId: 'stale-run' }];
     await expect(rerunCallbacks[0]!(staleRun)).resolves.toBeUndefined();
@@ -112,19 +123,14 @@ describe('spatial-core dist freshness gate', () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining('dist is stale'));
     error.mockRestore();
 
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 5_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 6_000);
+    await writeCoreDistManifest(root);
     const freshRun = [{ moduleId: 'fresh-run' }];
     await expect(rerunCallbacks[0]!(freshRun)).resolves.toBeUndefined();
     expect(freshRun).toHaveLength(1);
   });
 
-  it('passes when every dist output is newer than every core source', async () => {
-    await writeTimed(join(root, 'packages/core/src/index.ts'), 'export {}', 1_000);
-    await writeTimed(join(root, 'packages/core/src/providers/poseClient.ts'), 'export {}', 2_000);
-    await writeTimed(join(root, 'packages/core/dist/index.js'), 'export {}', 3_000);
-    await writeTimed(join(root, 'packages/core/dist/index.d.ts'), 'export {}', 4_000);
-    await setSourceDirectoryTimes(root, 500);
+  it('passes when the current inputs and outputs match the build manifest', async () => {
+    await writeFixture(root);
 
     await expect(assertCoreDistFresh(root)).resolves.toBeUndefined();
   });
