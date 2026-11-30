@@ -141,6 +141,8 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   'Prepare o ritmo': 'Get ready for the rhythm',
   'Leia o golpe': 'Read the punch',
   'Guarda alta': 'Keep your guard up',
+  'CÂMERA': 'CAMERA',
+  'Entre no quadro para começar': 'Step into frame to start',
   'ISSO!': 'NICE!',
   'LONGE DEMAIS': 'TOO FAR',
   'ADVERSÁRIO ESQUIVOU': 'OPPONENT DODGED',
@@ -345,7 +347,7 @@ export class BoxingGame {
   private readonly sparks: ImpactSparkPool = createImpactSparkPool();
   private readonly ring: BoxingRing | undefined;
   private readonly loop: GameLoop;
-  private readonly gate = new RunGate();
+  private readonly gate = new RunGate({ waitForCamera: true });
   private readonly mode: BoxingMode;
   private readonly holdResult: boolean;
   private readonly motionRng: () => number;
@@ -1978,7 +1980,8 @@ export class BoxingGame {
       ? display(SLOW_CAMERA_HINT)
       : undefined;
     const countdownDetail = this.mode === 'bag' ? 'Prepare o ritmo' : this.mode === 'dodge' ? 'Leia o golpe' : this.mode === 'tutorial' ? 'Defesa, soco e esquiva' : 'Guarda alta';
-    const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
+    const banner = this.gate.waiting ? { title: display('CÂMERA'), detail: display('Entre no quadro para começar') }
+      : this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
       : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera') }
       : finished ? { title: display(this.status) }
       : this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS && !(this.mode === 'fight' && this.ai.phase.kind === 'windup')

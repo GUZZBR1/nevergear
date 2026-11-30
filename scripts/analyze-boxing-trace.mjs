@@ -90,7 +90,13 @@ const onsetToConfirmationMs = pipelinePunches
 
 const verdicts = gameEvents.filter((event) => event.type === 'verdict');
 const impacts = gameEvents.filter((event) => event.type === 'impact');
-const correlationKey = (event) => (Number.isFinite(event.actionId) ? `camera:${event.actionId}` : undefined);
+// Keyboard punches are no longer recorded, but archived traces still carry them, without an action id.
+const correlationKey = (event) =>
+  Number.isFinite(event.actionId)
+    ? `camera:${event.actionId}`
+    : event.source === 'keyboard' && Number.isFinite(event.captureAtMs)
+      ? `keyboard:${event.hand}:${event.captureAtMs}`
+      : undefined;
 const verdictByAction = new Map();
 for (const verdict of verdicts) {
   const key = correlationKey(verdict);

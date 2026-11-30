@@ -341,6 +341,29 @@ describe('BoxingGame guard', () => {
   });
 });
 
+describe('BoxingGame before tracking starts', () => {
+  it('waits for the player instead of letting the opponent hit an undefended boxer', () => {
+    let state: BoxingHudState | undefined;
+    const game = new BoxingGame(document.createElement('canvas'), (next) => { state = next; }, undefined, () => 0);
+    const run = (seconds: number) => {
+      for (let step = 0; step < Math.round(seconds / STEP_S); step += 1) {
+        wallMs += STEP_S * 1000;
+        loopState.update!(STEP_S);
+      }
+    };
+    game.setTracking('SEM POSE');
+    run(20);
+    expect(state!.boxing).toMatchObject({ playerHp: 100, secondsLeft: 60 });
+    expect(state!.banner).toMatchObject({ title: 'CÂMERA', detail: 'Entre no quadro para começar' });
+    game.setTracking('TRACKING');
+    run(0.1);
+    expect(state!.banner?.title).toBe('3');
+    run(5);
+    expect(state!.boxing.secondsLeft).toBeLessThan(60);
+    game.dispose();
+  });
+});
+
 describe('BoxingGame footwork', () => {
   type Spot = { x: number; z: number };
   const spots = (game: object) => game as unknown as { playerPos: Spot; opponentPos: Spot };

@@ -332,3 +332,16 @@ it('launches boxing directly in fight mode when Fight is explicitly chosen in th
     container.remove();
   }
 });
+
+it('leaves arrows and Space to the browser when the game takes no keys', async () => {
+  games.length = 0;
+  const root = createRoot(document.createElement('div'));
+  await act(async () => { root.render(<LangProvider><GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" /></LangProvider>); });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  for (const key of ['ArrowDown', ' ']) {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  await act(async () => { root.unmount(); });
+});

@@ -107,7 +107,7 @@ People who swing shorter or more slowly may still not be detected.
 
 ## 5. Boxing
 
-The lobby offers a mode (tutorial, fight, punching bag, or dodge challenge) and, except for the punching bag, an opponent profile; the same choices appear in the ring before a round starts. Tutorial is selected by default and goes on to the fight when it ends. Iron Man always runs the fight. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Each step waits for the movement (explaining it after 9 s); the raise-both-hands gesture or the skip button skips the warm-up. Training modes and the fight use the same pose pipeline.
+The lobby offers a mode (tutorial, fight, punching bag, or dodge challenge) and, except for the punching bag, an opponent profile; the same choices appear in the ring before a round starts. The countdown waits until the camera has seen the player, so the opponent cannot attack a boxer with no way to defend. Tutorial is selected by default and goes on to the fight when it ends. Iron Man always runs the fight. The tutorial demonstrates guarding, straight punches, leaning left and right, ducking, and a short dodge test. Each step waits for the movement (explaining it after 9 s); the raise-both-hands gesture or the skip button skips the warm-up. Training modes and the fight use the same pose pipeline.
 
 Body input detects punches from wrist travel and reads guard, lateral dodges, ducks, and torso movement for footwork. The lobby displays mode-specific body controls. Detailed behavior and limitations are in [the boxing plan](plano-boxe.md).
 

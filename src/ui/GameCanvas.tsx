@@ -297,11 +297,11 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     let game: GameEngineHandle | undefined;
     let disposed = false;
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a'))) return;
+      if (!game?.onKey || event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a'))) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.preventDefault();
       if (!forwardKeyDown(event.key, event.repeat)) return;
       void audio?.unlock();
-      game?.onKey?.(event.key);
+      game.onKey(event.key);
     };
     window.addEventListener('keydown', keydown);
     const mount = async () => {
