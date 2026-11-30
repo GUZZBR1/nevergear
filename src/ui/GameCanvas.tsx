@@ -14,7 +14,7 @@ import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
 import type { TossPoseFrame } from '../kinematics/serveToss';
 import { type GestureSample, RestartGesture } from '../games/core/restartGesture';
-import type { GameHudState as CoreHudState } from '../games/core/hud';
+import type { GameHudState as CoreHudState, TennisHudState } from '../games/core/hud';
 import { TutorialCue, type TutorialCueState } from './TutorialCue';
 import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudicator';
 
@@ -26,6 +26,7 @@ type GameHudState = CoreHudState & {
   framing?: boolean;
   energy?: AthleticsHudState['energy'];
   runners?: AthleticsHudState['runners'];
+  tennis?: TennisHudState['tennis'];
   boxing?: BoxingScoreboard;
   impact?: { id: number; tone: 'hit' | 'heavy' | 'block' | 'taken'; strength01: number };
 };

@@ -3,7 +3,7 @@ import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
-import type { GameHudState } from '../src/games/core/hud';
+import type { TennisHudState } from '../src/games/core/hud';
 import { GameCanvas } from '../src/ui/GameCanvas';
 import { LangProvider } from '../src/i18n';
 
@@ -17,7 +17,9 @@ interface TennisOptions {
   onStrokeTravel?: (travel: number) => void;
 }
 
-const tennisInstances = vi.hoisted(() => [] as { options?: TennisOptions; updateHud: (state: GameHudState) => void }[]);
+const tennisInstances = vi.hoisted(
+  () => [] as { options?: TennisOptions; updateHud: (state: TennisHudState) => void }[],
+);
 
 beforeEach(() => localStorage.setItem('nevergear-lang', 'pt'));
 
@@ -25,7 +27,7 @@ vi.mock('../src/games/tennis/TennisGame', () => ({
   TennisGame: class {
     constructor(
       _canvas: HTMLCanvasElement,
-      updateHud: (state: GameHudState) => void,
+      updateHud: (state: TennisHudState) => void,
       _audio: unknown,
       options?: TennisOptions,
     ) {
