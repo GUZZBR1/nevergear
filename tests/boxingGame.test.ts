@@ -748,6 +748,27 @@ describe('BoxingGame training modes', () => {
     expect(read().boxing.training).toMatchObject({ kind: 'bag', combo: 1 });
   });
 
+  it('pulses the bag target toward each trainer beat', () => {
+    const { game, run } = start({ mode: 'bag' });
+    const bag = (game as unknown as { bag: { cue: (intensity01: number) => void } }).bag;
+    const cue = vi.spyOn(bag, 'cue');
+    const lastIntensity = () => cue.mock.calls.at(-1)![0];
+    const peak = () => Math.max(...cue.mock.calls.map((call) => call[0]));
+
+    run(0.4); // fight time ≈ 0.42: outside the lead-in of the first beat at 1 s, the target rests
+    expect(lastIntensity()).toBe(0);
+
+    run(0.45); // fight time ≈ 0.87: well inside the lead-in
+    expect(lastIntensity()).toBeGreaterThan(0.7);
+
+    run(0.15); // crosses the first beat
+    expect(peak()).toBeGreaterThan(0.9);
+
+    cue.mockClear();
+    run(0.8); // crosses the second beat at 1.8 s: the pulse is the trainer clock, not a one-shot
+    expect(peak()).toBeGreaterThan(0.9);
+  });
+
   it('shows the safe lane of the first dodge attack while it is telegraphed', () => {
     const { run, read } = start({ mode: 'dodge' });
     run(0.3); // inside the first attack's telegraph, before any resolution

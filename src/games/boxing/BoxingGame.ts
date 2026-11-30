@@ -84,6 +84,7 @@ import { buildBoxingRing, type BoxingRing } from './ringScene';
 import {
   DEFAULT_DODGE_CHALLENGE_CONFIG,
   DEFAULT_DODGE_SEQUENCE,
+  DEFAULT_PUNCHING_BAG_CONFIG,
   DodgeChallenge,
   type DodgeChallengeEvent,
   PunchingBagTrainer,
@@ -160,7 +161,10 @@ const RING_DODGE_LANE_M = 0.45;
 const OPPONENT_FORWARD_SPEED = 0.6;
 const OPPONENT_CIRCLE_SPEED = 0.25;
 const BAG_POSITION: RingPosition = Object.freeze({ x: 0, z: 0 });
+/** The bag target starts swelling this long before the beat it peaks on. */
+const BAG_CUE_LEAD_SECONDS = 0.55;
 const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const PLANTED: Readonly<Required<MiiBoxerFootwork>> = Object.freeze({ speed01: 0, forward: 0, strafe: 0 });
 
 const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
@@ -1326,6 +1330,7 @@ export class BoxingGame {
       this.opponentHitS = Math.max(0, this.opponentHitS - animDt);
       this.hitShakeS = Math.max(0, this.hitShakeS - animDt);
       this.bag?.update(animDt);
+      this.bag?.cue(this.bagCueIntensity01());
       this.sparks.update(animDt);
       this.impactRing.update(animDt, this.camera);
     }
@@ -1367,6 +1372,25 @@ export class BoxingGame {
     // the clock forward to their peak, so the frame target is clamped to keep it monotonic.
     const laggedSeconds = (this.fightMs - MAX_PUNCH_LOOKBACK_MS) / 1000;
     this.applyBagEvents(trainer.advanceTo(Math.max(laggedSeconds, trainer.snapshot.timeSeconds)));
+  }
+
+  /**
+   * Intensity of the bag target pulse on the fight clock: it ramps in over the lead-in and dies
+   * inside the scoring window. The trainer clock trails real time by the punch lookback, so its
+   * exposed next beat can still be one whose window has already closed for a punch thrown now —
+   * skip ahead to the first beat a punch peaking right now could still score.
+   */
+  private bagCueIntensity01(): number {
+    const snapshot = this.bagTrainer?.snapshot;
+    if (snapshot?.status !== 'active') return 0;
+    const { beatIntervalSeconds, hitWindowSeconds } = DEFAULT_PUNCHING_BAG_CONFIG;
+    const nowSeconds = this.fightMs / 1000;
+    let beat = snapshot.nextBeatTimeSeconds;
+    while (beat + hitWindowSeconds < nowSeconds) beat += beatIntervalSeconds;
+    const timeToBeat = beat - nowSeconds;
+    return timeToBeat >= 0
+      ? clamp01(1 - timeToBeat / BAG_CUE_LEAD_SECONDS)
+      : clamp01(1 + timeToBeat / hitWindowSeconds);
   }
 
   private stepDodge(dtMs: number): void {
