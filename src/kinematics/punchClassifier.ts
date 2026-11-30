@@ -1,5 +1,6 @@
 import type { PunchKind, PunchMeasurement, PunchTargetZone, PunchTrajectorySample } from '@nevergear/spatial-core';
 import { clamp } from './math';
+import { PUNCH_THRESHOLDS } from './punchDetector';
 
 interface PunchClassification {
   readonly punchKind: PunchKind;
@@ -130,9 +131,11 @@ export function classifyPunch(measurement: PunchMeasurement): PunchClassificatio
   // silently turns those same confirmed jabs into `unknown`. Keep a margin above the detector
   // floor, then require forward travel to dominate lateral and vertical travel so a hook or
   // uppercut does not become a straight just because the elbow estimate is noisy.
-  const straightScore = Math.min(shape.forwardTravel / 0.22, forwardShare / 0.35, shape.maxElbowCosine / 0.3);
+  // The same forward floor the detector confirms with, so a confirmed short straight keeps its name.
+  const floor = PUNCH_THRESHOLDS.confirmForwardTravel;
+  const straightScore = Math.min(shape.forwardTravel / floor, forwardShare / 0.35, shape.maxElbowCosine / 0.3);
   const straightDominates =
-    shape.forwardTravel >= Math.max(0.22, shape.lateralExcursion * 0.95, shape.verticalRise * 0.95);
+    shape.forwardTravel >= Math.max(floor, shape.lateralExcursion * 0.95, shape.verticalRise * 0.95);
   const straight = straightScore >= 1 && straightDominates;
 
   let punchKind: PunchKind = 'unknown';
