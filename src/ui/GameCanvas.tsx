@@ -4,6 +4,7 @@ import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
 import type { BoxingHudPayload } from '../games/boxing/BoxingGame';
+import type { TrackHudState } from '../games/track/TrackGame';
 import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
 import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
@@ -19,12 +20,10 @@ import { TutorialCue, type TutorialCueState } from './TutorialCue';
 import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudicator';
 
 type GameHudState = CoreHudState & {
-  /** Legacy obstacle-course fields, kept structurally while the unreachable game still exists. */
-  combo?: number;
-  result?: { points: number; ranking: number[]; position?: number };
   athletics?: AthleticsHudState['athletics'];
   tennis?: TennisHudState['tennis'];
   boxing?: BoxingHudPayload;
+  track?: TrackHudState['track'];
 };
 import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
 import { forwardKeyDown } from './keys';
@@ -202,6 +201,7 @@ function GameRun({
     status: tr('Pronto para jogar', 'Ready to play'),
   }));
   const athletics = hud.athletics;
+  const trackResult = hud.track?.result;
   const hudRef = useRef(setHud);
   hudRef.current = setHud;
   const engineRef = useRef<GameEngineHandle | null>(null);
@@ -523,7 +523,7 @@ function GameRun({
             <div>
               <span>{HUD_TEXT[sport].score[lang]}</span>
               <strong>{hud.label}</strong>
-              {(hud.combo ?? 0) > 1 && <em>COMBO {hud.combo}</em>}
+              {(hud.track?.combo ?? 0) > 1 && <em>COMBO {hud.track?.combo}</em>}
             </div>
             <div className="game-speed">
               <span>{HUD_TEXT[sport].speed[lang]}</span>
@@ -708,18 +708,18 @@ function GameRun({
           </p>
         </section>
       )}
-      {hud.result && (
+      {trackResult && (
         <div className="game-over" role="dialog" aria-label={tr('Fim de corrida', 'Run over')}>
           <h2>{tr('Você perdeu!', 'You lost!')}</h2>
           <p>
-            {tr('Sua melhor marca nesta corrida:', 'Your best score this run:')} <strong>{hud.result.points}</strong>{' '}
+            {tr('Sua melhor marca nesta corrida:', 'Your best score this run:')} <strong>{trackResult.points}</strong>{' '}
             {tr('pontos', 'points')}
           </p>
           <h3>{tr('Seu ranking', 'Your ranking')}</h3>
           <ol>
-            {hud.result.ranking.map((points, index) => (
+            {trackResult.ranking.map((points, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the place is the row's identity and scores may repeat
-              <li key={index} className={hud.result?.position === index + 1 ? 'current' : ''}>
+              <li key={index} className={trackResult.position === index + 1 ? 'current' : ''}>
                 <span>{placeLabel(index + 1, lang)}</span>
                 <span>{points}</span>
               </li>
