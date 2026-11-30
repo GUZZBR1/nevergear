@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import type { SportActionEvent } from '../src/cv/protocol';
-import type { GameHudState } from '../src/games/track/TrackGame';
+import type { TrackHudState } from '../src/games/track/TrackGame';
 
 type UpdateFn = (dt: number, simulationTimeMs: number, wallTimeMs: number) => void;
 const loopState = vi.hoisted(() => ({ update: undefined as UpdateFn | undefined, simulationClockMs: 0 }));
@@ -80,7 +80,7 @@ describe('track blackout adjudication', () => {
   it('uses wall time to freeze camera adjudication after input goes silent', () => {
     const canvas = document.createElement('canvas');
     document.body.append(canvas);
-    let hud: GameHudState | undefined;
+    let hud: TrackHudState | undefined;
     const game = new TrackGame(canvas, (state) => {
       hud = state;
     });
@@ -116,7 +116,7 @@ describe('track blackout adjudication', () => {
   it('preserves a same-lane hurdle while camera input coasts and judges it only after control returns', () => {
     const canvas = document.createElement('canvas');
     document.body.append(canvas);
-    let hud: GameHudState | undefined;
+    let hud: TrackHudState | undefined;
     const game = new TrackGame(canvas, (state) => {
       hud = state;
     });
@@ -185,7 +185,7 @@ describe('track blackout adjudication', () => {
   it('publishes the game-over result on the same tick as a fatal hurdle hit', () => {
     const canvas = document.createElement('canvas');
     document.body.append(canvas);
-    let hud: GameHudState | undefined;
+    let hud: TrackHudState | undefined;
     const game = new TrackGame(canvas, (state) => {
       hud = state;
     });
