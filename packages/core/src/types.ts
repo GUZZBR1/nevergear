@@ -24,4 +24,6 @@ export interface PoseSnapshot {
    */
   frameWidth: number;
   frameHeight: number;
+  /** Delegate that produced this frame; absent only for older replayed recordings. */
+  delegate?: Delegate;
 }

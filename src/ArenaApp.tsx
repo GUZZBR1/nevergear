@@ -441,7 +441,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
     },
     onPose: (raw) => {
       poseFramesRef.current += 1;
-      const delegate = poseClientRef.current?.delegate;
+      const delegate = raw.delegate ?? poseClientRef.current?.delegate;
       if (delegate) lastPoseDelegateRef.current = delegate;
       const receivedAtMs = performance.now();
       poseDelayRef.current = receivedAtMs - raw.timestampMs;

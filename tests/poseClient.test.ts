@@ -222,6 +222,7 @@ describe('PoseClient capture sessions', () => {
       worldLandmarks: visibleLandmarks(),
       frameWidth: 1280,
       frameHeight: 720,
+      delegate: 'GPU' as const,
     };
     worker.reply({ ...poseReply, requestId: poseReply.requestId + 1 });
     expect(newOnPose).not.toHaveBeenCalled();
@@ -236,6 +237,7 @@ describe('PoseClient capture sessions', () => {
       bodyConfidence: 1,
       frameWidth: 1280,
       frameHeight: 720,
+      delegate: 'GPU',
     });
 
     client.dispose();

@@ -151,6 +151,7 @@ export class PoseClient {
           bodyConfidence: this.confidence(message.landmarks),
           frameWidth: message.frameWidth,
           frameHeight: message.frameHeight,
+          ...(message.delegate ? { delegate: message.delegate } : {}),
         });
       }
     };

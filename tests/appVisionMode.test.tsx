@@ -74,7 +74,12 @@ vi.mock('../src/cv/poseClient', () => ({
       captures.onStatus = callbacks.onStatus;
       return Promise.resolve();
     }
-    beginCapture(): void {
+    beginCapture(
+      _video: HTMLVideoElement,
+      callbacks: { onPose(snapshot: PoseSnapshot): void; onStatus(status: string, detail: string): void },
+    ): void {
+      captures.onPose = callbacks.onPose;
+      captures.onStatus = callbacks.onStatus;
       captures.poseBegins += 1;
     }
     pauseCapture(): void {
