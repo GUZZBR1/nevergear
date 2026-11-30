@@ -4,7 +4,6 @@ import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
 import type { BoxingHudPayload, BoxingHudState } from '../games/boxing/BoxingGame';
-import type { TrackHudState } from '../games/track/TrackGame';
 import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
 import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
@@ -21,7 +20,6 @@ import type { SwingAdjudicationDiagnostics } from '../games/tennis/contactAdjudi
 
 type GameHudState = CoreHudState &
   (
-    | { sport: 'track'; track?: TrackHudState['track'] }
     | { sport: 'athletics'; athletics?: AthleticsHudState['athletics'] }
     | { sport: 'tennis'; tennis?: TennisHudState['tennis'] }
     | { sport: 'boxing'; boxing?: BoxingHudPayload }
@@ -44,8 +42,6 @@ function coreEnvelope<S extends Sport>(sport: S, state: CoreHudState): CoreHudSt
 function emptyHud(sport: Sport, status: string): GameHudState {
   const base = { score: 0, label: '00000', speed01: 0, status };
   switch (sport) {
-    case 'track':
-      return { ...base, sport };
     case 'athletics':
       return { ...base, sport };
     case 'tennis':
@@ -55,7 +51,6 @@ function emptyHud(sport: Sport, status: string): GameHudState {
   }
 }
 import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
-import { forwardKeyDown } from './keys';
 import { useLang, type Lang } from '../i18n';
 import { onReducedMotionChange, prefersReducedMotion } from '../lib/motionPreference';
 import { placeLabel } from '../gameText';
@@ -77,16 +72,13 @@ function gameErrorMessage(error: unknown, language: Lang): string {
   return GAME_ERROR_TEXT[error.message]?.[language] ?? error.message;
 }
 
-export type Sport = 'track' | 'athletics' | 'tennis' | 'boxing';
+export type Sport = 'athletics' | 'tennis' | 'boxing';
 export interface GameEngineHandle {
   onAction(event: SportActionEvent): void;
-  /** Only the legacy obstacle course takes keys. */
-  onKey?(key: string): void;
   getTennisSwingDiagnostics?(): SwingAdjudicationDiagnostics;
   setLanguage?(lang: Lang): void;
   setTracking?(tracking: string): void;
   setPoseTracking?(tracking: string, atMs: number): void;
-  setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
   setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
@@ -227,8 +219,6 @@ function GameRun({
   const athletics = hud.sport === 'athletics' ? hud.athletics : undefined;
   const tennis = hud.sport === 'tennis' ? hud.tennis : undefined;
   const boxing = hud.sport === 'boxing' ? hud.boxing : undefined;
-  const track = hud.sport === 'track' ? hud.track : undefined;
-  const trackResult = track?.result;
   const hudRef = useRef(setHud);
   hudRef.current = setHud;
   const engineRef = useRef<GameEngineHandle | null>(null);
@@ -397,30 +387,13 @@ function GameRun({
     if (!canvasRef.current) return;
     let game: GameEngineHandle | undefined;
     let disposed = false;
-    const keydown = (event: KeyboardEvent) => {
-      if (
-        !game?.onKey ||
-        event.defaultPrevented ||
-        (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a'))
-      )
-        return;
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.preventDefault();
-      if (!forwardKeyDown(event.key, event.repeat)) return;
-      void audio?.unlock();
-      game.onKey(event.key);
-    };
-    window.addEventListener('keydown', keydown);
     const mount = async () => {
       try {
         const canvas = canvasRef.current;
         if (disposed || !canvas) return;
         const language = languageRef.current;
         let engine: GameEngineHandle;
-        if (sport === 'track') {
-          const updateHud = (state: TrackHudState) =>
-            hudRef.current({ ...coreEnvelope('track', state), track: state.track });
-          engine = new (await import('../games/track/TrackGame')).TrackGame(canvas, updateHud, language);
-        } else if (sport === 'athletics') {
+        if (sport === 'athletics') {
           const updateHud = (state: AthleticsHudState) =>
             hudRef.current({ ...coreEnvelope('athletics', state), athletics: state.athletics });
           engine = new (await import('../games/athletics/AthleticsGame')).AthleticsGame(
@@ -475,7 +448,6 @@ function GameRun({
     void mount();
     return () => {
       disposed = true;
-      window.removeEventListener('keydown', keydown);
       game?.dispose();
       engineRef.current = null;
       onEngine(null);
@@ -554,7 +526,6 @@ function GameRun({
             <div>
               <span>{HUD_TEXT[sport].score[lang]}</span>
               <strong>{hud.label}</strong>
-              {(track?.combo ?? 0) > 1 && <em>COMBO {track?.combo}</em>}
             </div>
             <div className="game-speed">
               <span>{HUD_TEXT[sport].speed[lang]}</span>
@@ -738,28 +709,6 @@ function GameRun({
             {countdown} s
           </p>
         </section>
-      )}
-      {trackResult && (
-        <div className="game-over" role="dialog" aria-label={tr('Fim de corrida', 'Run over')}>
-          <h2>{tr('Você perdeu!', 'You lost!')}</h2>
-          <p>
-            {tr('Sua melhor marca nesta corrida:', 'Your best score this run:')} <strong>{trackResult.points}</strong>{' '}
-            {tr('pontos', 'points')}
-          </p>
-          <h3>{tr('Seu ranking', 'Your ranking')}</h3>
-          <ol>
-            {trackResult.ranking.map((points, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the place is the row's identity and scores may repeat
-              <li key={index} className={trackResult.position === index + 1 ? 'current' : ''}>
-                <span>{placeLabel(index + 1, lang)}</span>
-                <span>{points}</span>
-              </li>
-            ))}
-          </ol>
-          <button type="button" ref={(button) => button?.focus()} onClick={onRestart}>
-            {tr('Jogar de novo', 'Play again')}
-          </button>
-        </div>
       )}
       <div className="game-ready">
         <i className={tracking.startsWith('TRACKING') ? 'ready' : ''} />

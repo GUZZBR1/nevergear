@@ -4,7 +4,7 @@ import { loadUtdFrames, replayClip, type ClipResult } from './utdMhadReplay';
 /**
  * UTD-MHAD action 13 (front boxing): 8 subjects x 4 trials at 15 fps, frontal camera.
  * Recordings are local-only pose replays of the public clips (never committed); without them the
- * floor skips, exactly like the personal tennis/track recordings.
+ * floor skips, exactly like the personal tennis and locomotion recordings.
  */
 const recordings = Object.entries(
   import.meta.glob<string>('./recordings/utd-mhad/a13_s*_t*.json', { query: '?raw', import: 'default', eager: true }),

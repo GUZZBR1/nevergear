@@ -7,14 +7,6 @@ import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
 import { useLang, type Bilingual } from '../i18n';
 
 const GAMES: Record<Sport, { name: Bilingual; tagline: Bilingual; howTo: Bilingual }> = {
-  track: {
-    name: { pt: 'Corrida', en: 'Track' },
-    tagline: { pt: 'Arena de corrida', en: 'Track arena' },
-    howTo: {
-      pt: 'Corra no lugar, pule e incline o corpo para trocar de raia',
-      en: 'Run in place, jump, and lean to change lanes',
-    },
-  },
   athletics: {
     name: { pt: 'Atletismo', en: 'Athletics' },
     tagline: { pt: 'Estádio Resort', en: 'Resort Stadium' },

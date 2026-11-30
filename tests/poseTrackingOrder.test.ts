@@ -85,7 +85,6 @@ vi.mock('../src/games/core/GameLoop', async (importOriginal) => {
 
 const { AthleticsGame } = await import('../src/games/athletics/AthleticsGame');
 const { TennisGame } = await import('../src/games/tennis/TennisGame');
-const { TrackGame } = await import('../src/games/track/TrackGame');
 
 describe('PoseTrackingClock', () => {
   it('accepts only strictly newer finite stamps', () => {
@@ -105,7 +104,7 @@ type StampedEngine = { setPoseTracking(tracking: string, atMs: number): void; se
 /**
  * Every engine funnels both label paths into one private applier; the stamped one runs through the
  * clock. These cases pin the observable contract: a stale delivery is dropped and never throws,
- * and the keyboard-only path keeps working without a stamp.
+ * and the unstamped setter remains available as a fallback.
  */
 function canvas(): HTMLCanvasElement {
   const element = document.createElement('canvas');
@@ -116,7 +115,6 @@ function canvas(): HTMLCanvasElement {
 describe.each<[string, () => StampedEngine]>([
   ['AthleticsGame', () => new AthleticsGame(canvas(), () => {}) as unknown as StampedEngine],
   ['TennisGame', () => new TennisGame(canvas(), () => {}) as unknown as StampedEngine],
-  ['TrackGame', () => new TrackGame(canvas(), () => {}) as unknown as StampedEngine],
 ])('%s pose label ordering', (_name, create) => {
   it('drops a stale or non-finite stamp without touching the newer state', () => {
     expect(loopState.updates).toBeGreaterThanOrEqual(0);
