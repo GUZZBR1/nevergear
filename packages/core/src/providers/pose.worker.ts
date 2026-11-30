@@ -240,6 +240,10 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
     // Only the dimensions are needed after inference: copy them before releasing the frame.
     const frameWidth = bitmap.width;
     const frameHeight = bitmap.height;
+    // The delegate running this inference, captured synchronously: the latency verdict below can
+    // switch `delegate` to CPU before this frame's reply is posted, but the result stays
+    // GPU-produced and the reply must say so.
+    const producingDelegate = delegate;
     const inferenceStart = performance.now();
     let result: ReturnType<PoseLandmarker['detectForVideo']>;
     try {
@@ -288,6 +292,7 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         worldLandmarks: simplify(result.worldLandmarks[0]),
         frameWidth,
         frameHeight,
+        delegate: producingDelegate,
       } satisfies WorkerReply);
     }
   } catch (error) {

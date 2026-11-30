@@ -216,6 +216,10 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
     return;
   }
   try {
+    // The delegate running this inference, captured synchronously: the latency verdict below can
+    // switch `delegate` to CPU before this frame's reply is posted, but the result stays
+    // GPU-produced and the reply must say so.
+    const producingDelegate = delegate;
     const inferenceStart = performance.now();
     let result: ReturnType<HandLandmarker['detectForVideo']>;
     try {
@@ -234,7 +238,7 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
     if (disposed || epoch !== initEpoch || (!verdict.ok && verdict.aborted)) return;
     self.postMessage(
       verdict.ok
-        ? ({ type: 'HAND', requestId, timestampMs, hands } satisfies HandWorkerReply)
+        ? ({ type: 'HAND', requestId, timestampMs, hands, delegate: producingDelegate } satisfies HandWorkerReply)
         : ({
             type: 'ERROR',
             stage: 'detect',

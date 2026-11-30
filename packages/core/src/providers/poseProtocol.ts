@@ -118,6 +118,12 @@ export type WorkerReply =
       /** Pixel dimensions of the frame the normalized landmarks were measured on. */
       frameWidth: number;
       frameHeight: number;
+      /**
+       * Delegate that ran this frame's inference. On the fallback transition frame the result is
+       * GPU-produced even though the POSE reply is posted after the FALLBACK notice, so ordering
+       * alone cannot attribute it. Optional because the field is an additive protocol change.
+       */
+      delegate?: Delegate;
     }
   | { type: 'FALLBACK'; from: 'GPU'; to: 'CPU'; reason: string }
   | { type: 'ERROR'; stage: 'init'; fatal: boolean; message: string }

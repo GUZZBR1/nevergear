@@ -416,6 +416,53 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     expect(client.isReady).toBe(false);
   });
 
+  it('names the producing delegate on pose replies across the latency fallback', async () => {
+    let clockMs = 0;
+    vi.stubGlobal('performance', { now: () => clockMs });
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          // The GPU delegate over software GL never throws; it just costs minutes per second.
+          clockMs += 120;
+          return { landmarks: [], worldLandmarks: [] };
+        }),
+      })
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })),
+      });
+
+    await import('../packages/core/src/providers/pose.worker');
+    const dispatch = async (data: WorkerRequest) => {
+      if (!worker.onmessage) throw new Error('worker message handler was not installed');
+      await worker.onmessage({ data } as MessageEvent<WorkerRequest>);
+    };
+    await dispatch({
+      type: 'INIT',
+      delegate: 'GPU',
+      wasmBaseUrl: '/mediapipe/wasm-1.2.3',
+      modelUrl: '/mediapipe/pose.task',
+    });
+
+    const frame = async (requestId: number) => {
+      const bitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+      await dispatch({ type: 'FRAME', bitmap, requestId, captureEpoch: 1, timestampMs: requestId * 10 });
+    };
+    for (let requestId = 1; requestId <= 5; requestId++) await frame(requestId);
+
+    const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as WorkerReply);
+    // The transition frame's inference ran on the GPU delegate, but its POSE reply is posted only
+    // after the FALLBACK notice: ordering alone cannot attribute it, the reply must name it.
+    expect(replies().slice(-2)).toMatchObject([
+      { type: 'FALLBACK', to: 'CPU' },
+      { type: 'POSE', requestId: 5, delegate: 'GPU' },
+    ]);
+
+    await frame(6);
+    expect(replies().at(-1)).toMatchObject({ type: 'POSE', requestId: 6, delegate: 'CPU' });
+  });
+
   it('warms up the pose graph at timestamp 0 and shifts real frame timestamps', async () => {
     const detectCalls: number[] = [];
     mediaPipe.createFromOptions.mockResolvedValueOnce({

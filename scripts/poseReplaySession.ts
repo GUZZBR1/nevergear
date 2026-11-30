@@ -130,7 +130,10 @@ export class PoseWorkerSession {
     } else if (message.type === 'POSE') {
       const pending = this.pending.get(message.requestId);
       if (!pending) return;
-      this.sampledDelegates.add(this.effectiveDelegate);
+      // The transition frame's result is GPU-produced even though its POSE reply arrives after
+      // the FALLBACK notice, so attribution by arrival order misattributes it: trust the producing
+      // delegate the worker names, falling back to arrival order only when the field is absent.
+      this.sampledDelegates.add(message.delegate ?? this.effectiveDelegate);
       window.clearTimeout(pending.timeout);
       this.pending.delete(message.requestId);
       pending.resolve(message);
