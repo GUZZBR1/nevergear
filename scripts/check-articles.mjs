@@ -32,6 +32,11 @@ if (en.length === 0) missing.push('no English articles in src/data/articles-en')
 for (const f of pt) check(`Portuguese article ${f}`, titleOf(join(portugueseArticlesDir, f)) ?? f);
 for (const f of en) check(`English article ${f}`, titleOf(join(siteDir, 'src/data/articles-en', f)) ?? f);
 
+// The single canonical English article source is src/data/articles-en/. The copies
+// that once lived in docs/research/ were dropped because hand-maintained duplicates
+// drift; numbered article Markdown must not reappear there.
+const duplicates = readdirSync(researchDir).filter((f) => /^\d\d-.*\.md$/.test(f));
+
 for (const [label, dir, bundlePath] of [
   ['Portuguese', portugueseFiguresDir, '../data/articles-pt/figures'],
   ['English', englishFiguresDir, '../../docs/research/figures/en'],
@@ -41,9 +46,15 @@ for (const [label, dir, bundlePath] of [
   }
 }
 
-if (missing.length) {
-  console.error(`Build is missing ${missing.length} expected item(s):`);
-  for (const m of missing) console.error(`  - ${m}`);
+if (missing.length || duplicates.length) {
+  if (missing.length) {
+    console.error(`Build is missing ${missing.length} expected item(s):`);
+    for (const m of missing) console.error(`  - ${m}`);
+  }
+  if (duplicates.length) {
+    console.error('docs/research/ must not hold article copies; edit the canonical sources in src/data/articles-en/:');
+    for (const f of duplicates) console.error(`  - ${f}`);
+  }
   process.exit(1);
 }
 console.log(`OK: ${pt.length} Portuguese articles, ${en.length} English articles, and all figures are bundled.`);
