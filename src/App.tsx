@@ -18,6 +18,7 @@ import { HandCursorDetector } from './kinematics/handCursor';
 import type { GestureSample } from './games/core/restartGesture';
 import { Perception, type PoseIntake } from './perception';
 import { ProceduralAudio } from './games/audio';
+import { retryAudioUnlockOnGestures } from './games/audioUnlock';
 import { CameraPip } from './ui/CameraPip';
 import { GameCanvas, type GameEngineHandle, type IronManResult, type Sport } from './ui/GameCanvas';
 import type { BoxingDiagnosticEvent } from './games/boxing/boxingDiagnostics';
@@ -149,6 +150,11 @@ export default function App({ exit }: { exit?: ReactNode }) {
   useEffect(() => {
     audioRef.current.setMuted(muted);
   }, [muted]);
+
+  // The arena is hand-driven after the camera starts, so a trusted gesture almost never happens:
+  // the first real click, key or touch is the only chance to start audio. Registered on mount —
+  // before the splash ends — so even a click during the splash unlocks within its activation.
+  useEffect(() => retryAudioUnlockOnGestures(audioRef.current, window), []);
 
   useEffect(() => {
     void navigator.permissions
