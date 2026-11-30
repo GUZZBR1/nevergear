@@ -19,12 +19,14 @@ describe('pipeline swing-start and enriched events', () => {
   }
 
   it('emits a swing-start event in real time, ahead of the confirmed swing', () => {
-    const events = trackedSwing('right');
-    const start = events.find((event) => event.type === 'swing-start');
-    const swing = events.find((event) => event.type === 'swing');
-    expect(start).toMatchObject({ hand: 'right', timestampMs: 100 });
-    expect(swing).toBeDefined();
-    expect(start!.timestampMs).toBeLessThan(swing!.timestampMs);
+    for (const hand of ['left', 'right'] as const) {
+      const events = trackedSwing(hand);
+      const start = events.find((event) => event.type === 'swing-start');
+      const swing = events.find((event) => event.type === 'swing');
+      expect(start).toMatchObject({ hand, timestampMs: 100 });
+      expect(swing).toMatchObject({ hand });
+      expect(start!.timestampMs).toBeLessThan(swing!.timestampMs);
+    }
   });
 
   it('reports strokes still being confirmed or arbitrated', () => {
