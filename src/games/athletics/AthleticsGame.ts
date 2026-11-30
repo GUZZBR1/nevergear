@@ -8,9 +8,9 @@ import { GameLoop } from '../core/GameLoop';
 import {
   HUD_MIN_INTERVAL_MS,
   createThrottledHudPublisher,
+  type GameHudState,
   type HudBanner,
   type HudFeedback,
-  type HudLearn,
 } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
@@ -33,15 +33,7 @@ import type { Lang } from '../../i18n';
 import type { LocomotionReading, RunnerForm } from '../../kinematics/locomotion';
 import { gameText, placeLabel } from '../../gameText';
 
-export interface AthleticsHudState {
-  score: number;
-  label: string;
-  speed01: number;
-  status: string;
-  banner?: HudBanner;
-  /** Warm-up progress. */
-  learn?: HudLearn;
-  feedback?: HudFeedback;
+export interface AthleticsHudPayload {
   finished?: {
     title: string;
     detail: string;
@@ -53,7 +45,11 @@ export interface AthleticsHudState {
   /** Where everyone is in the race, 0–1. */
   runners?: { name: string; progress01: number; you: boolean }[];
   /** The camera picture should be shown large. */
-  framing?: boolean;
+  framing: boolean;
+}
+
+export interface AthleticsHudState extends GameHudState {
+  athletics: AthleticsHudPayload;
 }
 
 const INTRO_S = 2.2;
@@ -451,27 +447,31 @@ export class AthleticsGame {
       label: formatTime(race.elapsedS),
       speed01: Math.round(race.effort01 * 100) / 100,
       // Coarse steps, so a steady run does not republish the HUD every tick.
-      energy: finished
-        ? undefined
-        : {
-            value01: Math.round(race.energy01 * 20) / 20,
-            label:
-              race.phase === 'warmup' || race.phase === 'framing'
-                ? gameText(this.language, 'SINAL DA CORRIDA', 'RUN SIGNAL')
-                : gameText(this.language, 'SUA ENERGIA', 'YOUR ENERGY'),
-            coaching: race.coaching,
-          },
-      runners:
-        race.phase === 'racing'
-          ? [
-              { name: gameText(this.language, 'Você', 'You'), progress01: metres / race.goal, you: true },
-              ...race.rivals.map((rival) => ({
-                name: rival.name,
-                progress01: Math.min(1, Math.floor(rival.distance) / race.goal),
-                you: false,
-              })),
-            ]
-          : undefined,
+      athletics: {
+        energy: finished
+          ? undefined
+          : {
+              value01: Math.round(race.energy01 * 20) / 20,
+              label:
+                race.phase === 'warmup' || race.phase === 'framing'
+                  ? gameText(this.language, 'SINAL DA CORRIDA', 'RUN SIGNAL')
+                  : gameText(this.language, 'SUA ENERGIA', 'YOUR ENERGY'),
+              coaching: race.coaching,
+            },
+        runners:
+          race.phase === 'racing'
+            ? [
+                { name: gameText(this.language, 'Você', 'You'), progress01: metres / race.goal, you: true },
+                ...race.rivals.map((rival) => ({
+                  name: rival.name,
+                  progress01: Math.min(1, Math.floor(rival.distance) / race.goal),
+                  you: false,
+                })),
+              ]
+            : undefined,
+        finished,
+        framing: race.phase === 'framing' || race.phase === 'warmup',
+      },
       status:
         race.phase === 'racing'
           ? `${placeLabel(race.place, this.language)} · ${metres} / ${race.goal} m`
@@ -489,8 +489,6 @@ export class AthleticsGame {
             }
           : undefined,
       feedback: this.feedback,
-      finished,
-      framing: race.phase === 'framing' || race.phase === 'warmup',
     };
     this.hudPublisher.publish(state, this.loop.simulationClockMs, immediate ? { immediate: true } : undefined);
   }

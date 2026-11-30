@@ -1,6 +1,6 @@
 import { parsePoseRecording } from '@nevergear/spatial-core';
 import { describe, expect, it } from 'vitest';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import type { CalibrationProfile } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 

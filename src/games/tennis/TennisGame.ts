@@ -6,7 +6,7 @@ import type { ArmMotion } from '../../kinematics/armMotion';
 import type { SwingTracking } from '../../kinematics/actionPipeline';
 import type { ProceduralAudio } from '../audio';
 import { GameLoop } from '../core/GameLoop';
-import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type HudFeedback, type TennisHudState } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import {
   elapsedSimulationSeconds,
@@ -350,7 +350,7 @@ export class TennisGame {
   private status = 'Faça uma raquetada para sacar';
   private feedback: HudFeedback | undefined;
   private feedbackCounter = 0;
-  private readonly hudPublisher = createThrottledHudPublisher<GameHudState>(
+  private readonly hudPublisher = createThrottledHudPublisher<TennisHudState>(
     (state) => this.onHud(state),
     HUD_MIN_INTERVAL_MS,
   );
@@ -366,7 +366,7 @@ export class TennisGame {
 
   constructor(
     canvas: HTMLCanvasElement,
-    private readonly onHud: (state: GameHudState) => void,
+    private readonly onHud: (state: TennisHudState) => void,
     private readonly audio?: ProceduralAudio,
     private readonly options: {
       tutorial?: boolean;
@@ -1949,7 +1949,7 @@ export class TennisGame {
   }
 
   /** Publishes only changes, so an idle tick does not re-render React. */
-  private emitHud(state: GameHudState, immediate = false): void {
+  private emitHud(state: TennisHudState, immediate = false): void {
     const clock = this.loop.simulationClockMs;
     this.hudPublisher.publish(state, clock, immediate ? { immediate: true } : undefined);
   }

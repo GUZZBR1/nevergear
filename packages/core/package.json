@@ -17,7 +17,8 @@
     }
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.types.json"
+    "build": "node ../../scripts/build-core.ts",
+    "build:inner": "vite build && tsc -p tsconfig.types.json"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.3"

@@ -37,15 +37,18 @@ it('labels estimated finish times until the race results are complete', async ()
       label: '0:14.0',
       speed01: 0,
       status: 'Chegada!',
-      finished: {
-        title: 'PROVA EM ANDAMENTO',
-        detail: '0:14.0 nos 100 m',
-        standingsFinal: false,
-        restart01: 0,
-        standings: [
-          { name: 'Você', time: '0:14.0', you: true, status: 'confirmed', place: 1 },
-          { name: 'Bia', time: '0:20.0', you: false, status: 'estimated', place: 2 },
-        ],
+      athletics: {
+        framing: false,
+        finished: {
+          title: 'PROVA EM ANDAMENTO',
+          detail: '0:14.0 nos 100 m',
+          standingsFinal: false,
+          restart01: 0,
+          standings: [
+            { name: 'Você', time: '0:14.0', you: true, status: 'confirmed', place: 1 },
+            { name: 'Bia', time: '0:20.0', you: false, status: 'estimated', place: 2 },
+          ],
+        },
       },
     };
     await act(async () => {
@@ -56,11 +59,14 @@ it('labels estimated finish times until the race results are complete', async ()
     await act(async () => {
       athletics.updateHud!({
         ...hud,
-        finished: {
-          ...hud.finished!,
-          title: 'VOCÊ VENCEU!',
-          standingsFinal: true,
-          standings: hud.finished!.standings.map((runner) => ({ ...runner, status: 'confirmed' })),
+        athletics: {
+          ...hud.athletics,
+          finished: {
+            ...hud.athletics.finished!,
+            title: 'VOCÊ VENCEU!',
+            standingsFinal: true,
+            standings: hud.athletics.finished!.standings.map((runner) => ({ ...runner, status: 'confirmed' })),
+          },
         },
       });
     });

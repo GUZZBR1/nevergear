@@ -5,7 +5,7 @@
  */
 import { parsePoseRecording } from '@nevergear/spatial-core';
 import { describe, it } from 'vitest';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import { BOXING_RECORDING_SCRIPT, segmentAt } from '../src/cv/diagnostics/recordingScript';
 import type { CalibrationProfile, PoseSnapshot } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';

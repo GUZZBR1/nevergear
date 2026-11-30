@@ -20,7 +20,7 @@ The app’s current implementation follows this family, but remains deliberately
 
 ### 1. Evidence from each frame, not a calibration mode
 
-`src/cv/adaptiveCalibrator.ts` consumes the same frames used for gameplay. A frame becomes central evidence only when:
+`src/kinematics/adaptiveCalibrator.ts` consumes the same frames used for gameplay. A frame becomes central evidence only when:
 
 - shoulders `[11,12]` and hips `[23,24]` exist in image and world coordinates;
 - minimum confidence is at least `0.55`;

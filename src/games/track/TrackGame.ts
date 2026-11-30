@@ -11,7 +11,7 @@ import { GameLoop } from '../core/GameLoop';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createSkyDome } from '../core/scenery';
 import { type BiomeSpec, biomeAt } from './biomes';
-import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type HudFeedback } from '../core/hud';
+import { HUD_MIN_INTERVAL_MS, createThrottledHudPublisher, type GameHudState, type HudFeedback } from '../core/hud';
 import { awardText, SHAKE_DURATION_S, shakeOffset } from './feedback';
 import {
   applySprint,
@@ -36,15 +36,13 @@ import { scrollZ, timeBoost } from './scroll';
 import { type Lane, nextKind, nextLane } from './spawn';
 import { isPerfectJump, TrackScore } from './trackScore';
 
-export interface GameHudState {
-  score: number;
-  label: string;
-  speed01: number;
-  status: string;
-  feedback?: HudFeedback;
+export interface TrackHudPayload {
   combo?: number;
-  banner?: { title: string; detail?: string };
   result?: RunResult;
+}
+
+export interface TrackHudState extends GameHudState {
+  track: TrackHudPayload;
 }
 type Item = { group: THREE.Group; kind: ItemKind; lane: number; z: number; passed: boolean };
 type BiomeColor = Exclude<keyof BiomeSpec, 'id' | 'endDistance' | 'props'>;
@@ -123,7 +121,7 @@ export class TrackGame {
   private movingTime = 0;
   private lastSprintInputAtMs?: number;
   private readonly laneHistory: Lane[] = [];
-  private readonly hudPublisher = createThrottledHudPublisher<GameHudState>(
+  private readonly hudPublisher = createThrottledHudPublisher<TrackHudState>(
     (state) => this.onHud(state),
     HUD_MIN_INTERVAL_MS,
   );
@@ -138,7 +136,7 @@ export class TrackGame {
 
   constructor(
     canvas: HTMLCanvasElement,
-    private readonly onHud: (state: GameHudState) => void,
+    private readonly onHud: (state: TrackHudState) => void,
     language: Lang = 'pt',
   ) {
     this.language = language;
@@ -494,9 +492,8 @@ export class TrackGame {
         speed01: speed,
         status: this.status,
         feedback: this.feedback,
-        combo,
         banner,
-        result: this.result,
+        track: { combo, result: this.result },
       },
       this.loop.simulationClockMs,
       immediate ? { immediate: true } : undefined,

@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
 import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { BoxingMode } from '../src/games/boxing/boxingModes';
-import type { BoxingScoreboard } from '../src/games/boxing/BoxingGame';
+import type { BoxingHudPayload } from '../src/games/boxing/BoxingGame';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../src/games/boxing/boxingSetup';
 import type { GameHudState } from '../src/games/core/hud';
 import { GameCanvas } from '../src/ui/GameCanvas';
@@ -15,7 +15,7 @@ import { LangProvider } from '../src/i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type BoxingTestHud = GameHudState & { boxing?: BoxingScoreboard };
+type BoxingTestHud = GameHudState & { boxing?: BoxingHudPayload };
 
 const games = vi.hoisted(
   () =>
@@ -439,7 +439,68 @@ it('leaves arrows and Space to the browser when the game takes no keys', async (
   });
 });
 
-it('reports a replay for every sport, so diagnostics can start over', async () => {
+it('renders the impact flash from the boxing payload', async () => {
+  games.length = 0;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <LangProvider>
+        <GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" />
+      </LangProvider>,
+    );
+  });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  await act(async () => {
+    games[0]!.updateHud!({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      boxing: {
+        impact: { id: 7, tone: 'heavy', strength01: 0.8 },
+        playerHp: 80,
+        opponentHp: 70,
+        maxHp: 100,
+        round: 1,
+        rounds: 3,
+        secondsLeft: 120,
+        segmentRound: 1,
+      },
+    });
+  });
+
+  const flash = container.querySelector('.boxing-impact-vignette.heavy');
+  expect(flash).not.toBeNull();
+  expect((flash as HTMLElement).style.getPropertyValue('--impact-strength')).toBe('0.8');
+
+  await act(async () => {
+    games[0]!.updateHud!({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      boxing: {
+        impact: { id: 8, tone: 'heavy', strength01: 0.8 },
+        playerHp: 80,
+        opponentHp: 70,
+        maxHp: 100,
+        round: 1,
+        rounds: 3,
+        secondsLeft: 120,
+        segmentRound: 1,
+      },
+    });
+  });
+  const replacement = container.querySelector('.boxing-impact-vignette.heavy');
+  expect(replacement).not.toBeNull();
+  expect(replacement).not.toBe(flash);
+  await act(async () => {
+    root.unmount();
+  });
+});
+
+it('drops foreign sport payloads at the consumer boundary', async () => {
   games.length = 0;
   const container = document.createElement('div');
   const root = createRoot(container);
@@ -458,10 +519,10 @@ it('reports a replay for every sport, so diagnostics can start over', async () =
       label: '',
       speed01: 0,
       status: '',
-      finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 },
+      athletics: { finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 } },
     } as unknown as BoxingTestHud);
   });
-  expect(onRunRestart).toHaveBeenCalled();
+  expect(onRunRestart).not.toHaveBeenCalled();
   await act(async () => {
     root.unmount();
   });

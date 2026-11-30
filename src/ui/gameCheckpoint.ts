@@ -8,16 +8,18 @@
  *
  * Pure and HUD-shaped on purpose: the same rule is unit-tested here and applied in `GameCanvas`.
  */
-import type { GameHudState } from '../games/core/hud';
+import type { GameHudState, TennisHudState } from '../games/core/hud';
 
 /**
- * The slice of `GameCanvas`'s union this rule reads. `tennis` comes from the core HUD contract;
+ * The slice of `GameCanvas`'s union this rule reads. `tennis` comes from the typed tennis payload;
  * the rest is composed by the UI exactly as the game unions declare it.
  */
-interface CheckpointHud {
-  tennis?: GameHudState['tennis'];
-  /** Athletics/track result, present once the race is over. */
-  finished?: unknown;
+interface CheckpointHud extends GameHudState {
+  tennis?: TennisHudState['tennis'];
+  athletics?: {
+    /** Athletics result, present once the race is over. */
+    finished?: unknown;
+  };
   boxing?: {
     segmentRound: number;
     winner?: 'player' | 'opponent' | 'draw';
@@ -38,6 +40,6 @@ export function checkpointKey(hud: CheckpointHud): string {
   // `trimEnd` keeps a round without a result byte-identical to the old key: this is a cache key,
   // and changing it for no reason would send one extra segment at the first publish.
   if (hud.boxing) return `${hud.boxing.segmentRound} ${hud.boxing.winner ?? ''}`.trimEnd();
-  if (hud.finished) return 'finished';
+  if (hud.athletics?.finished) return 'finished';
   return '';
 }

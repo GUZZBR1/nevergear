@@ -125,6 +125,27 @@ afterEach(() => {
 });
 
 describe('ProceduralAudio unlock', () => {
+  it('reports whether the context ended up running', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const running = new ProceduralAudio();
+    expect(await running.unlock()).toBe(true);
+    running.dispose();
+
+    // Suspended and a no-op resume(): the browser denied the start, so the unlock reports it.
+    class SuspendedContext extends FakeAudioContext {
+      state = 'suspended';
+    }
+    vi.stubGlobal('AudioContext', SuspendedContext);
+    const suspended = new ProceduralAudio();
+    expect(await suspended.unlock()).toBe(false);
+    suspended.dispose();
+
+    vi.stubGlobal('AudioContext', RejectingResumeContext);
+    const rejected = new ProceduralAudio();
+    expect(await rejected.unlock()).toBe(false);
+    rejected.dispose();
+  });
+
   it('closes the context when resume rejects instead of leaking it', async () => {
     vi.stubGlobal('AudioContext', RejectingResumeContext);
     const audio = new ProceduralAudio();

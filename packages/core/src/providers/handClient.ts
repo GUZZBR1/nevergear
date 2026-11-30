@@ -44,6 +44,7 @@ export class HandClient {
   private rejectInit?: (error: Error) => void;
   private initializationTimeout?: number;
   private inFlight?: PendingFrame;
+  private initializationEpoch = 0;
   private nextRequestId = 1;
   private lastTimestamp?: number;
   private callbacks?: HandClientCallbacks;
@@ -102,7 +103,11 @@ export class HandClient {
     if (this.ready) return Promise.resolve();
     if (this.initPromise) return this.initPromise;
 
+    const initializationEpoch = this.initializationEpoch;
     this.callbacks.onStatus('loading', 'Carregando MediaPipe Hand Landmarker e modelo local…');
+    if (initializationEpoch !== this.initializationEpoch) {
+      return Promise.reject(new Error('Hand Landmarker foi descartado durante a inicialização.'));
+    }
     let worker: Worker;
     try {
       worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { type: 'module' });
@@ -205,6 +210,7 @@ export class HandClient {
   }
 
   dispose(): void {
+    this.initializationEpoch += 1;
     this.pauseCapture();
     const worker = this.worker;
     this.worker = undefined;

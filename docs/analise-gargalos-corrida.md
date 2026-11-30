@@ -4,7 +4,7 @@ Date: November 25, 2026 · Commit analyzed: `17b6fed` ("resolve merge: main work
 
 > **Historical note (2026-11-25):** The mechanism descriptions throughout this note — cadence from a Schmitt trigger on knee lift, jumping against calibrated `hipY0`, calibration requiring knees/ankles — document the **earlier** implementation analyzed in the cited commit. On the `feat/torso-detection` branch, all of these mechanisms have been replaced: cadence uses torso vertical oscillation, jumping uses an adaptive baseline without calibration, and calibration is torso-only. This note is now useful for its physical bottleneck analysis (which motivated the redesign) and history of alternatives — not as a reference for the current system. For the current system, see `docs/pesquisa-deteccao-pelo-torso.md` and the code under `src/kinematics/`.
 
-> **Path note (November 29, 2026):** the calibrators cited below were superseded by `src/cv/adaptiveCalibrator.ts`, and the pose worker/client/1-Euro filter moved into `packages/core/src/`.
+> **Path note (November 29, 2026):** the calibrators cited below were superseded by `src/kinematics/adaptiveCalibrator.ts`, and the pose worker/client/1-Euro filter moved into `packages/core/src/`.
 
 This note analyzes **only the running game** (Hurdle Rush) end to end. Generic CV pipeline bottlenecks — WASM, startup chain, caching, one-frame-in-flight throughput ceiling, Safari — have already been audited in `docs/analise-de-gargalos.md` and `docs/pesquisa-pipeline-cv.md`; they appear here only where they affect running. Tests in the merged state: **79 passing** (`npm test`, 4 files).
 

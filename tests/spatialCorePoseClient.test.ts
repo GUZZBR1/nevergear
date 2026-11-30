@@ -111,4 +111,27 @@ describe('spatial-core PoseClient initialization', () => {
     expect(client.isReady).toBe(false);
     expect(callbacks.onStatus).not.toHaveBeenCalledWith('ready', expect.anything());
   });
+  it('cancels initialization when disposed reentrantly from the loading callback', async () => {
+    class UnconstructedWorker {
+      static instance: UnconstructedWorker | undefined;
+      constructor(_url: URL, _options: WorkerOptions) {
+        UnconstructedWorker.instance = this;
+      }
+    }
+    vi.stubGlobal('Worker', UnconstructedWorker);
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const client = new PoseClient({ wasmBaseUrl: '/wasm', modelUrl: '/pose.task' });
+    const initialization = client.init(
+      {
+        onPose: vi.fn(),
+        onStatus: (status) => {
+          if (status === 'loading') client.dispose();
+        },
+      },
+      'CPU',
+    );
+
+    await expect(initialization).rejects.toThrow(/disposed before initialization/i);
+    expect(UnconstructedWorker.instance).toBeUndefined();
+  });
 });

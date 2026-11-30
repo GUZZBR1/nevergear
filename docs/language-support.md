@@ -6,4 +6,4 @@ The language switcher is available on the website and remains visible in the are
 
 The active language is provided through `LangProvider` in `src/i18n.tsx`. It also sets the document's `lang` attribute and exposes the corresponding locale for dates and formatting. Game engines receive the selected language when created and expose `setLanguage` so an in-progress game can update its text without restarting.
 
-The English and Portuguese article sources are kept separately under `src/data/articles-en/` and `src/data/articles-pt/`. The research documents under `docs/research/` remain English documentation; the site does not use those documentation files as its Portuguese article source.
+The English and Portuguese article sources are kept separately under `src/data/articles-en/` and `src/data/articles-pt/`; those are the only article copies.
