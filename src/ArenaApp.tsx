@@ -100,6 +100,8 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const poseClientRef = useRef<PoseClient | undefined>(undefined);
+  /** Fatal workers dispose before notifying the app; recovery uses the delegate observed with the frames. */
+  const lastPoseDelegateRef = useRef<Delegate | undefined>(undefined);
   const handClientRef = useRef<HandClient | undefined>(undefined);
   const streamRef = useRef<MediaStream | undefined>(undefined);
   const engineRef = useRef<GameEngineHandle | null>(null);
@@ -235,6 +237,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
     photoTrailRef.current.clear();
     poseClientRef.current?.pauseCapture();
     handClientRef.current?.pauseCapture();
+    lastPoseDelegateRef.current = undefined;
     streamRef.current?.getTracks().forEach((track) => {
       track.stop();
     });
@@ -282,7 +285,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
   const [pendingExports, setPendingExports] = useState<readonly PendingExport[]>([]);
   const keepRecordingsRef = useRef<() => void>(() => {});
   keepRecordingsRef.current = () => {
-    const delegate = poseClientRef.current?.delegate;
+    const delegate = poseClientRef.current?.delegate ?? lastPoseDelegateRef.current;
     if (screen !== 'play' || !delegate) return;
     const found: PendingExport[] = [];
     if (recorderRef.current?.frameCount) {
@@ -311,6 +314,12 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
       .then(() => setPendingExports((pending) => pending.filter((entry) => entry !== next)))
       .catch(() => setCameraStatus('clip-save-failed'));
   };
+
+  // Failure stops preserve local evidence for the opt-in recovery export; intentional stops discard it.
+  const stopCameraAfterFailure = useCallback(() => {
+    keepRecordingsRef.current();
+    stopCamera();
+  }, [stopCamera]);
 
   useEffect(() => {
     if (screen === 'play') perceptionRef.current.recenterLane();
@@ -414,10 +423,10 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
   const failVisionActivation = useCallback(
     (attempt: number, activation: number, mode: VisionMode, error: unknown, fallback: string) => {
       if (!isCurrentVisionActivation(attempt, activation, mode)) return;
-      stopCamera();
+      stopCameraAfterFailure();
       setCameraStatus(error instanceof Error ? error.message : fallback);
     },
-    [isCurrentVisionActivation, stopCamera],
+    [isCurrentVisionActivation, stopCameraAfterFailure],
   );
 
   const poseCallbacksRef = useRef<PoseClientCallbacks | undefined>(undefined);
@@ -426,12 +435,14 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
       setCameraStatus(detail);
       if (status === 'error') {
         setTracking('SEM POSE');
-        stopCamera();
+        stopCameraAfterFailure();
         setCameraStatus(detail);
       }
     },
     onPose: (raw) => {
       poseFramesRef.current += 1;
+      const delegate = poseClientRef.current?.delegate;
+      if (delegate) lastPoseDelegateRef.current = delegate;
       const receivedAtMs = performance.now();
       poseDelayRef.current = receivedAtMs - raw.timestampMs;
       if (keepPhotos) photoTrailRef.current.add(receivedAtMs, videoRef.current, raw.timestampMs);
@@ -484,7 +495,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
           if (stale()) return;
           setCameraStatus(detail);
           if (status === 'error') {
-            stopCamera();
+            stopCameraAfterFailure();
             setCameraStatus(detail);
           }
         },
@@ -546,7 +557,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
         },
       );
     },
-    [isCurrentVisionActivation, handStore, stopCamera],
+    [isCurrentVisionActivation, handStore, stopCameraAfterFailure],
   );
 
   const startPoseCapture = useCallback(
@@ -636,7 +647,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
             if (!isCurrentVisionActivation(attempt, activation, 'hand')) return;
             setCameraStatus(detail);
             if (status === 'error') {
-              stopCamera();
+              stopCameraAfterFailure();
               setCameraStatus(detail);
             }
           },
@@ -676,8 +687,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
           'ended',
           () => {
             if (streamRef.current !== stream) return;
-            keepRecordingsRef.current();
-            stopCamera();
+            stopCameraAfterFailure();
             setCameraStatus('camera-disconnected');
           },
           { once: true },
@@ -696,7 +706,7 @@ export default function ArenaApp({ exit }: { exit?: ReactNode }) {
       stopCamera();
       setCameraStatus(error instanceof Error ? error.message : 'Não foi possível iniciar a câmera.');
     }
-  }, [activateVisionMode, failVisionActivation, isCurrentVisionActivation, stopCamera]);
+  }, [activateVisionMode, failVisionActivation, isCurrentVisionActivation, stopCamera, stopCameraAfterFailure]);
 
   const toggleMute = useCallback(() => {
     void audioRef.current.unlock();
