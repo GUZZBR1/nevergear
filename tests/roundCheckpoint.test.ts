@@ -43,6 +43,7 @@ function fight() {
       loopState.update!(STEP_S);
     }
   };
+  game.setTracking('TRACKING'); // boxing waits for the player before counting down
   run(3); // countdown
   const internals = game as unknown as { match: BoxingState; breakMsLeft: number };
   // The recorder keys on `segmentRound`, which is what the UI compares between publishes.
@@ -63,6 +64,7 @@ it('holds the previous round on the HUD until the bell break ends', () => {
     // A HUD publish during the break (a tracking blip republishes) must still say round 1.
     game.setTracking('SEM POSE');
     expect(roundsShown().at(-1)).toBe(1);
+    game.setTracking('TRACKING');
 
     run(ROUND_BREAK_MS / 1000 + 0.1);
     expect(internals.breakMsLeft).toBe(0);

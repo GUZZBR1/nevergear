@@ -73,14 +73,8 @@ import {
 
 const ROUND_BREAK_MS = 3000;
 const MATCH_PAUSE_MS = 5000;
-const KEY_PUNCH_POWER01 = 0.65;
-/** Matches the camera detector's per-hand refractory; key auto-repeat must not outpunch an arm. */
-const KEY_PUNCH_COOLDOWN_MS = 250;
 /** Fight time after a dodge in which one punch counts as a counter. */
 const COUNTER_WINDOW_MS = 1100;
-const GUARD_KEYS = new Set(['arrowdown', 'q']);
-const PUNCH_KEY = 'e';
-const DUCK_KEY = 'c';
 /** How far to the side a blow sounds from. */
 const PAN = 0.5;
 const handPan = (hand: Hand): number => (hand === 'left' ? -PAN : PAN);
@@ -127,7 +121,6 @@ const DUCK_DROP_M = 0.42;
 const DUCK_BOW_RAD = 0.35;
 const LEAN_ROLL_RAD = 0.22;
 /** Footwork speeds in m/s. */
-const KEY_MOVE_SPEED = 1.4;
 const BODY_MOVE_SPEED = 0.7;
 /** A lean held this long also circles; shorter ones are only a dodge. */
 const LEAN_CIRCLE_AFTER_MS = 350;
@@ -137,12 +130,6 @@ const RING_DODGE_LANE_M = 0.45;
 const OPPONENT_FORWARD_SPEED = 0.6;
 const OPPONENT_CIRCLE_SPEED = 0.25;
 const BAG_POSITION: RingPosition = Object.freeze({ x: 0, z: 0 });
-const MOVE_KEYS: Record<string, { forward: number; strafe: number }> = {
-  w: { forward: 1, strafe: 0 },
-  s: { forward: -1, strafe: 0 },
-  a: { forward: 0, strafe: -1 },
-  d: { forward: 0, strafe: 1 },
-};
 const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
 const PLANTED: Readonly<Required<MiiBoxerFootwork>> = Object.freeze({ speed01: 0, forward: 0, strafe: 0 });
 
@@ -154,6 +141,8 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   'Prepare o ritmo': 'Get ready for the rhythm',
   'Leia o golpe': 'Read the punch',
   'Guarda alta': 'Keep your guard up',
+  'CÂMERA': 'CAMERA',
+  'Entre no quadro para começar': 'Step into frame to start',
   'ISSO!': 'NICE!',
   'LONGE DEMAIS': 'TOO FAR',
   'ADVERSÁRIO ESQUIVOU': 'OPPONENT DODGED',
@@ -187,7 +176,7 @@ const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
   Empate: 'Draw',
   'Adversário venceu': 'Opponent wins',
   PAUSA: 'PAUSED',
-  'Volte para a câmera ou aperte W A S D': 'Return to the camera or press W A S D',
+  'Volte para a câmera': 'Return to the camera',
   Intervalo: 'Break',
   'ESQUIVE!': 'DODGE!',
   'ABAIXE!': 'DUCK!',
@@ -358,7 +347,7 @@ export class BoxingGame {
   private readonly sparks: ImpactSparkPool = createImpactSparkPool();
   private readonly ring: BoxingRing | undefined;
   private readonly loop: GameLoop;
-  private readonly gate = new RunGate();
+  private readonly gate = new RunGate({ waitForCamera: true });
   private readonly mode: BoxingMode;
   private readonly holdResult: boolean;
   private readonly motionRng: () => number;
@@ -403,7 +392,6 @@ export class BoxingGame {
   private cameraDash: -1 | 0 | 1 = 0;
   private dash: { direction: -1 | 1; msLeft: number } | undefined;
   private dashReadyAtMs = 0;
-  private readonly moveKeys = new Set<string>();
   private playerPos: RingPosition = PLAYER_START;
   private opponentMotion: OpponentMotion = createOpponentMotion();
   private dodgeOffset = 0;
@@ -423,10 +411,7 @@ export class BoxingGame {
   private opponentHitState: 'hit' | 'bodyHit' = 'hit';
   private playerHitHand: Hand = 'right';
   private impactFlash: BoxingHudState['impact'];
-  private keyGuard = false;
-  private keyDuck = false;
   /** The punch key alternates arms, so two taps are a one-two. */
-  private nextKeyHand: Hand = 'right';
   private cameraGuard = false;
   private cameraDuck = false;
   /** Validity is distinct from false: an occluded hand does not describe the player. */
@@ -453,8 +438,6 @@ export class BoxingGame {
   private zoneHistory: ZoneSample[] = [];
   private readonly seenPunchStartIds = new Set<number>();
   private readonly punchVisual = new PunchVisual();
-  /** The keyboard animation owns its striking arm; camera punches follow the measured wrist. */
-  private scriptedPunchHand: Hand | undefined;
   private readonly cameraRate = new CameraRate();
   /** The tier the render governor asks for; a slow camera overrides it downward. */
   private renderTier: QualityTier = 0;
@@ -475,7 +458,6 @@ export class BoxingGame {
   private readonly trailJoints = { left: new Map<string, THREE.Object3D>(), right: new Map<string, THREE.Object3D>() };
   /** The arm whose glove leaves a trail on its way out. */
   private trail: { hand: Hand; tone: PunchTrailTone } | undefined;
-  private keyPunchAtMs: Record<Hand, number> = { left: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
   private status = 'Soque quando a guarda abrir';
   private hipsHiddenSinceMs: number | undefined;
   private hipsHiddenForMs = 0;
@@ -618,7 +600,7 @@ export class BoxingGame {
     this.syncPhase();
   }
 
-  /** Same authority rule as the track: a changed body zone applies absolutely, keys hold until then. */
+  /** A changed body zone applies absolutely. */
   setDodgeZone(zone: Zone | undefined, _atMs?: number | null): void {
     if (typeof _atMs === 'number' && (_atMs <= this.cameraInvalidatedAtMs || _atMs < this.cameraZoneAtMs)) return;
     this.cameraZoneAtMs = typeof _atMs === 'number' ? _atMs : performance.now();
@@ -707,11 +689,11 @@ export class BoxingGame {
   }
 
   private guarding(): boolean {
-    return this.keyGuard || this.cameraGuard;
+    return this.cameraGuard;
   }
 
   private ducking(): boolean {
-    return this.keyDuck || this.cameraDuck;
+    return this.cameraDuck;
   }
 
   onAction(event: SportActionEvent): void {
@@ -745,7 +727,7 @@ export class BoxingGame {
       }
       this.seenPunchStartIds.add(event.id);
       if (this.seenPunchStartIds.size > 128) this.seenPunchStartIds.delete(this.seenPunchStartIds.values().next().value!);
-      this.startPunchAnimation(event.hand, this.mode !== 'dodge', 'camera');
+      this.startPunchAnimation(event.hand, this.mode !== 'dodge');
       this.audio?.whoosh(0.55);
       this.reportDiagnostic({ ...start, type: 'start', accepted: true });
       return;
@@ -917,65 +899,6 @@ export class BoxingGame {
     } else if (result === 'wrong-hand') {
       this.setFeedback('ALTERNE OS BRAÇOS', 'bad');
     }
-  }
-
-  onKey(key: string): void {
-    const pressed = key.toLowerCase();
-    const move = pressed === 'arrowleft' ? -1 : pressed === 'arrowright' ? 1 : 0;
-    const hand: Hand | undefined = pressed === PUNCH_KEY ? this.nextKeyHand : undefined;
-    const guard = GUARD_KEYS.has(pressed);
-    const footwork = pressed in MOVE_KEYS;
-    const duck = pressed === DUCK_KEY;
-    if (move === 0 && !hand && !guard && !footwork && !duck) return;
-    if (duck) this.keyDuck = true;
-    if (guard) this.keyGuard = true;
-    if (footwork) this.moveKeys.add(pressed);
-    if (this.gate.resumeByKey()) {
-      this.cameraSeen = false;
-      this.requiresFreshZone = false;
-      this.syncPhase();
-      return;
-    }
-    if (move !== 0) {
-      this.zone = Math.max(-1, Math.min(1, this.zone + move)) as Zone;
-    } else if (hand && (this.punchingActive() || this.tutorialAcceptsPunch()) && this.fightMs - this.keyPunchAtMs[hand] >= KEY_PUNCH_COOLDOWN_MS) {
-      this.keyPunchAtMs[hand] = this.fightMs;
-      this.nextKeyHand = hand === 'right' ? 'left' : 'right';
-      const captureAtMs = performance.now();
-      this.startPunchAnimation(hand, false, 'keyboard');
-      this.audio?.whoosh(KEY_PUNCH_POWER01);
-      this.reportDiagnostic({
-        type: 'start',
-        observedAtMs: captureAtMs,
-        actionId: null,
-        hand,
-        source: 'keyboard',
-        captureAtMs,
-        accepted: true,
-      });
-      if (this.mode === 'tutorial') this.tutorialPunch(hand, KEY_PUNCH_POWER01);
-      else if (this.mode === 'bag') this.landBagPunch(KEY_PUNCH_POWER01, hand);
-      else this.landPunch({
-        hand,
-        power01: KEY_PUNCH_POWER01,
-        atMs: this.fightMs,
-        onsetMs: this.fightMs,
-        kind: 'unknown',
-        target: 'unknown',
-        source: 'keyboard',
-        actionId: null,
-        captureAtMs,
-        onsetCaptureAtMs: captureAtMs,
-        peakCaptureAtMs: captureAtMs,
-      });
-    }
-  }
-
-  onKeyUp(key: string): void {
-    const released = key.toLowerCase();
-    if (GUARD_KEYS.has(released)) this.keyGuard = false;
-    if (released === DUCK_KEY) this.keyDuck = false;
-    this.moveKeys.delete(released);
   }
 
   private fighting(): boolean {
@@ -1178,8 +1101,7 @@ export class BoxingGame {
   }
 
   /** A repeated punch of the same hand has to restart, so the boxer leaves the pose first. */
-  private startPunchAnimation(hand: Hand, awaitsConfirmation = false, source: 'camera' | 'keyboard' = 'camera'): void {
-    this.scriptedPunchHand = source === 'keyboard' ? hand : undefined;
+  private startPunchAnimation(hand: Hand, awaitsConfirmation = false): void {
     this.punchVisual.throw(hand, awaitsConfirmation);
     this.playerBoxer.setState('ready');
     // Power is only known on confirmation; an open counter window is known already.
@@ -1542,9 +1464,9 @@ export class BoxingGame {
       atMs: this.fightMs, zone: this.zone, guarded: this.guarding(), ducked: this.ducking(), inRange,
       playerPos: { ...this.playerPos }, opponentPos: { ...this.opponentPos },
       playerPunching: this.punchVisual.punching,
-      guardKnown: this.keyGuard || !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && wallNowMs - this.cameraGuardAtMs <= 500),
+      guardKnown: !this.cameraSeen || (this.cameraTracking && this.cameraGuardValid && wallNowMs - this.cameraGuardAtMs <= 500),
       zoneKnown: !this.cameraSeen || (this.cameraTracking && this.cameraZoneValid && wallNowMs - this.cameraZoneAtMs <= 500),
-      duckKnown: this.keyDuck || !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
+      duckKnown: !this.cameraSeen || (this.cameraTracking && this.cameraDuckValid && wallNowMs - this.cameraDuckAtMs <= 500),
     });
     while (this.zoneHistory[0] && this.zoneHistory[0].atMs < this.fightMs - ZONE_HISTORY_MS) this.zoneHistory.shift();
   }
@@ -1562,18 +1484,12 @@ export class BoxingGame {
 
   private movePlayer(dtMs: number): void {
     const dtS = dtMs / 1000;
-    let forward = 0;
     let strafe = 0;
-    for (const key of this.moveKeys) {
-      forward += MOVE_KEYS[key]!.forward * KEY_MOVE_SPEED;
-      strafe += MOVE_KEYS[key]!.strafe * KEY_MOVE_SPEED;
-    }
     this.leanHeldMs = this.lean === 0 ? 0 : this.leanHeldMs + dtMs;
     if (this.leanHeldMs > LEAN_CIRCLE_AFTER_MS) strafe += this.lean * BODY_MOVE_SPEED;
-    forward += (this.cameraDepthSpeed ?? this.cameraDepth) * BODY_MOVE_SPEED;
-    // Keys and body together are no faster than the keys alone; a dash is a burst on top.
-    const limit = (speed: number) => clampUnit(speed / KEY_MOVE_SPEED) * KEY_MOVE_SPEED * dtS;
-    this.playerPos = moveAround(this.playerPos, this.opponentPos, limit(forward), limit(strafe) + this.stepDash(dtMs));
+    const forward = (this.cameraDepthSpeed ?? this.cameraDepth) * BODY_MOVE_SPEED;
+    // A dash is a burst on top of the walking speed.
+    this.playerPos = moveAround(this.playerPos, this.opponentPos, forward * dtS, strafe * dtS + this.stepDash(dtMs));
   }
 
   /** Meters of sidestep the running dash contributes to this step. */
@@ -1765,8 +1681,6 @@ export class BoxingGame {
     this.restartMsLeft = 0;
     this.fightMs = 0;
     this.punchVisual.reset();
-    // The training clock restarted: an old key stamp would block the punch key.
-    this.keyPunchAtMs = { left: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
     this.zoneHistory = [];
     this.playerPos = PLAYER_START;
     this.opponentMotion = createOpponentMotion(this.mode === 'bag' ? BAG_POSITION : OPPONENT_START);
@@ -1945,12 +1859,7 @@ export class BoxingGame {
   private poseBoxers(): void {
     const player = this.playerAnimationState();
     this.playerBoxer.setState(player.state, player.hand);
-    let liveArms = this.liveAvatar();
-    if (player.state === 'punch' && player.hand !== undefined && player.hand === this.scriptedPunchHand && liveArms) {
-      liveArms = { ...liveArms };
-      delete liveArms[player.hand];
-    }
-    this.playerBoxer.setArms(liveArms);
+    this.playerBoxer.setArms(this.liveAvatar());
     this.playerBoxer.setPunchHeld(player.state === 'punch' && player.hand !== undefined && this.punchVisual.held(player.hand),
     );
     this.playerBoxer.animate(this.animTimeS);
@@ -2071,8 +1980,9 @@ export class BoxingGame {
       ? display(SLOW_CAMERA_HINT)
       : undefined;
     const countdownDetail = this.mode === 'bag' ? 'Prepare o ritmo' : this.mode === 'dodge' ? 'Leia o golpe' : this.mode === 'tutorial' ? 'Defesa, soco e esquiva' : 'Guarda alta';
-    const banner = this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
-      : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera ou aperte W A S D') }
+    const banner = this.gate.waiting ? { title: display('CÂMERA'), detail: display('Entre no quadro para começar') }
+      : this.gate.phase === 'countdown' ? { title: String(this.gate.count), detail: display(this.cameraRate.slow ? SLOW_CAMERA_HINT : countdownDetail) }
+      : this.gate.phase === 'paused' ? { title: display('PAUSA'), detail: display('Volte para a câmera') }
       : finished ? { title: display(this.status) }
       : this.hipsHiddenForMs >= HIPS_HINT_AFTER_MS && !(this.mode === 'fight' && this.ai.phase.kind === 'windup')
         ? { title: display('Afaste-se um pouco'), detail: display('Mostre os quadris para esquivar de lado') }

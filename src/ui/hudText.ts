@@ -20,10 +20,10 @@ export const HUD_TEXT: Record<Sport, { score: Bilingual; speed: Bilingual; contr
   boxing: {
     score: { pt: 'HP', en: 'HP' },
     speed: { pt: 'RITMO', en: 'PACE' },
-    controls: { pt: 'W A S D mover  ·  E socar  ·  segure Q para defender  ·  segure C para agachar  ·  ← → esquivar', en: 'W A S D move  ·  E punch  ·  hold Q to block  ·  hold C to duck  ·  ← → dodge' },
+    controls: { pt: 'soque para a frente, levante a guarda, incline o corpo ou agache para esquivar', en: 'punch forward, raise your guard, lean or duck to dodge' },
   },
 };
 export const BOXING_TRAINING_CONTROLS: Record<'bag' | 'dodge', Bilingual> = {
-  bag: { pt: 'E ou socos no ritmo  ·  W A S D mover', en: 'E or punch in rhythm  ·  W A S D move' },
-  dodge: { pt: '← → esquivar  ·  A / D circular para sair da linha  ·  W / S ajustar distância', en: '← → dodge  ·  A / D circle out of the line  ·  W / S adjust distance' },
+  bag: { pt: 'soque no ritmo do saco', en: 'punch in rhythm with the bag' },
+  dodge: { pt: 'incline o corpo para o lado e segure para circular', en: 'lean to the side, and hold the lean to circle' },
 } as const;

@@ -432,9 +432,6 @@ export class TennisGame {
     this.resolveSwing(swing, event.id);
   }
 
-  /** Played with the body only. */
-  onKey(): void {}
-
   setHandsRaised(raised: boolean, atMs: number | null): void {
     this.restart.setHandsRaised(raised, atMs);
     this.skipGesture.setHandsRaised(raised, atMs);
