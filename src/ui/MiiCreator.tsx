@@ -40,10 +40,8 @@ function faceStyleText(style: FaceStyleKey, language: Lang) {
     : { label: '', names: [] };
 }
 
-function faceSliderLabel(key: string, language: Lang): string {
-  const slider = FACE_SLIDERS.find(([id]) => id === key);
-  return slider?.[1][language] ?? key;
-}
+type FaceSliderKey = (typeof FACE_SLIDERS)[number][0];
+
 function MiiPreview({ spec, lang }: { spec: MiiFaceSpec; lang: Lang }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState(false);
@@ -210,6 +208,27 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
     setSaveStatus('idle');
     setSpec((current) => normalizeMiiFaceSpec({ ...current, ...patch }));
   };
+  const updateSlider = (key: FaceSliderKey, value: number) => {
+    setSaveStatus('idle');
+    setSpec((current) => normalizeMiiFaceSpec({ ...current, [key]: value }));
+  };
+  // Sliders are data-driven from the same FACE_SLIDERS the site editor uses; ranges come from
+  // the face model's validation limits, so a slider can never offer a value normalize would clamp.
+  const sliderControl = (key: FaceSliderKey) => {
+    const entry = FACE_SLIDERS.find(([id]) => id === key);
+    if (!entry) return null;
+    const [, title, min, max] = entry;
+    return (
+      <Slider
+        key={key}
+        label={title[lang]}
+        min={min}
+        max={max}
+        value={spec[key]}
+        onChange={(value) => updateSlider(key, value)}
+      />
+    );
+  };
 
   return (
     <section className="menu mii-editor" aria-label={tr('Editor de Kwi', 'Kwi editor')}>
@@ -299,34 +318,10 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
                   value={spec.eyes}
                   onPick={(eyes) => update({ eyes })}
                 />
-                <Slider
-                  label={faceSliderLabel('eyeY', lang)}
-                  min={42}
-                  max={62}
-                  value={spec.eyeY}
-                  onChange={(eyeY) => update({ eyeY })}
-                />
-                <Slider
-                  label={faceSliderLabel('eyeSpacing', lang)}
-                  min={12}
-                  max={26}
-                  value={spec.eyeSpacing}
-                  onChange={(eyeSpacing) => update({ eyeSpacing })}
-                />
-                <Slider
-                  label={faceSliderLabel('eyeScale', lang)}
-                  min={7}
-                  max={14}
-                  value={spec.eyeScale}
-                  onChange={(eyeScale) => update({ eyeScale })}
-                />
-                <Slider
-                  label={faceSliderLabel('eyeTilt', lang)}
-                  min={-14}
-                  max={14}
-                  value={spec.eyeTilt}
-                  onChange={(eyeTilt) => update({ eyeTilt })}
-                />
+                {sliderControl('eyeY')}
+                {sliderControl('eyeSpacing')}
+                {sliderControl('eyeScale')}
+                {sliderControl('eyeTilt')}
               </>
             )}
             {tab === 'brows' && (
@@ -337,20 +332,8 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
                   value={spec.brows}
                   onPick={(brows) => update({ brows })}
                 />
-                <Slider
-                  label={faceSliderLabel('browY', lang)}
-                  min={54}
-                  max={78}
-                  value={spec.browY}
-                  onChange={(browY) => update({ browY })}
-                />
-                <Slider
-                  label={faceSliderLabel('browTilt', lang)}
-                  min={-16}
-                  max={16}
-                  value={spec.browTilt}
-                  onChange={(browTilt) => update({ browTilt })}
-                />
+                {sliderControl('browY')}
+                {sliderControl('browTilt')}
               </>
             )}
             {tab === 'nose' && (
@@ -361,13 +344,7 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
                   value={spec.nose}
                   onPick={(nose) => update({ nose })}
                 />
-                <Slider
-                  label={faceSliderLabel('noseY', lang)}
-                  min={30}
-                  max={50}
-                  value={spec.noseY}
-                  onChange={(noseY) => update({ noseY })}
-                />
+                {sliderControl('noseY')}
               </>
             )}
             {tab === 'mouth' && (
@@ -384,27 +361,9 @@ export function MiiCreator({ onClose }: { onClose: () => void }) {
                   value={spec.mouth}
                   onPick={(mouth) => update({ mouth })}
                 />
-                <Slider
-                  label={faceSliderLabel('mouthY', lang)}
-                  min={18}
-                  max={34}
-                  value={spec.mouthY}
-                  onChange={(mouthY) => update({ mouthY })}
-                />
-                <Slider
-                  label={faceSliderLabel('mouthWidth', lang)}
-                  min={16}
-                  max={36}
-                  value={spec.mouthWidth}
-                  onChange={(mouthWidth) => update({ mouthWidth })}
-                />
-                <Slider
-                  label={faceSliderLabel('mouthCurve', lang)}
-                  min={-10}
-                  max={10}
-                  value={spec.mouthCurve}
-                  onChange={(mouthCurve) => update({ mouthCurve })}
-                />
+                {sliderControl('mouthY')}
+                {sliderControl('mouthWidth')}
+                {sliderControl('mouthCurve')}
               </>
             )}
             {tab === 'glasses' && (

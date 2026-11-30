@@ -59,7 +59,8 @@ const PALETTE_RANGES = {
   glassesColor: GLASSES_PALETTE.length,
 } as const;
 
-const LIMITS = {
+/** Valid ranges of the adjustable face measurements; the editors' sliders expose exactly these. */
+export const MII_FACE_LIMITS = {
   browY: [54, 78],
   eyeY: [42, 62],
   noseY: [30, 50],
@@ -111,10 +112,10 @@ const integerInLimits = (value: number, [min, max]: readonly [number, number]) =
 
 /** Clamps and quantizes a face, then re-establishes the non-overlapping vertical bands bottom-up. */
 export function normalizeMiiFaceSpec(spec: MiiFaceSpec): MiiFaceSpec {
-  const mouthY = integerInLimits(spec.mouthY, LIMITS.mouthY);
-  const noseY = Math.max(integerInLimits(spec.noseY, LIMITS.noseY), mouthY + MIN_NOSE_GAP);
-  const eyeY = Math.max(integerInLimits(spec.eyeY, LIMITS.eyeY), noseY + MIN_EYE_GAP);
-  const browY = Math.max(integerInLimits(spec.browY, LIMITS.browY), eyeY + MIN_BROW_GAP);
+  const mouthY = integerInLimits(spec.mouthY, MII_FACE_LIMITS.mouthY);
+  const noseY = Math.max(integerInLimits(spec.noseY, MII_FACE_LIMITS.noseY), mouthY + MIN_NOSE_GAP);
+  const eyeY = Math.max(integerInLimits(spec.eyeY, MII_FACE_LIMITS.eyeY), noseY + MIN_EYE_GAP);
+  const browY = Math.max(integerInLimits(spec.browY, MII_FACE_LIMITS.browY), eyeY + MIN_BROW_GAP);
   return {
     v: 1,
     skin: integerIn(spec.skin, 0, PALETTE_RANGES.skin - 1),
@@ -134,12 +135,12 @@ export function normalizeMiiFaceSpec(spec: MiiFaceSpec): MiiFaceSpec {
     eyeY,
     noseY,
     mouthY,
-    eyeSpacing: integerInLimits(spec.eyeSpacing, LIMITS.eyeSpacing),
-    eyeScale: integerInLimits(spec.eyeScale, LIMITS.eyeScale),
-    eyeTilt: integerInLimits(spec.eyeTilt, LIMITS.eyeTilt),
-    browTilt: integerInLimits(spec.browTilt, LIMITS.browTilt),
-    mouthWidth: integerInLimits(spec.mouthWidth, LIMITS.mouthWidth),
-    mouthCurve: integerInLimits(spec.mouthCurve, LIMITS.mouthCurve),
+    eyeSpacing: integerInLimits(spec.eyeSpacing, MII_FACE_LIMITS.eyeSpacing),
+    eyeScale: integerInLimits(spec.eyeScale, MII_FACE_LIMITS.eyeScale),
+    eyeTilt: integerInLimits(spec.eyeTilt, MII_FACE_LIMITS.eyeTilt),
+    browTilt: integerInLimits(spec.browTilt, MII_FACE_LIMITS.browTilt),
+    mouthWidth: integerInLimits(spec.mouthWidth, MII_FACE_LIMITS.mouthWidth),
+    mouthCurve: integerInLimits(spec.mouthCurve, MII_FACE_LIMITS.mouthCurve),
   };
 }
 
@@ -197,16 +198,16 @@ function validTupleFace(values: unknown[]): MiiFaceSpec | undefined {
     [0, MII_STYLE_COUNT.mouth - 1],
     [0, MII_STYLE_COUNT.glasses - 1],
     [0, MII_STYLE_COUNT.beard - 1],
-    LIMITS.browY,
-    LIMITS.eyeY,
-    LIMITS.noseY,
-    LIMITS.mouthY,
-    LIMITS.eyeSpacing,
-    LIMITS.eyeScale,
-    LIMITS.eyeTilt,
-    LIMITS.browTilt,
-    LIMITS.mouthWidth,
-    LIMITS.mouthCurve,
+    MII_FACE_LIMITS.browY,
+    MII_FACE_LIMITS.eyeY,
+    MII_FACE_LIMITS.noseY,
+    MII_FACE_LIMITS.mouthY,
+    MII_FACE_LIMITS.eyeSpacing,
+    MII_FACE_LIMITS.eyeScale,
+    MII_FACE_LIMITS.eyeTilt,
+    MII_FACE_LIMITS.browTilt,
+    MII_FACE_LIMITS.mouthWidth,
+    MII_FACE_LIMITS.mouthCurve,
   ] as const;
   if (!numbers.every((value, index) => validInteger(value, ranges[index]![0], ranges[index]![1]))) return undefined;
   const spec = Object.fromEntries(TUPLE_KEYS.map((key, index) => [key, values[index]])) as unknown as MiiFaceSpec;

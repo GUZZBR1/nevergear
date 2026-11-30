@@ -1,4 +1,5 @@
 import type { Bilingual } from '../i18n';
+import { MII_FACE_LIMITS } from '../mii/miiSpec';
 
 // Labels in MiiFaceSpec index order, shared with the arena editor.
 export const FACE_STYLES: readonly (readonly [
@@ -128,15 +129,17 @@ export const FACE_STYLES: readonly (readonly [
   ],
 ];
 
+// Ranges come from the face model's validation limits, so the editors can never expose a value
+// normalizeMiiFaceSpec would quietly clamp back.
 export const FACE_SLIDERS = [
-  ['eyeY', { pt: 'Altura dos olhos', en: 'Eye height' }, 42, 62],
-  ['eyeSpacing', { pt: 'Espaço entre olhos', en: 'Eye spacing' }, 12, 26],
-  ['eyeScale', { pt: 'Tamanho dos olhos', en: 'Eye size' }, 7, 14],
-  ['eyeTilt', { pt: 'Inclinação dos olhos', en: 'Eye tilt' }, -14, 14],
-  ['browY', { pt: 'Altura da sobrancelha', en: 'Brow height' }, 54, 78],
-  ['browTilt', { pt: 'Inclinação da sobrancelha', en: 'Brow tilt' }, -16, 16],
-  ['noseY', { pt: 'Altura do nariz', en: 'Nose height' }, 30, 50],
-  ['mouthY', { pt: 'Altura da boca', en: 'Mouth height' }, 18, 34],
-  ['mouthWidth', { pt: 'Largura da boca', en: 'Mouth width' }, 16, 36],
-  ['mouthCurve', { pt: 'Curva da boca', en: 'Mouth curve' }, -10, 10],
+  ['eyeY', { pt: 'Altura dos olhos', en: 'Eye height' }, MII_FACE_LIMITS.eyeY[0], MII_FACE_LIMITS.eyeY[1]],
+  ['eyeSpacing', { pt: 'Espaço entre olhos', en: 'Eye spacing' }, MII_FACE_LIMITS.eyeSpacing[0], MII_FACE_LIMITS.eyeSpacing[1]],
+  ['eyeScale', { pt: 'Tamanho dos olhos', en: 'Eye size' }, MII_FACE_LIMITS.eyeScale[0], MII_FACE_LIMITS.eyeScale[1]],
+  ['eyeTilt', { pt: 'Inclinação dos olhos', en: 'Eye tilt' }, MII_FACE_LIMITS.eyeTilt[0], MII_FACE_LIMITS.eyeTilt[1]],
+  ['browY', { pt: 'Altura da sobrancelha', en: 'Brow height' }, MII_FACE_LIMITS.browY[0], MII_FACE_LIMITS.browY[1]],
+  ['browTilt', { pt: 'Inclinação da sobrancelha', en: 'Brow tilt' }, MII_FACE_LIMITS.browTilt[0], MII_FACE_LIMITS.browTilt[1]],
+  ['noseY', { pt: 'Altura do nariz', en: 'Nose height' }, MII_FACE_LIMITS.noseY[0], MII_FACE_LIMITS.noseY[1]],
+  ['mouthY', { pt: 'Altura da boca', en: 'Mouth height' }, MII_FACE_LIMITS.mouthY[0], MII_FACE_LIMITS.mouthY[1]],
+  ['mouthWidth', { pt: 'Largura da boca', en: 'Mouth width' }, MII_FACE_LIMITS.mouthWidth[0], MII_FACE_LIMITS.mouthWidth[1]],
+  ['mouthCurve', { pt: 'Curva da boca', en: 'Mouth curve' }, MII_FACE_LIMITS.mouthCurve[0], MII_FACE_LIMITS.mouthCurve[1]],
 ] as const;
