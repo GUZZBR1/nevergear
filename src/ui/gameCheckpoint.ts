@@ -8,14 +8,14 @@
  *
  * Pure and HUD-shaped on purpose: the same rule is unit-tested here and applied in `GameCanvas`.
  */
-import type { GameHudState } from '../games/core/hud';
+import type { GameHudState, TennisHudState } from '../games/core/hud';
 
 /**
- * The slice of `GameCanvas`'s union this rule reads. `tennis` comes from the core HUD contract;
+ * The slice of `GameCanvas`'s union this rule reads. `tennis` comes from the typed tennis payload;
  * the rest is composed by the UI exactly as the game unions declare it.
  */
-interface CheckpointHud {
-  tennis?: GameHudState['tennis'];
+interface CheckpointHud extends GameHudState {
+  tennis?: TennisHudState['tennis'];
   /** Athletics/track result, present once the race is over. */
   finished?: unknown;
   boxing?: {

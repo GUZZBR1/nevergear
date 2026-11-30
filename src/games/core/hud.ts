@@ -48,6 +48,7 @@ export interface HudLearn {
   matching?: boolean;
 }
 
+/** Common envelope every sport publishes. Sport-specific scoreboards belong in typed payloads. */
 export interface GameHudState {
   score: number;
   label: string;
@@ -59,16 +60,19 @@ export interface GameHudState {
   learn?: HudLearn;
   /** Secondary, persistent context that must not replace the current instruction. */
   notice?: string;
-  tennis?: {
-    points: Readonly<Record<'player' | 'opponent', string>>;
-    games: Readonly<Record<'player' | 'opponent', number>>;
-    server: 'player' | 'opponent';
-    winner: 'player' | 'opponent' | null;
-    secondServe: boolean;
-    /** The raise-both-hands gesture after the match, 0–1. */
-    restart01: number;
-  };
 }
+
+export interface TennisHudPayload {
+  points: Readonly<Record<'player' | 'opponent', string>>;
+  games: Readonly<Record<'player' | 'opponent', number>>;
+  server: 'player' | 'opponent';
+  winner: 'player' | 'opponent' | null;
+  secondServe: boolean;
+  /** The raise-both-hands gesture after the match, 0–1. */
+  restart01: number;
+}
+
+export type TennisHudState = GameHudState & { tennis?: TennisHudPayload };
 
 /**
  * Value equality for plain HUD data: primitives, arrays and nested plain objects.
