@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Hand, Point3, PoseSnapshot } from '../src/cv/protocol';
 import { bodyLocalPoint } from '../src/kinematics/bodyFrame';
 import { isGuardingPose, PunchDetector, type PunchOutput } from '../src/kinematics/punchDetector';
+import { LEARNING_PUNCH_TRAVEL } from '../src/games/boxing/boxingTutorial';
 import { calibration, pose } from './fixtures/syntheticPose';
 
 /** Elbow and wrist offsets from the shoulder, in world metres; -z is toward the camera. */
@@ -119,12 +120,15 @@ describe('PunchDetector', () => {
     expect(power(120)).toBeGreaterThan(power(300));
   });
 
-  it('confirms a compact punch once the travel floor adapts to the player', () => {
+  it('confirms a compact punch by default, and only a lower floor confirms it under a higher one', () => {
     const compact: Arm = { elbow: { x: 0, y: 0.02, z: -0.12 }, wrist: { x: 0, y: 0.02, z: -0.26 } };
     const keys: [number, Arm][] = [[0, GUARD], [300, GUARD], [400, compact], [900, compact]];
-    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset', 'rejected']);
+    expect(kinds(run(new PunchDetector('right'), keys))).toEqual(['onset', 'confirmed']);
+    const strict = new PunchDetector('right');
+    strict.minTravel = 0.3;
+    expect(kinds(run(strict, keys))).toEqual(['onset', 'rejected']);
     const adapted = new PunchDetector('right');
-    adapted.minTravel = 0.15;
+    adapted.minTravel = LEARNING_PUNCH_TRAVEL;
     expect(kinds(run(adapted, keys))).toEqual(['onset', 'confirmed']);
   });
 

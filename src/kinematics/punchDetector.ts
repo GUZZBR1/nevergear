@@ -66,7 +66,7 @@ export type PunchOutput =
 export const PUNCH_THRESHOLDS = {
   /** 3D wrist speed and elbow opening rate that must both cross to start a punch. */
   onsetWristSpeed: 1.5,
-  onsetElbowCosineRatePerSec: 0.5,
+  onsetElbowCosineRatePerSec: 0.25,
   /** Pair speed and extension cues across sparse camera samples without lowering either bar. */
   onsetCueWindowMs: 250,
   /** Peak 3D wrist speed that reads as power 1. */
@@ -81,20 +81,25 @@ export const PUNCH_THRESHOLDS = {
    * identical false-positive counts at 0.65, 0.2 and none at all, with recall doubling at 0.2:
    * the speed onset, the travel bar and the retraction close are what guard precision. */
   confirmElbowCosine: 0.2,
-  /** Minimum one-direction shoulder-width reach for lateral hooks and rising uppercuts. */
-  confirmLateralReach: 0.3,
-  confirmVerticalRise: 0.3,
+  /** Minimum one-direction shoulder-width reach for lateral hooks and rising uppercuts. Players found
+   * punching strict: this, the forward floor, the onset elbow rate and the re-arm were loosened
+   * together. On five scripted recordings punches confirmed in punch windows rose from 134 to about
+   * 200, and those outside them from 26 to about 36. */
+  confirmLateralReach: 0.2,
+  confirmVerticalRise: 0.2,
   /** An uppercut never ends this straight; a raised or reaching arm does. */
   uppercutMaxElbowCosine: 0.9,
   /** How far back a hesitating straight punch may have started, and how straight it must end. */
   hesitationLookbackMs: 900,
   hesitationElbowCosine: 0.97,
+  /** A straight punch shorter than this must also move more forward than sideways. */
+  shortStraightTravel: 0.2,
   /** An uppercut ends around the chin, in shoulder widths above its shoulder; a fist passing well
    * above that is an arm being raised. Across five sessions this removed 4 of 27 ghosts and lost no window. */
   uppercutMaxHeight: 0.75,
   /** Hooks keep the elbow bent; an almost straight arm is adjudicated as a straight punch. */
   hookMaxElbowCosine: 0.72,
-  confirmForwardTravel: 0.25,
+  confirmForwardTravel: 0.15,
   maxDurationMs: 350,
   /** The punch ends once speed falls to this share of its peak, or the wrist returns toward origin this fast. */
   deceleratedPeakRatio: 0.65,
@@ -104,9 +109,9 @@ export const PUNCH_THRESHOLDS = {
   retractedElbowCosine: 0.4,
   retractedDwellMs: 80,
   /** Re-arm by rest, for players who barely retract: wrist speed below this for the dwell. */
-  restWristSpeed: 0.8,
+  restWristSpeed: 1.0,
   restDwellMs: 250,
-  refractoryMs: 250,
+  refractoryMs: 150,
   /** A longer gap between samples restarts the detector. */
   maxSampleGapMs: 350,
   /** The onset fires once the wrist is already fast, so the first part of the course happened
@@ -236,7 +241,8 @@ function radialSpeed(samples: readonly PunchTrajectorySample[], dt: number): num
  */
 function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number, closing: boolean): boolean {
   const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
-  const straight = metrics.forwardTravel >= minForwardTravel && extended;
+  const straight = metrics.forwardTravel >= minForwardTravel && extended
+    && (metrics.forwardTravel >= PUNCH_THRESHOLDS.shortStraightTravel || metrics.forwardTravel >= metrics.lateralReach);
   const hook = metrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.lateralExcursion >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmLateralReach

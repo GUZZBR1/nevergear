@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SportActionEvent } from '../src/cv/protocol';
 import { ProceduralAudio } from '../src/games/audio';
+import { LEARNING_PUNCH_TRAVEL } from '../src/games/boxing/boxingTutorial';
+import { PUNCH_THRESHOLDS } from '../src/kinematics/punchDetector';
 import type { BoxingGameOptions, BoxingHudState } from '../src/games/boxing/BoxingGame';
 import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { BoxingState } from '../src/games/boxing/boxingRules';
@@ -802,13 +804,13 @@ describe('BoxingGame tutorial mode', () => {
     run(0.5);
     game.skipTutorial();
     run(10);
-    expect(travels).toEqual([0.15, 0.25]);
+    expect(travels).toEqual([LEARNING_PUNCH_TRAVEL, PUNCH_THRESHOLDS.confirmForwardTravel]);
     expect(finished()).toBeGreaterThanOrEqual(1);
   });
 
   it('hands over to the fight once, after skipping, with the untuned punch travel', () => {
     const { game, run, travels, finished } = warmup();
-    expect(travels).toEqual([0.15]);
+    expect(travels).toEqual([LEARNING_PUNCH_TRAVEL]);
     for (let i = 0; i < 25; i += 1) {
       game.setHandsRaised(false, performance.now());
       run(0.1);
@@ -818,7 +820,7 @@ describe('BoxingGame tutorial mode', () => {
       run(0.1);
     }
     run(5);
-    expect(travels).toEqual([0.15, 0.25]);
+    expect(travels).toEqual([LEARNING_PUNCH_TRAVEL, PUNCH_THRESHOLDS.confirmForwardTravel]);
     expect(finished()).toBeGreaterThanOrEqual(1);
   });
 });
