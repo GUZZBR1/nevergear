@@ -281,12 +281,13 @@ export default function MiiCreator() {
               <input
                 aria-label={tr('Nome', 'Name')}
                 value={draft.name}
+                placeholder={tr('Você', 'You')}
                 maxLength={MII_NAME_MAX_LENGTH}
                 onChange={(event) => change({ name: event.target.value })}
               />
             ) : (
               <button type="button" aria-expanded={false} onClick={() => setOpen(true)}>
-                {draft.name}
+                {draft.name || tr('Você', 'You')}
               </button>
             )}
             <span aria-hidden="true">{open ? '✎' : '▾'}</span>

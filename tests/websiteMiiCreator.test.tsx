@@ -226,4 +226,38 @@ describe('website MiiCreator', () => {
       container.remove();
     }
   });
+
+  it('renders the unnamed default as a localized placeholder instead of storing a word', async () => {
+    expect(DEFAULT_PLAYER_MII.name).toBe('');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(createElement(LangProvider, null, createElement(MiiCreator)));
+      });
+      // Portuguese UI: the closed name button shows the localized placeholder, nothing was stored.
+      const closedName = () => container.querySelector('.mii-name-input button')?.textContent ?? '';
+      expect(closedName()).toBe('Você');
+      expect(localStorage.getItem('nevergear-player-mii-v1')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    localStorage.setItem('nevergear-lang', 'en');
+    const english = document.createElement('div');
+    document.body.appendChild(english);
+    const englishRoot = createRoot(english);
+    try {
+      await act(async () => {
+        englishRoot.render(createElement(LangProvider, null, createElement(MiiCreator)));
+      });
+      expect(english.querySelector('.mii-name-input button')?.textContent ?? '').toBe('You');
+    } finally {
+      await act(async () => englishRoot.unmount());
+      english.remove();
+    }
+  });
 });

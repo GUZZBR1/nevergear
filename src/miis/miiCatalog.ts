@@ -1,5 +1,4 @@
 import {
-  DEFAULT_MII_NAME,
   EYE_STYLES,
   EYEBROW_STYLES,
   FACIAL_HAIR_STYLES,
@@ -15,7 +14,9 @@ import {
 export const STORAGE_KEY = 'nevergear-player-mii-v1';
 
 export const DEFAULT_PLAYER_MII: MiiProfile = {
-  name: DEFAULT_MII_NAME,
+  // The empty name means "unnamed": state stays language-neutral and the editors render a
+  // localized placeholder ('Você'/'You') at the UI boundary instead.
+  name: '',
   headShape: 'oval',
   skinTone: '#F4C7A1',
   hairStyle: 'short',
