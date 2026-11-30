@@ -17,7 +17,7 @@ export const PROOF_WARN_S = 1.6;
 const PROOF_WINDOW_S = 1;
 const PROOF_CYCLE_S = PROOF_WARN_S + PROOF_WINDOW_S + 0.6;
 /** While teaching, even a compact punch should confirm; the fight goes back to the default. */
-export const LEARNING_PUNCH_TRAVEL = 0.15;
+export const LEARNING_PUNCH_TRAVEL = 0.11;
 const TRAVEL_ADAPTATION_SHARE = 0.75;
 const MIN_TRAVEL_SAMPLES_PER_HAND = 2;
 
