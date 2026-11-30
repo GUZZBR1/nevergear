@@ -1,7 +1,7 @@
 # Track removal plan
 
-> **Status: proposal, awaiting owner approval. No code has been removed.**
-> Written against `main` @ `55e2cad` and re-checked against `7d4523a` (November 29, 2026). Line numbers drift; re-verify before executing. The HUD type rebase in step 1 has since been completed as independent type surgery; the game itself remains wired for compatibility.
+> **Status: executed on November 30, 2026.**
+> Written against `main` @ `55e2cad` and re-checked against `7d4523a` (November 29, 2026). Line numbers refer to those pre-removal revisions. The HUD type rebase in step 1 was completed independently before execution.
 
 The legacy obstacle-course game in `src/games/track/` predates the three-sport arena. It is not in the arena menu (`NevergearMenu.tsx` lists only challenge/athletics/boxing/tennis), and AGENTS.md already describes it as "the legacy `track/` obstacle course ... outside the menu". No menu path selects it; only the `Sport` type, the `GameCanvas` branch, and the `GameLobby`/HUD text entries still carry it. This document is the removal plan requested in the cleanup plan, with the evidence corrected against the current code.
 
@@ -57,7 +57,7 @@ The cleanup plan claimed `step`/`sprint`/`jump` events in `actionPipeline.ts` an
 
 ## 5. Rollback checklist
 
-- All removal PRs are pure deletions/reverts — rollback is `git revert` of each PR in reverse order; no data or storage keys are involved (track keeps no `localStorage` state — verify with `rg nevergear- src/games/track` before deleting).
+- All removal PRs are pure deletions/reverts — rollback is `git revert` of each PR in reverse order. Execution verified that the removed game did write `nevergear-track-ranking`; existing copies in players' browsers simply become unread, so no migration is needed.
 - `tests/recordings/` personal recordings are not in git; deleting track does not delete anyone's local recordings, but the replay tests that used them will be gone — note this in the removal PR for owners of those files.
 
 ## Evidence inventory

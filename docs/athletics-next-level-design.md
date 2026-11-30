@@ -67,7 +67,7 @@ Expected internal changes:
 
 - expose whether the current evidence is walking or running instead of forcing consumers to infer it from `speed01`;
 - expose evidence quality/recency needed for confidence and phase correction;
-- keep the existing `speed01`/`sprint` behavior for the legacy obstacle course unless a test proves a change is safe.
+- keep the existing `speed01`/`sprint` event compatibility unless a test proves a change is safe.
 
 ### 3. Gait classification uses cadence with hysteresis
 
