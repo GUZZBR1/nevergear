@@ -4,6 +4,7 @@
     "ignoreUnknown": true,
     "includes": [
       "**",
+      "!.auto-upgrade",
       "!coverage",
       "!dist",
       "!packages/core/dist",
