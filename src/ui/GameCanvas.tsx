@@ -79,7 +79,6 @@ export interface GameEngineHandle {
   setLanguage?(lang: Lang): void;
   setTracking?(tracking: string): void;
   setPoseTracking?(tracking: string, atMs: number): void;
-  setLaneZone?(zone: -1 | 0 | 1 | undefined): void;
   setLocomotion?(reading: LocomotionReading): void;
   setHandsRaised?(raised: boolean, atMs: number | null): void;
   setTossHand?(hand: Hand | undefined, atMs: number): void;
