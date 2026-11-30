@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { access, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestProject } from 'vitest/node';
@@ -15,12 +15,19 @@ const BUILD_INPUT_FILES = [
   'packages/core/tsconfig.types.json',
 ] as const;
 
-type Fingerprints = Record<string, string>;
+interface InputSnapshot {
+  sha256: string;
+  mtimeMs: number;
+}
+
+type InputSnapshots = Record<string, InputSnapshot>;
+type InputFingerprints = Record<string, string>;
+type OutputFingerprints = Record<string, string>;
 
 interface CoreDistManifest {
   version: 1;
-  inputs: Fingerprints;
-  outputs: Fingerprints;
+  inputs: InputFingerprints;
+  outputs: OutputFingerprints;
 }
 
 interface TestsRerunRegistrar {
@@ -51,18 +58,30 @@ function normalizedRelative(root: string, path: string): string {
   return relative(root, path).split(sep).join('/');
 }
 
-async function hashFile(path: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(path))
-    .digest('hex');
+async function hashContents(contents: Buffer): Promise<string> {
+  return createHash('sha256').update(contents).digest('hex');
 }
 
-async function fingerprint(root: string, paths: readonly string[]): Promise<Fingerprints> {
+async function fingerprint<T>(
+  root: string,
+  paths: readonly string[],
+  fingerprintFile: (path: string) => Promise<T>,
+): Promise<Record<string, T>> {
   const entries = await Promise.all(
-    paths.map(async (path) => [normalizedRelative(root, path), await hashFile(path)] as const),
+    paths.map(async (path) => [normalizedRelative(root, path), await fingerprintFile(path)] as const),
   );
   entries.sort(([left], [right]) => left.localeCompare(right));
   return Object.fromEntries(entries);
+}
+
+async function hashFile(path: string): Promise<string> {
+  return hashContents(await readFile(path));
+}
+
+async function inputSnapshot(path: string): Promise<InputSnapshot> {
+  const contents = await readFile(path);
+  const metadata = await stat(path);
+  return { sha256: await hashContents(contents), mtimeMs: metadata.mtimeMs };
 }
 
 async function inputFiles(root: string): Promise<string[]> {
@@ -82,12 +101,17 @@ async function outputFiles(root: string): Promise<string[]> {
   );
 }
 
-export async function fingerprintCoreInputs(root: string): Promise<Fingerprints> {
-  return fingerprint(root, await inputFiles(root));
+export async function fingerprintCoreInputs(root: string): Promise<InputFingerprints> {
+  return fingerprint(root, await inputFiles(root), hashFile);
 }
 
-async function fingerprintOutputs(root: string): Promise<Fingerprints> {
-  return fingerprint(root, await outputFiles(root));
+/** Snapshot inputs with timestamps so builds can notice an edit even when its content is later reverted. */
+export async function snapshotCoreInputs(root: string): Promise<InputSnapshots> {
+  return fingerprint(root, await inputFiles(root), inputSnapshot);
+}
+
+async function fingerprintOutputs(root: string): Promise<OutputFingerprints> {
+  return fingerprint(root, await outputFiles(root), hashFile);
 }
 
 function manifestPath(root: string): string {
@@ -95,7 +119,7 @@ function manifestPath(root: string): string {
 }
 
 /** Record the exact core inputs and built outputs produced by `npm run build:core`. */
-export async function writeCoreDistManifest(root: string, inputs?: Fingerprints): Promise<void> {
+export async function writeCoreDistManifest(root: string, inputs?: InputFingerprints): Promise<void> {
   const manifest: CoreDistManifest = {
     version: 1,
     inputs: inputs ?? (await fingerprintCoreInputs(root)),
@@ -104,7 +128,11 @@ export async function writeCoreDistManifest(root: string, inputs?: Fingerprints)
   await writeFile(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-function firstDifference(kind: 'input' | 'output', expected: Fingerprints, actual: Fingerprints): string | undefined {
+function firstDifference(
+  kind: 'input' | 'output',
+  expected: Record<string, string>,
+  actual: Record<string, string>,
+): string | undefined {
   for (const [path, hash] of Object.entries(expected)) {
     if (!(path in actual)) return `missing ${kind} ${path}`;
     if (actual[path] !== hash) return `changed ${kind} ${path}`;
