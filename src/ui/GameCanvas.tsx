@@ -145,7 +145,7 @@ export function GameCanvas(props: Props) {
     initialRacketHand={racketHandRef.current}
     onRacketHand={rememberRacketHand}
     onRestart={() => {
-      if (props.sport === 'tennis') props.onRunRestart?.();
+      props.onRunRestart?.();
       setRun((value) => value + 1);
     }}
   />;

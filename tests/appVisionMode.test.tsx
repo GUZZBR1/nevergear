@@ -25,7 +25,7 @@ function LanguageSwitchButton() {
 }
 
 const captures = vi.hoisted(() => ({
-  gameProps: undefined as { onExit?: () => void; onEngine?: (engine: unknown) => void; sport: string; goal?: number; ironMan?: { onComplete: (result: { sport: 'athletics' | 'tennis' | 'boxing'; detail: string }) => void } } | undefined,
+  gameProps: undefined as { onRunRestart?: () => void; onExit?: () => void; onEngine?: (engine: unknown) => void; sport: string; goal?: number; ironMan?: { onComplete: (result: { sport: 'athletics' | 'tennis' | 'boxing'; detail: string }) => void } } | undefined,
   onPose: undefined as ((snapshot: PoseSnapshot) => void) | undefined,
   gameRenders: 0,
   handBegins: 0,
@@ -499,7 +499,11 @@ it('saves the diagnostic footage and explains the disconnect in English', async 
     expect(container.querySelector('.recording-prompt')).toBeNull();
     expect(container.textContent).toContain('The camera was disconnected.');
 
-    await click('Save what was recorded before the disconnect');
+    // One file per click: browsers may silently block a second download from the same gesture.
+    await click('Save footage from before the disconnect (2)');
+    await act(flush);
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    await click('Save footage from before the disconnect (1)');
     await act(flush);
     const saved = downloadSpy.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount]);
     expect(saved).toEqual([['corrida', 3], ['erro', 3]]);
@@ -565,4 +569,82 @@ it('translates a failed export of the recovered footage', async () => {
   expect(container.textContent).toContain('Could not save the clip.');
   await act(async () => { root.unmount(); });
   localStorage.clear();
+});
+
+function diagnosticSession() {
+  localStorage.setItem('nevergear-lang', 'en');
+  const tracks: EventTarget[] = [];
+  const getUserMedia = vi.fn(async () => {
+    const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+    tracks.push(track);
+    const stream = new MediaStream();
+    Object.assign(stream, { getTracks: () => [track], getVideoTracks: () => [track] });
+    return stream;
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const download = vi.spyOn(poseRecorderModule, 'downloadRecording').mockResolvedValue(undefined);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  const button = (text: string) => [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+  const click = async (text: string) => {
+    expect(button(text), text).toBeDefined();
+    await act(async () => { button(text)!.click(); });
+    await act(flush);
+  };
+  const feed = async (...times: number[]) => act(async () => { for (const time of times) captures.onPose?.(pose(time)); });
+  const play = async () => {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    await click('TURN ON CAMERA');
+    await click('Athletics');
+    await click('Athletics');
+    await click('Play');
+  };
+  const close = async () => {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  };
+  return { download, container, click, button, feed, play, close, unplug: async () => act(async () => { tracks.at(-1)!.dispatchEvent(new Event('ended')); }) };
+}
+
+it('keeps unsaved footage when the camera disconnects a second time', async () => {
+  const session = diagnosticSession();
+  try {
+    await session.play();
+    await session.feed(1000, 1050);
+    await session.unplug();
+    await session.click('TURN ON CAMERA');
+    await session.feed(2000, 2050, 2100);
+    await session.unplug();
+
+    await session.click('Save footage from before the disconnect (2)');
+    await session.click('Save footage from before the disconnect (1)');
+
+    expect(session.download.mock.calls.map(([recorder]) => recorder.frameCount)).toEqual([2, 3]);
+    expect(session.container.querySelector('.recovery-save')).toBeNull();
+  } finally {
+    await session.close();
+  }
+});
+
+it('starts a new rolling clip when the player plays again', async () => {
+  const session = diagnosticSession();
+  try {
+    await session.play();
+    await session.feed(1000, 1050);
+    await act(async () => { captures.gameProps!.onRunRestart!(); });
+    await session.feed(1100);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' })); });
+
+    expect(session.download.mock.calls.map(([recorder]) => recorder.frameCount)).toEqual([1]);
+  } finally {
+    await session.close();
+  }
 });

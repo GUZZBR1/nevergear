@@ -38,11 +38,10 @@ import './arena.css';
 
 type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
-interface Recovery {
+interface PendingExport {
   delegate: Delegate;
-  sport: Sport;
-  guided?: PoseRecorder;
-  clip?: PoseRecorder;
+  recorder: PoseRecorder;
+  prefix: string;
   photos: readonly Photo[];
 }
 type RecordingPromptState =
@@ -247,25 +246,30 @@ export default function App({ exit }: { exit?: ReactNode }) {
     });
   }, [sport]);
 
-  /** Footage held in memory after the camera dropped; it only leaves through the recovery button. */
-  const [recovery, setRecovery] = useState<Recovery>();
+  /**
+   * Footage held in memory after the camera dropped, oldest first. Each entry is one file and only
+   * leaves through the recovery button; another disconnect appends instead of replacing.
+   */
+  const [pendingExports, setPendingExports] = useState<readonly PendingExport[]>([]);
   const keepRecordingsRef = useRef<() => void>(() => {});
   keepRecordingsRef.current = () => {
     const delegate = poseClientRef.current?.delegate;
     if (screen !== 'play' || !delegate) return;
-    const guided = recorderRef.current?.frameCount ? recorderRef.current : undefined;
-    const clip = diagnosticsEnabled() && recentFramesRef.current.length ? new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }) : undefined;
-    if (guided || clip) setRecovery({ delegate, sport, guided, clip, photos: photoTrailRef.current.all });
+    const found: PendingExport[] = [];
+    if (recorderRef.current?.frameCount) {
+      found.push({ delegate, recorder: recorderRef.current, prefix: sport === 'tennis' ? 'tenis' : sport === 'boxing' ? 'bracos' : 'corrida', photos: [] });
+    }
+    if (diagnosticsEnabled() && recentFramesRef.current.length) {
+      found.push({ delegate, recorder: new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }), prefix: sport === 'tennis' ? 'tenis-erro' : 'erro', photos: photoTrailRef.current.all });
+    }
+    if (found.length) setPendingExports((pending) => [...pending, ...found]);
   };
-  const saveRecovery = () => {
-    if (!recovery) return;
-    const { delegate, guided, clip, photos } = recovery;
-    const prefix = recovery.sport === 'tennis' ? 'tenis' : recovery.sport === 'boxing' ? 'bracos' : 'corrida';
-    void Promise.all([
-      guided && downloadRecording(guided, delegate, prefix),
-      clip && downloadRecording(clip, delegate, recovery.sport === 'tennis' ? 'tenis-erro' : 'erro', photos),
-    ])
-      .then(() => setRecovery((current) => (current === recovery ? undefined : current)))
+  // One file per click: a browser may block a second download from the same gesture without any error.
+  const saveNextExport = () => {
+    const next = pendingExports[0];
+    if (!next) return;
+    void downloadRecording(next.recorder, next.delegate, next.prefix, next.photos)
+      .then(() => setPendingExports((pending) => pending.filter((entry) => entry !== next)))
       .catch(() => setCameraStatus('clip-save-failed'));
   };
 
@@ -639,6 +643,13 @@ export default function App({ exit }: { exit?: ReactNode }) {
     });
   }, []);
 
+  const restartRun = () => {
+    // A replay is a new game: its rolling clip must not span the previous match.
+    recentFramesRef.current = [];
+    photoTrailRef.current.clear();
+    if (sportRef.current === 'tennis') beginTennisDiagnosticsSession();
+  };
+
   const play = (next: Sport, distance: Goal = 100, show = true) => {
     setGoal(distance);
     void audioRef.current.unlock();
@@ -700,7 +711,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
     tabIndex={-1}
     aria-label={screen === 'play' ? tr('Área do jogo', 'Game area') : tr('Área principal', 'Main area')}
   >
-    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={beginTennisDiagnosticsSession} onBoxingDiagnosticEvent={boxingTraceActive ? onBoxingDiagnosticEvent : undefined} />}
+    {screen === 'play' && <GameCanvas key={`${sport}-${goal}`} sport={sport} goal={goal} onEngine={onEngine} tracking={tracking} audio={audioRef.current} boxingSetup={boxingSetup} onBoxingSetup={setBoxingSetup} crossedPose={crossedPoseRef} onExit={exitGame} ironMan={ironResults ? { onComplete: finishIronStage } : undefined} onStrokeTravel={onStrokeTravel} onPunchTravel={onPunchTravel} onCheckpoint={sendSegment} onRunRestart={restartRun} onBoxingDiagnosticEvent={boxingTraceActive ? onBoxingDiagnosticEvent : undefined} />}
     {screen === 'home' && (
       <HomeMenu
         exit={exit}
@@ -739,9 +750,9 @@ export default function App({ exit }: { exit?: ReactNode }) {
       </div>
     )}
 
-    {recovery && (
-      <button type="button" className="dock-btn recovery-save" onClick={saveRecovery}>
-        {tr('Salvar o que foi gravado antes da queda', 'Save what was recorded before the disconnect')}
+    {pendingExports.length > 0 && (
+      <button type="button" className="dock-btn recovery-save" onClick={saveNextExport}>
+        {tr('Salvar o que foi gravado antes da queda', 'Save footage from before the disconnect')} ({pendingExports.length})
       </button>
     )}
 
