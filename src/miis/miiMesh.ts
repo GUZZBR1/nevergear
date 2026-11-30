@@ -1,13 +1,6 @@
 import * as THREE from 'three';
-import { createMiiFaceTexture } from '../mii/faceRenderer';
-import {
-  createMiiFacePatch,
-  createMiiHairGeometry,
-  createMiiHeadGeometry,
-  createMiiNoseGeometry,
-  miiHairColor,
-} from '../mii/miiHead';
-import { type MiiFaceSpec, SKIN_PALETTE } from '../mii/miiSpec';
+import { createMiiHeadModel } from '../mii/miiHeadModel';
+import { SKIN_PALETTE } from '../mii/miiSpec';
 import type { SiteMii } from './siteMii';
 
 /** Stylized Mii: feet at y=0, facing +z, about 2 units tall. */
@@ -32,24 +25,6 @@ function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, mat: THREE.
 
 function ball(radius: number) {
   return new THREE.SphereGeometry(radius, 12, 10);
-}
-
-/** The same game head (shape, hair, nose, and drawn face), facing +z. */
-function createHead(face: MiiFaceSpec, textureSize: number) {
-  const head = new THREE.Group();
-  head.rotation.y = Math.PI;
-  const skin = new THREE.MeshLambertMaterial({ color: SKIN_PALETTE[face.skin] });
-  add(head, createMiiHeadGeometry(face), skin);
-  add(head, createMiiNoseGeometry(face), skin);
-  const hair = createMiiHairGeometry(face);
-  if (hair) add(head, hair, new THREE.MeshLambertMaterial({ color: miiHairColor(face), side: THREE.DoubleSide }));
-  if (typeof document !== 'undefined') {
-    const mount = createMiiFacePatch(face);
-    mount.object.position.y = 0;
-    mount.setTexture(createMiiFaceTexture(face, textureSize));
-    head.add(mount.object);
-  }
-  return head;
 }
 
 export function createMiiModel(mii: SiteMii, textureSize = 128): MiiModel {
@@ -90,7 +65,9 @@ export function createMiiModel(mii: SiteMii, textureSize = 128): MiiModel {
     return shoulder;
   });
 
-  const head = createHead(mii.face, textureSize);
+  // The canonical game head faces -Z; the site body faces +z, so the head turns around.
+  const head = createMiiHeadModel(mii.face, textureSize);
+  head.rotation.y = Math.PI;
   head.position.set(0, 1.43, 0);
   body.add(head);
 

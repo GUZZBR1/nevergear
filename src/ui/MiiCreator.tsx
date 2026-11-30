@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { FACE_SLIDERS, FACE_STYLES } from '../miis/faceLabels';
-import { createMiiFaceTexture } from '../mii/faceRenderer';
-import {
-  createMiiFacePatch,
-  createMiiHairGeometry,
-  createMiiHeadGeometry,
-  createMiiNoseGeometry,
-  type MiiFaceMount,
-} from '../mii/miiHead';
+import { createMiiHeadModel } from '../mii/miiHeadModel';
 import {
   EYE_PALETTE,
   GLASSES_PALETTE,
@@ -51,42 +44,6 @@ function faceSliderLabel(key: string, language: Lang): string {
   const slider = FACE_SLIDERS.find(([id]) => id === key);
   return slider?.[1][language] ?? key;
 }
-interface PreviewModel {
-  group: THREE.Group;
-  mount: MiiFaceMount;
-  texture: THREE.CanvasTexture;
-}
-
-function buildPreviewModel(spec: MiiFaceSpec): PreviewModel {
-  const group = new THREE.Group();
-  const skinMaterial = new THREE.MeshStandardMaterial({
-    color: SKIN_PALETTE[spec.skin],
-    roughness: 0.66,
-    metalness: 0,
-  });
-  const hairMaterial = new THREE.MeshStandardMaterial({
-    color: HAIR_PALETTE[spec.hairColor],
-    roughness: 0.74,
-    metalness: 0,
-  });
-  group.add(new THREE.Mesh(createMiiHeadGeometry(spec), skinMaterial));
-  const hair = createMiiHairGeometry(spec);
-  if (hair) group.add(new THREE.Mesh(hair, hairMaterial));
-  group.add(new THREE.Mesh(createMiiNoseGeometry(spec), skinMaterial));
-  const mount = createMiiFacePatch(spec);
-  mount.object.position.y = 0;
-  const texture = createMiiFaceTexture(spec, 256);
-  mount.setTexture(texture);
-  group.add(mount.object);
-  return { group, mount, texture };
-}
-
-function disposePreviewModel(model: PreviewModel): void {
-  model.mount.setTexture(undefined);
-  model.texture.dispose();
-  disposeObjectTree(model.group);
-}
-
 function MiiPreview({ spec, lang }: { spec: MiiFaceSpec; lang: Lang }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState(false);
@@ -113,14 +70,14 @@ function MiiPreview({ spec, lang }: { spec: MiiFaceSpec; lang: Lang }) {
     key.position.set(-1.5, 2, -2.5);
     stage.scene.add(new THREE.HemisphereLight(0xffffff, 0x91a7bb, 2.3), key);
     stage.content.rotation.y = 0.08;
-    let model: PreviewModel | undefined;
+    let model: THREE.Group | undefined;
     const show = (next: MiiFaceSpec) => {
       if (model) {
-        stage.content.remove(model.group);
-        disposePreviewModel(model);
+        stage.content.remove(model);
+        disposeObjectTree(model);
       }
-      model = buildPreviewModel(next);
-      stage.content.add(model.group);
+      model = createMiiHeadModel(next, 256);
+      stage.content.add(model);
       stage.render();
     };
     show(latestRef.current);
@@ -128,8 +85,8 @@ function MiiPreview({ spec, lang }: { spec: MiiFaceSpec; lang: Lang }) {
     return () => {
       specRef.current = () => {};
       if (model) {
-        stage.content.remove(model.group);
-        disposePreviewModel(model);
+        stage.content.remove(model);
+        disposeObjectTree(model);
       }
       stage.dispose();
     };
