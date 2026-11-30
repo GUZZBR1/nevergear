@@ -242,7 +242,8 @@ function radialSpeed(samples: readonly PunchTrajectorySample[], dt: number): num
 function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number, closing: boolean): boolean {
   const extended = metrics.maxElbowCosine >= PUNCH_THRESHOLDS.confirmElbowCosine;
   const straight = metrics.forwardTravel >= minForwardTravel && extended
-    && (metrics.forwardTravel >= PUNCH_THRESHOLDS.shortStraightTravel || metrics.forwardTravel >= metrics.lateralReach);
+    // A short one is judged only once complete: an arm about to sweep wide also starts forward.
+    && (metrics.forwardTravel >= PUNCH_THRESHOLDS.shortStraightTravel || (closing && metrics.forwardTravel >= metrics.lateralReach));
   const hook = metrics.lateralReach >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.lateralExcursion >= PUNCH_THRESHOLDS.confirmLateralReach
     && metrics.pathLength >= PUNCH_THRESHOLDS.confirmLateralReach

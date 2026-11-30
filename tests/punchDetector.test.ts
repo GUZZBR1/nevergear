@@ -373,6 +373,15 @@ describe('PunchDetector', () => {
     expect(kinds(outputs)).toContain('confirmed');
   });
 
+  it('does not count a short step forward that turns into a wide sideways opening', () => {
+    const ahead: Arm = { elbow: { x: 0, y: 0.1, z: -0.14 }, wrist: { x: 0, y: -0.01, z: -0.275 } };
+    const wide: Arm = { elbow: { x: 0.3, y: 0, z: -0.06 }, wrist: { x: 0.58, y: 0, z: -0.12 } };
+    for (const fps of [15, 30]) {
+      const outputs = run(new PunchDetector('right'), [[0, GUARD], [300, GUARD], [400, ahead], [550, wide], [1100, wide]], { fps });
+      expect(outputs.filter((output) => output.kind === 'confirmed'), `${fps} fps`).toEqual([]);
+    }
+  });
+
   it('does not rescue a mostly sideways opening as a hesitating straight punch', () => {
     const hang: Arm = { elbow: { x: 0, y: 0.3, z: 0 }, wrist: { x: 0, y: 0.58, z: 0 } };
     const wide: Arm = { elbow: { x: 0.28, y: 0, z: -0.12 }, wrist: { x: 0.54, y: 0, z: -0.24 } };
