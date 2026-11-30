@@ -123,7 +123,7 @@ Every amplitude is smoothed separately and decays toward the speed-derived defau
 
 ### 7. Mii animation API stays backward-compatible
 
-`MiiRunner.animate` keeps its current arguments and gains an optional measured form object. Legacy track and rivals can continue using speed-derived form. Athletics passes measured form only for the player:
+`MiiRunner.animate` keeps its current arguments and gains an optional measured form object. Rivals can continue using speed-derived form. Athletics passes measured form only for the player:
 
 ```ts
 animate(stridePhase, speed01, lean, celebration01?, measuredForm?);
