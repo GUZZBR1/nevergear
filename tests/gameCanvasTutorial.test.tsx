@@ -31,7 +31,13 @@ vi.mock('../src/games/athletics/AthleticsGame', () => ({
   },
 }));
 
-const base: AthleticsHudState = { score: 0, label: '0:00.0', speed01: 0, status: '' };
+const base: AthleticsHudState = {
+  score: 0,
+  label: '0:00.0',
+  speed01: 0,
+  status: '',
+  athletics: { framing: false },
+};
 
 async function mounted(
   run: (
@@ -76,7 +82,10 @@ it('offers clickable restart and menu buttons when the race is over', async () =
   await mounted(async (container, publish, onExit) => {
     await publish({
       ...base,
-      finished: { title: 'VOCÊ VENCEU!', detail: '0:14.0', standings: [], standingsFinal: true, restart01: 0 },
+      athletics: {
+        framing: false,
+        finished: { title: 'VOCÊ VENCEU!', detail: '0:14.0', standings: [], standingsFinal: true, restart01: 0 },
+      },
     });
     await act(async () => {
       button(container, 'Voltar ao menu')!.click();
@@ -130,9 +139,9 @@ it('colours the guide briefly on a verdict, and pauses it when the camera loses 
       await publish({ ...hud, feedback: { id: 2, kind: 'good', text: 'y' } });
       expect(state()).toBe('cue-frame is-good');
       // The canvas was mounted tracking; a lost pose pauses the guide.
-      await publish({ ...hud, framing: true });
+      await publish({ ...hud, athletics: { framing: true } });
       expect(state()).toBe('cue-frame is-lost');
-      await publish({ ...hud, framing: true, banner: { title: 'CORRA!', cue: 'run' } });
+      await publish({ ...hud, athletics: { framing: true }, banner: { title: 'CORRA!', cue: 'run' } });
       expect(state()).not.toContain('is-lost');
     });
   } finally {

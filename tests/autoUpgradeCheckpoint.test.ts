@@ -35,7 +35,7 @@ describe('checkpointKey', () => {
   });
 
   it('reports a finished race and a finished boxing training mode', () => {
-    expect(checkpointKey({ ...base, finished: { restart01: 0 } as never })).toBe('finished');
+    expect(checkpointKey({ ...base, athletics: { finished: { restart01: 0 } } })).toBe('finished');
     const training = (score: number, selectionOpen: boolean) => ({
       ...base,
       boxing: { segmentRound: 1, selectionOpen, training: { kind: 'bag' as const, score } },
