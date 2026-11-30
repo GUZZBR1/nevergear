@@ -8,7 +8,7 @@ import type {
   WorkerReply,
   WorkerRequest,
 } from '@nevergear/spatial-core';
-import { SpatialRuntime } from '@nevergear/spatial-core';
+import { HandClient, SpatialRuntime } from '@nevergear/spatial-core';
 import type { HandProviderClient, PoseProviderClient, SpatialObservation } from '@nevergear/spatial-core';
 import { pose } from './fixtures/syntheticPose';
 import { handSnapshot } from './fixtures/syntheticHand';
@@ -124,6 +124,7 @@ class FakePoseClient implements PoseProviderClient {
   beginCount = 0;
   pauseCount = 0;
   disposeCount = 0;
+  throwOnBeginCapture: Error | undefined;
   private callbacks?: PoseProviderCallbacks;
 
   async init(callbacks: PoseProviderCallbacks, _preferred?: Delegate): Promise<void> {
@@ -133,6 +134,7 @@ class FakePoseClient implements PoseProviderClient {
 
   beginCapture(_video: HTMLVideoElement, callbacks: PoseProviderCallbacks): void {
     this.beginCount += 1;
+    if (this.throwOnBeginCapture) throw this.throwOnBeginCapture;
     this.callbacks = callbacks;
   }
 
@@ -258,6 +260,7 @@ describe('SpatialRuntime context switching', () => {
 
     const handActivation = runtime.activate('hand');
     expect(runtime.activate('hand')).toBe(handActivation);
+    await Promise.resolve();
     const poseActivation = runtime.activate('pose');
     await expect(poseActivation).resolves.toBe(true);
     expect(runtime.activeContext).toBe('pose');
@@ -275,6 +278,35 @@ describe('SpatialRuntime context switching', () => {
     expect(poseClient.pauseCount).toBe(1);
     expect(poseClient.disposeCount).toBe(1);
     expect(runtime.activeContext).toBeUndefined();
+  });
+
+  it('does not construct a provider whose activation was superseded before initialization started', async () => {
+    const hand = new FakeHandClient();
+    const poseClient = new FakePoseClient();
+    let handCreations = 0;
+    let poseCreations = 0;
+    const { runtime } = makeRuntime(
+      makeVideo(),
+      () => {
+        handCreations += 1;
+        return hand;
+      },
+      () => {
+        poseCreations += 1;
+        return poseClient;
+      },
+    );
+
+    const handActivation = runtime.activate('hand');
+    const poseActivation = runtime.activate('pose');
+
+    await expect(poseActivation).resolves.toBe(true);
+    await expect(handActivation).resolves.toBe(false);
+    expect(handCreations).toBe(0);
+    expect(poseCreations).toBe(1);
+    expect(hand.disposeCount).toBe(0);
+    expect(runtime.activeContext).toBe('pose');
+    runtime.dispose();
   });
 
   it('cleans up a client when a loading callback reentrantly switches context', async () => {
@@ -295,7 +327,56 @@ describe('SpatialRuntime context switching', () => {
 
     await expect(runtime.activate('hand')).resolves.toBe(false);
     await expect(poseActivation).resolves.toBe(true);
-    expect(hand.disposeCount).toBe(2);
+    expect(hand.disposeCount).toBe(1);
+    expect(runtime.activeContext).toBe('pose');
+    runtime.dispose();
+  });
+
+  it('disposes and reports an error when pose capture startup throws', async () => {
+    const hand = new FakeHandClient();
+    const poseClient = new FakePoseClient();
+    poseClient.throwOnBeginCapture = new Error('capture startup failed');
+    const { runtime, onStatus } = makeRuntime(
+      makeVideo(),
+      () => hand,
+      () => poseClient,
+    );
+
+    await expect(runtime.activate('pose')).resolves.toBe(false);
+    expect(poseClient.beginCount).toBe(1);
+    expect(poseClient.disposeCount).toBe(1);
+    expect(onStatus).toHaveBeenCalledWith('pose', 'error', 'capture startup failed');
+    expect(runtime.activeContext).toBeUndefined();
+    runtime.dispose();
+  });
+
+  it('does not create a worker when the built-in hand client is cancelled from its loading callback', async () => {
+    class UnconstructedWorker {
+      static instance: UnconstructedWorker | undefined;
+      constructor(_url: URL, _options: WorkerOptions) {
+        UnconstructedWorker.instance = this;
+      }
+    }
+    vi.stubGlobal('Worker', UnconstructedWorker);
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const poseClient = new FakePoseClient();
+    let runtime: SpatialRuntime;
+    let poseActivation: Promise<boolean> | undefined;
+    const onStatus = vi.fn((context: string, status: string) => {
+      if (context === 'hand' && status === 'loading') poseActivation = runtime.activate('pose');
+    });
+    runtime = new SpatialRuntime({
+      video: makeVideo(),
+      handAssets: { wasmBaseUrl: '/vision-wasm', modelUrl: '/hand.task' },
+      createHandClient: () => new HandClient({ wasmBaseUrl: '/vision-wasm', modelUrl: '/hand.task' }),
+      createPoseClient: () => poseClient,
+      onObservation: vi.fn(),
+      onStatus,
+    });
+
+    await expect(runtime.activate('hand')).resolves.toBe(false);
+    await expect(poseActivation).resolves.toBe(true);
+    expect(UnconstructedWorker.instance).toBeUndefined();
     expect(runtime.activeContext).toBe('pose');
     runtime.dispose();
   });
