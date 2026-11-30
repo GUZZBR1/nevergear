@@ -220,7 +220,7 @@ describe('track blackout adjudication', () => {
     update(1 / 60, now, now);
 
     expect(hud?.feedback?.kind).toBe('hit');
-    expect(hud?.result).toBeDefined();
+    expect(hud?.track?.result).toBeDefined();
     expect(hud?.score).toBe(0);
     game.dispose();
     canvas.remove();

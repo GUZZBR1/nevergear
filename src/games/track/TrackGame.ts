@@ -36,9 +36,13 @@ import { scrollZ, timeBoost } from './scroll';
 import { type Lane, nextKind, nextLane } from './spawn';
 import { isPerfectJump, TrackScore } from './trackScore';
 
-export interface TrackHudState extends GameHudState {
+export interface TrackHudPayload {
   combo?: number;
   result?: RunResult;
+}
+
+export interface TrackHudState extends GameHudState {
+  track: TrackHudPayload;
 }
 type Item = { group: THREE.Group; kind: ItemKind; lane: number; z: number; passed: boolean };
 type BiomeColor = Exclude<keyof BiomeSpec, 'id' | 'endDistance' | 'props'>;
@@ -488,9 +492,8 @@ export class TrackGame {
         speed01: speed,
         status: this.status,
         feedback: this.feedback,
-        combo,
         banner,
-        result: this.result,
+        track: { combo, result: this.result },
       },
       this.loop.simulationClockMs,
       immediate ? { immediate: true } : undefined,
