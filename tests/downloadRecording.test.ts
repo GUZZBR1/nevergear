@@ -13,10 +13,9 @@ describe('downloadRecording', () => {
   });
 
   it('defers blob URL revocation past the click task so the download is not cancelled', async () => {
-    const recorder = new PoseRecorder(
-      [{ snapshot: pose(1000), receivedAtMs: 1070, avatarPose: null }],
-      { captureMode: 'rolling' },
-    );
+    const recorder = new PoseRecorder([{ snapshot: pose(1000), receivedAtMs: 1070, avatarPose: null }], {
+      captureMode: 'rolling',
+    });
     vi.stubGlobal(
       'fetch',
       vi.fn(() =>
