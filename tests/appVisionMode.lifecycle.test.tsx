@@ -174,6 +174,7 @@ describe('App vision mode lifecycle', () => {
     harness.handStore = null;
     harness.handInit.mockReset();
     harness.poseInit.mockReset();
+    vi.useRealTimers();
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -350,6 +351,71 @@ describe('App vision mode lifecycle', () => {
     });
 
     expect(harness.handStore?.current).toMatchObject({ visible: false, synced: false, syncProgress: 0 });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="stop-camera"]')).not.toBeNull();
+  });
+
+  it('fails the camera start through the camera-error path when the first frame never arrives', async () => {
+    harness.handInit.mockResolvedValue(undefined);
+
+    const track = { stop: vi.fn() };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
+    prepareMedia(async () => stream);
+    await mountApp();
+    // A stalled stream: play() resolves but no frame ever reaches the video element.
+    Object.defineProperty(container!.querySelector('video')!, 'readyState', { configurable: true, value: 0 });
+
+    vi.useFakeTimers();
+    await clickStartCamera();
+
+    // Before the timeout the start is still waiting: no rejection, no error path taken.
+    expect(track.stop).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(9_999);
+      await flushMicrotasks();
+    });
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="camera-status"]')!.textContent).not.toBe(
+      'A câmera não respondeu em 10 segundos.',
+    );
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await flushMicrotasks();
+    });
+
+    // The same path as a denied permission: tracks stopped, camera off, the error shown.
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(container!.querySelector('[data-testid="start-camera"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="camera-status"]')!.textContent).toBe(
+      'A câmera não respondeu em 10 segundos.',
+    );
+  });
+
+  it('starts the camera when the first frame arrives before the timeout', async () => {
+    harness.handInit.mockResolvedValue(undefined);
+
+    const track = { stop: vi.fn() };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] } as unknown as MediaStream;
+    prepareMedia(async () => stream);
+    await mountApp();
+    Object.defineProperty(container!.querySelector('video')!, 'readyState', { configurable: true, value: 0 });
+
+    vi.useFakeTimers();
+    await clickStartCamera();
+    expect(container!.querySelector('[data-testid="stop-camera"]')).toBeNull();
+
+    await act(async () => {
+      container!.querySelector('video')!.dispatchEvent(new Event('loadeddata'));
+      await flushMicrotasks();
+    });
+    expect(container!.querySelector('[data-testid="stop-camera"]')).not.toBeNull();
+
+    // The timeout went with the settled wait: nothing stops the camera long past 10 seconds.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+      await flushMicrotasks();
+    });
     expect(track.stop).not.toHaveBeenCalled();
     expect(container!.querySelector('[data-testid="stop-camera"]')).not.toBeNull();
   });
