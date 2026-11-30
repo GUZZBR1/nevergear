@@ -79,6 +79,7 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -235,6 +236,184 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as HandWorkerReply);
     expect(replies().some((reply) => reply.type === 'FALLBACK' && reply.to === 'CPU')).toBe(true);
     expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('posts a terminal error within the bound when the pose CPU fallback never settles', async () => {
+    vi.useFakeTimers();
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let cpuCreateInvoked!: () => void;
+    const invoked = new Promise<void>((resolve) => {
+      cpuCreateInvoked = resolve;
+    });
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          throw new Error('GPU graph failed.');
+        }),
+      })
+      .mockImplementationOnce(() => {
+        cpuCreateInvoked();
+        return new Promise<MockTask>(() => {});
+      });
+
+    await import('../packages/core/src/providers/pose.worker');
+    const dispatch = async (data: WorkerRequest) => {
+      if (!worker.onmessage) throw new Error('worker message handler was not installed');
+      await worker.onmessage({ data } as MessageEvent<WorkerRequest>);
+    };
+    await dispatch({
+      type: 'INIT',
+      delegate: 'GPU',
+      wasmBaseUrl: '/mediapipe/wasm-1.2.3',
+      modelUrl: '/mediapipe/pose.task',
+    });
+
+    const bitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+    const frameDone = dispatch({ type: 'FRAME', bitmap, requestId: 1, captureEpoch: 1, timestampMs: 10 });
+    // The invocation of the CPU creation proves the fallback timer is already pending: it starts
+    // synchronously when the re-initialization does, before any of the fetch microtasks.
+    await invoked;
+
+    const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as WorkerReply);
+    expect(replies().some((reply) => reply.type === 'ERROR')).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await frameDone;
+
+    expect(replies().some((reply) => reply.type === 'FALLBACK')).toBe(false);
+    const terminal = replies().find((reply) => reply.type === 'ERROR');
+    expect(terminal).toMatchObject({ type: 'ERROR', stage: 'detect', fatal: true, requestId: 1, captureEpoch: 1 });
+    expect(terminal?.type === 'ERROR' && terminal.message).toContain('excedeu 30 segundos');
+    expect(bitmap.close).toHaveBeenCalledOnce();
+
+    // The session is terminally failed, but the worker still answers every frame: no frame is ever
+    // left without the terminal reply its client needs to release the one-in-flight slot.
+    const nextBitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+    await dispatch({ type: 'FRAME', bitmap: nextBitmap, requestId: 2, captureEpoch: 1, timestampMs: 20 });
+    expect(replies().some((reply) => reply.type === 'ERROR' && 'requestId' in reply && reply.requestId === 2)).toBe(
+      true,
+    );
+    expect(nextBitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('posts a terminal error within the bound when the hand CPU fallback never settles', async () => {
+    vi.useFakeTimers();
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let cpuCreateInvoked!: () => void;
+    const invoked = new Promise<void>((resolve) => {
+      cpuCreateInvoked = resolve;
+    });
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          throw new Error('GPU graph failed.');
+        }),
+      })
+      .mockImplementationOnce(() => {
+        cpuCreateInvoked();
+        return new Promise<MockTask>(() => {});
+      });
+
+    await import('../packages/core/src/providers/hand.worker');
+    const dispatch = async (data: HandWorkerRequest) => {
+      if (!worker.onmessage) throw new Error('worker message handler was not installed');
+      await worker.onmessage({ data } as MessageEvent<HandWorkerRequest>);
+    };
+    await dispatch({
+      type: 'INIT',
+      delegate: 'GPU',
+      wasmBaseUrl: '/mediapipe/wasm-1.2.3',
+      modelUrl: '/mediapipe/hand.task',
+    });
+
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const frameDone = dispatch({ type: 'FRAME', bitmap, requestId: 1, timestampMs: 10 });
+    await invoked;
+
+    const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as HandWorkerReply);
+    expect(replies().some((reply) => reply.type === 'ERROR')).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await frameDone;
+
+    expect(replies().some((reply) => reply.type === 'FALLBACK')).toBe(false);
+    const terminal = replies().find((reply) => reply.type === 'ERROR');
+    expect(terminal).toMatchObject({ type: 'ERROR', stage: 'detect', fatal: true, requestId: 1 });
+    expect(terminal?.type === 'ERROR' && terminal.message).toContain('excedeu 30 segundos');
+    expect(bitmap.close).toHaveBeenCalledOnce();
+
+    const nextBitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    await dispatch({ type: 'FRAME', bitmap: nextBitmap, requestId: 2, timestampMs: 20 });
+    expect(replies().some((reply) => reply.type === 'ERROR' && 'requestId' in reply && reply.requestId === 2)).toBe(
+      true,
+    );
+    expect(nextBitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('releases the hand client in-flight frame when the fallback re-initialization never settles', async () => {
+    vi.useFakeTimers();
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          throw new Error('GPU graph failed.');
+        }),
+      })
+      .mockImplementationOnce(() => new Promise<MockTask>(() => {}));
+
+    await import('../packages/core/src/providers/hand.worker');
+    const { HandClient } = await import('../packages/core/src/providers/handClient');
+
+    // Bridges the client to the real worker module: requests are dispatched on the harness scope
+    // in a microtask, replies are delivered straight into the client handler.
+    class PassthroughWorker {
+      onmessage: ((event: MessageEvent<HandWorkerReply>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+
+      constructor() {
+        worker.postMessage = vi.fn((reply: HandWorkerReply) => {
+          this.onmessage?.({ data: reply } as MessageEvent<HandWorkerReply>);
+        });
+      }
+
+      postMessage(message: HandWorkerRequest): void {
+        queueMicrotask(() => {
+          void worker.onmessage?.({ data: message } as MessageEvent<HandWorkerRequest>);
+        });
+      }
+
+      terminate(): void {}
+    }
+
+    vi.stubGlobal('Worker', PassthroughWorker);
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+
+    const client = new HandClient({ wasmBaseUrl: '/mediapipe/wasm-1.2.3', modelUrl: '/mediapipe/hand.task' });
+    const onStatus = vi.fn();
+    await client.init({ onStatus }, 'GPU');
+    expect(client.isReady).toBe(true);
+
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const pending = client.processFrame(bitmap, 10);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // The in-flight frame is held while the fallback re-initialization hangs.
+    expect(settled).toBe(false);
+    expect(onStatus).not.toHaveBeenCalledWith('error', expect.anything());
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(pending).resolves.toBeUndefined();
+
+    expect(onStatus).toHaveBeenCalledWith('error', expect.stringContaining('excedeu 30 segundos'));
+    expect(client.isReady).toBe(false);
   });
 
   it('warms up the pose graph at timestamp 0 and shifts real frame timestamps', async () => {

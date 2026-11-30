@@ -28,8 +28,34 @@ const WARMUP_TIMESTAMP_MS = 0;
  */
 const GRAPH_TIMESTAMP_OFFSET_MS = 1;
 const WARMUP_SIZE = 64;
+/**
+ * Bounds the fallback re-initialization, mirroring the client-side 30 s init timeout: without it a
+ * model/WASM fetch that never settles would leave the in-flight frame unanswered forever, and the
+ * one-frame-in-flight clients would never capture again.
+ */
+const FALLBACK_INIT_TIMEOUT_MS = 30_000;
 
 class WorkerAbortedError extends Error {}
+
+/**
+ * First settlement wins. The loser keeps running with these handlers attached — so a late
+ * rejection is never unhandled — but its result is dropped.
+ */
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function ensureActive(epoch: number): void {
   if (disposed || epoch !== initEpoch) throw new WorkerAbortedError('Worker disposed');
@@ -132,7 +158,11 @@ async function fallback(
   transitioningDelegate = true;
   closeLandmarker();
   try {
-    await createTask('CPU', epoch);
+    // Bounded like the client-side init timeout: a hung fetch or WASM instantiation must still
+    // produce a terminal reply for the frame that triggered the fallback. The loser keeps running,
+    // but the fatal reply disposes the worker session, whose epoch bump aborts it at its next
+    // suspension point (closing a late-created task instead of adopting it).
+    await withTimeout(createTask('CPU', epoch), FALLBACK_INIT_TIMEOUT_MS, 'reinicialização em CPU excedeu 30 segundos');
     warmUp();
     ensureActive(epoch);
     self.postMessage({ type: 'FALLBACK', from: 'GPU', to: 'CPU', reason } satisfies HandWorkerReply);
