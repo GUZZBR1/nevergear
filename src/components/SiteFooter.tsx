@@ -1,6 +1,7 @@
 import { lazy, type PointerEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n';
+import LocalErrorBoundary from './LocalErrorBoundary';
 
 const FooterScene = lazy(() => import('./FooterScene'));
 
@@ -114,9 +115,11 @@ export default function SiteFooter({ variant = 'full' }: { variant?: 'full' | 'm
       </div>
       <div className="site-footer-stage">
         {seen && (
-          <Suspense fallback={null}>
-            <FooterScene active={inView} meadow={!minimal} />
-          </Suspense>
+          <LocalErrorBoundary label="Failed to load the footer scene" fallback={null}>
+            <Suspense fallback={null}>
+              <FooterScene active={inView} meadow={!minimal} />
+            </Suspense>
+          </LocalErrorBoundary>
         )}
       </div>
       <div className="site-footer-bar">
