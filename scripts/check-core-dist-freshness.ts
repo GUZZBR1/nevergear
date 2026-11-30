@@ -82,7 +82,7 @@ async function outputFiles(root: string): Promise<string[]> {
   );
 }
 
-async function fingerprintInputs(root: string): Promise<Fingerprints> {
+export async function fingerprintCoreInputs(root: string): Promise<Fingerprints> {
   return fingerprint(root, await inputFiles(root));
 }
 
@@ -95,10 +95,10 @@ function manifestPath(root: string): string {
 }
 
 /** Record the exact core inputs and built outputs produced by `npm run build:core`. */
-export async function writeCoreDistManifest(root: string): Promise<void> {
+export async function writeCoreDistManifest(root: string, inputs?: Fingerprints): Promise<void> {
   const manifest: CoreDistManifest = {
     version: 1,
-    inputs: await fingerprintInputs(root),
+    inputs: inputs ?? (await fingerprintCoreInputs(root)),
     outputs: await fingerprintOutputs(root),
   };
   await writeFile(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -137,7 +137,7 @@ export async function assertCoreDistFresh(root: string): Promise<void> {
     throw new Error(`@nevergear/spatial-core input manifest is missing or unreadable. ${BUILD_INSTRUCTION}`);
   }
 
-  const [inputs, outputs] = await Promise.all([fingerprintInputs(root), fingerprintOutputs(root)]);
+  const [inputs, outputs] = await Promise.all([fingerprintCoreInputs(root), fingerprintOutputs(root)]);
   const difference =
     firstDifference('input', manifest.inputs, inputs) ?? firstDifference('output', manifest.outputs, outputs);
   if (!difference) return;
@@ -163,9 +163,4 @@ export default async function checkCoreDistFreshness(project: TestProject): Prom
   const root = fileURLToPath(new URL('../', import.meta.url));
   await assertCoreDistFresh(root);
   registerCoreDistFreshnessRerun(project, root);
-}
-
-if (process.argv.includes('--write-manifest')) {
-  const root = fileURLToPath(new URL('../', import.meta.url));
-  await writeCoreDistManifest(root);
 }
