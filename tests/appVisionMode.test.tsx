@@ -453,3 +453,55 @@ it('releases the camera and says so when the device disconnects', async () => {
     container.remove();
   }
 });
+
+it('saves the diagnostic footage and explains the disconnect in English', async () => {
+  localStorage.clear();
+  localStorage.setItem('nevergear-lang', 'en');
+  const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const stream = new MediaStream();
+  Object.assign(stream, { getTracks: () => [track], getVideoTracks: () => [track] });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn(async () => stream) }, configurable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const downloadSpy = vi.spyOn(poseRecorderModule, 'downloadRecording').mockResolvedValue(undefined);
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  const click = async (text: string) => {
+    const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+    expect(button, text).toBeDefined();
+    await act(async () => { button!.click(); });
+  };
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    await click('TURN ON CAMERA');
+    await act(flush);
+    await click('Athletics');
+    await click('Athletics');
+    await click('Play');
+    await act(flush);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' })); });
+    await act(async () => {
+      captures.onPose?.(pose(1000));
+      captures.onPose?.(pose(1050));
+      captures.onPose?.(pose(1100));
+    });
+
+    await act(async () => { track.dispatchEvent(new Event('ended')); });
+
+    const saved = downloadSpy.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount]);
+    expect(saved).toEqual([['corrida', 3], ['erro', 3]]);
+    expect(container.querySelector('.recording-prompt')).toBeNull();
+    expect(container.textContent).toContain('The camera was disconnected.');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  }
+});

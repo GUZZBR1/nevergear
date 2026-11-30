@@ -240,6 +240,15 @@ export default function App({ exit }: { exit?: ReactNode }) {
     });
   }, [sport]);
 
+  /** A lost camera is not a discard: export what the diagnostics hold before the session is cleared. */
+  const salvageRecordingsRef = useRef<() => void>(() => {});
+  salvageRecordingsRef.current = () => {
+    finishRecording();
+    const delegate = poseClientRef.current?.delegate;
+    if (screen !== 'play' || !diagnosticsEnabled() || !delegate || !recentFramesRef.current.length) return;
+    void downloadRecording(new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }), delegate, sport === 'tennis' ? 'tenis-erro' : 'erro', photoTrailRef.current.all).catch(() => setCameraStatus('Não foi possível salvar o trecho.'));
+  };
+
   useEffect(() => {
     if (screen === 'play') perceptionRef.current.recenterLane();
   }, [screen]);
@@ -559,8 +568,9 @@ export default function App({ exit }: { exit?: ReactNode }) {
       for (const track of stream.getVideoTracks()) {
         track.addEventListener('ended', () => {
           if (streamRef.current !== stream) return;
+          salvageRecordingsRef.current();
           stopCamera();
-          setCameraStatus('A câmera foi desconectada.');
+          setCameraStatus('camera-disconnected');
         }, { once: true });
       }
       const video = videoRef.current;
