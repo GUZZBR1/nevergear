@@ -114,13 +114,14 @@ describe('effort-gate trust in the cadence tracker', () => {
     // every alignment end-to-end through the action pipeline.
     for (let phase = 0; phase < 524; phase += 87) {
       const pipeline = new ActionPipeline();
-      let peak = 0;
+      let sawRun = false;
       for (let i = 0; i < 200; i++) {
         const t = i * 50;
         const y = 0.016 * Math.sin((2 * Math.PI * (1000 / 524) * (t + phase)) / 1000);
-        peak = Math.max(peak, pipeline.update(poseWithHipBounce(t, y)).rawEffort);
+        sawRun ||= pipeline.update(poseWithHipBounce(t, y)).locomotion.gait === 'run';
       }
-      expect(peak, `phase ${phase} fed the race effort`).toBe(0);
+      // Walking-pace evidence may still feed the race, but it must never be sprint evidence.
+      expect(sawRun, `phase ${phase} fed sprint warm-up evidence`).toBe(false);
       // The verdict itself, not only its downstream effect: the effort floor could read zero
       // even with the gate open, so the sweep asserts the gate never opens at any phase.
       const { feed } = cadenceHarness();
@@ -160,7 +161,7 @@ describe('effort-gate trust in the cadence tracker', () => {
       const t = 55 * i + jitter[i % jitter.length]!;
       const snapshot = poseWithHipBounce(t, 0.016 * Math.sin((2 * Math.PI * (t + 10)) / 240));
       opened ||= feed(snapshot).running;
-      peak = Math.max(peak, pipeline.update(snapshot).rawEffort);
+      peak = Math.max(peak, pipeline.update(snapshot).locomotion.intensity01);
     }
     expect(opened).toBe(true);
     expect(peak).toBeGreaterThan(0);

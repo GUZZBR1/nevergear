@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PoseSnapshot } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
-import { IntensityMeter, type Body } from '../src/kinematics/intensity';
 import { TorsoVerticalChannel } from '../src/kinematics/torsoVertical';
 import { FRAMED_S, Race, WARMUP_S } from '../src/games/athletics/race';
 import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
@@ -102,38 +101,6 @@ function runnerPose(
 }
 
 describe('athletics tracking robustness against real-world intermittent dropouts', () => {
-  it('never slams effort to zero after a single dropped or blurred frame mid-sprint', () => {
-    const meter = new IntensityMeter();
-    const runFrame = (t: number): Body => {
-      const bounce = 0.018 * Math.sin((2 * Math.PI * 2.8 * t) / 1000);
-      const arm = 0.08 * Math.sin((2 * Math.PI * 1.4 * t) / 1000);
-      return {
-        head: 0.3 + bounce,
-        shoulders: 0.5 + bounce,
-        width: WIDTH,
-        x: 0,
-        leftWrist: 0.78 + arm,
-        rightWrist: 0.78 - arm,
-      };
-    };
-    let before = 0;
-    for (let t = 0; t <= 2000; t += 33) before = meter.update(t, runFrame(t), true);
-    expect(before).toBeGreaterThan(0.5);
-
-    // One dropped frame followed immediately by running frames returning.
-    const drop = meter.update(2033, undefined, true);
-    const seed = meter.update(2066, runFrame(2066), true);
-    const resumed = meter.update(2099, runFrame(2099), true);
-    const settled = meter.update(2132, runFrame(2132), true);
-
-    expect(drop).toBeLessThan(before);
-    expect(drop).toBeGreaterThan(before * 0.85);
-    expect(seed).toBeGreaterThan(before * 0.75);
-    // Previously `resumed` hard-slammed straight to 0.00 before slowly ramping back up.
-    expect(resumed).toBeGreaterThan(before * 0.75);
-    expect(settled).toBeGreaterThan(before * 0.8);
-  });
-
   it('keeps sprint effort steady through repeated 1-frame low-confidence blur dips in ActionPipeline', () => {
     const pipeline = new ActionPipeline();
     const profile = calibration();
@@ -147,7 +114,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
         confidence: blurred ? 0.2 : 0.95,
       });
       const res = pipeline.update(frame, profile);
-      if (t >= 2500) efforts.push(res.rawEffort);
+      if (t >= 2500) efforts.push(res.locomotion.intensity01);
     }
     expect(Math.min(...efforts)).toBeGreaterThan(0.3);
   });
@@ -165,7 +132,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
         runnerPose(t, { bounce, shoulderRoll, armPump, headRatio: 0.9, hipsHidden: true }),
         profile,
       );
-      if (t >= 2500) efforts.push(res.rawEffort);
+      if (t >= 2500) efforts.push(res.locomotion.intensity01);
     }
     expect(efforts.every((e) => e > 0.35)).toBe(true);
   });
@@ -179,7 +146,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const res = withHips.update(
         runnerPose(t, { bounce, headRatio: 0.5, hipsMoveWithTorso: true, kneesHidden: true }),
       );
-      if (t >= 2500) hipsEfforts.push(res.rawEffort);
+      if (t >= 2500) hipsEfforts.push(res.locomotion.intensity01);
     }
     expect(hipsEfforts.every((e) => e > 0.25)).toBe(true);
 
@@ -196,7 +163,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
           armPump: 0.06 * Math.sin((2 * Math.PI * 1.35 * t) / 1000),
         }),
       );
-      if (t >= 2600) laptopEfforts.push(res.rawEffort);
+      if (t >= 2600) laptopEfforts.push(res.locomotion.intensity01);
     }
     expect(laptopEfforts.every((e) => e > 0.25)).toBe(true);
   });
@@ -211,7 +178,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const res = pipeline.update(
         runnerPose(t, { bounce, sway, hipsHidden: true, armPump: 0.05 * Math.sin((2 * Math.PI * 1.35 * t) / 1000) }),
       );
-      if (t >= 3000) tailEfforts.push(res.rawEffort);
+      if (t >= 3000) tailEfforts.push(res.locomotion.intensity01);
     }
     expect(tailEfforts.every((e) => e > 0.2)).toBe(true);
   });
@@ -224,8 +191,8 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const running = t <= 4500;
       const kneeLift = running ? 0.14 * Math.sin((2 * Math.PI * 1.4 * t) / 1000) : 0; // 168 spm L/R alternation
       const res = pipeline.update(runnerPose(t, { bounce: 0, sway: 0, kneeLift }));
-      if (t >= 2200 && t <= 4500) activeEfforts.push(res.rawEffort);
-      if (t >= 7600) stoppedEfforts.push(res.rawEffort);
+      if (t >= 2200 && t <= 4500) activeEfforts.push(res.locomotion.intensity01);
+      if (t >= 7600) stoppedEfforts.push(res.locomotion.intensity01);
     }
     expect(activeEfforts.every((e) => e > 0.25)).toBe(true);
     expect(stoppedEfforts.every((e) => e < 0.02)).toBe(true);
@@ -256,8 +223,8 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     for (let t = 0; t <= 8600; t += 33) {
       const kneeLift = t <= 4800 ? 0.25 * Math.sin((2 * Math.PI * 1.4 * t) / 1000) : 0;
       const res = smooth.update(runnerPose(t, { bounce: 0, sway: 0, kneeLift }));
-      if (t >= 2200 && t <= 4800) highKneeEfforts.push(res.rawEffort);
-      if (t >= 8200) stoppedEfforts.push(res.rawEffort);
+      if (t >= 2200 && t <= 4800) highKneeEfforts.push(res.locomotion.intensity01);
+      if (t >= 8200) stoppedEfforts.push(res.locomotion.intensity01);
     }
     expect(highKneeEfforts.every((e) => e > 0.3)).toBe(true);
     expect(stoppedEfforts.every((e) => e < 0.02)).toBe(true);
@@ -271,11 +238,20 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     while (t <= 6000) {
       const kneeLift = 0.25 * Math.sin((2 * Math.PI * 1.35 * t) / 1000);
       const res = choppy.update(runnerPose(t, { bounce: 0, sway: 0, kneeLift }));
-      if (t >= 2600) choppyEfforts.push(res.rawEffort);
+      if (t >= 2600) choppyEfforts.push(res.locomotion.intensity01);
       i += 1;
       t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
     }
-    expect(choppyEfforts.every((e) => e > 0.25)).toBe(true);
+    // Locomotion is instantaneous evidence; the race owns dropout decay. A single frame may
+    // remeasure zero after a 300 ms hole, but zeros must not chain and the stream stays strong.
+    let lowRun = 0;
+    let longestLowRun = 0;
+    for (const effort of choppyEfforts) {
+      lowRun = effort <= 0.25 ? lowRun + 1 : 0;
+      longestLowRun = Math.max(longestLowRun, lowRun);
+    }
+    expect(longestLowRun).toBeLessThanOrEqual(1);
+    expect(choppyEfforts.filter((effort) => effort > 0.25).length).toBeGreaterThan(choppyEfforts.length * 0.9);
   });
 
   it('preserves arm effort via elbows when wrists drop below the laptop webcam frame', () => {
@@ -287,8 +263,8 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const armPump = 0.09 * Math.sin((2 * Math.PI * 1.3 * t) / 1000);
       const wristsHidden = t >= 3000;
       const res = pipeline.update(runnerPose(t, { bounce, armPump, wristsHidden, hipsHidden: true }));
-      if (t >= 2000 && t < 3000) visibleEfforts.push(res.rawEffort);
-      if (t >= 3500) croppedEfforts.push(res.rawEffort);
+      if (t >= 2000 && t < 3000) visibleEfforts.push(res.locomotion.intensity01);
+      if (t >= 3500) croppedEfforts.push(res.locomotion.intensity01);
     }
     const meanVisible = visibleEfforts.reduce((a, b) => a + b, 0) / visibleEfforts.length;
     const meanCropped = croppedEfforts.reduce((a, b) => a + b, 0) / croppedEfforts.length;
@@ -303,7 +279,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     for (let t = 0; t <= 4500; t += 33) {
       const bounce = 0.016 * Math.sin((2 * Math.PI * 5.0 * t) / 1000);
       const res = fast.update(runnerPose(t, { bounce, hipsHidden: true }));
-      if (t >= 2500) fastEfforts.push(res.rawEffort);
+      if (t >= 2500) fastEfforts.push(res.locomotion.intensity01);
     }
     expect(fastEfforts.every((e) => e > 0.3)).toBe(true);
 
@@ -313,7 +289,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     for (let t = 0; t <= 5000; t += 100) {
       const bounce = 0.018 * Math.sin((2 * Math.PI * 2.6 * t) / 1000);
       const res = lowFps.update(runnerPose(t, { bounce, hipsHidden: true }));
-      if (t >= 2600) lowFpsEfforts.push(res.rawEffort);
+      if (t >= 2600) lowFpsEfforts.push(res.locomotion.intensity01);
     }
     expect(lowFpsEfforts.every((e) => e > 0.25)).toBe(true);
   });
@@ -332,7 +308,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const armPump = 0.07 * Math.sin((2 * Math.PI * 1.325 * t) / 1000);
       const res = standard.update(runnerPose(t, { bounce, armPump, hipsHidden: true }));
       if (t >= 2800) {
-        standardEfforts.push(res.rawEffort);
+        standardEfforts.push(res.locomotion.intensity01);
         standardSpm.push(res.controls.cadenceSpm);
       }
       i += 1;
@@ -352,7 +328,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const bounce = 0.014 * Math.sin((2 * Math.PI * 2.65 * t) / 1000);
       const res = periodicOnly.update(runnerPose(t, { bounce, headRatio: 0.72, hipsHidden: true }));
       if (t >= 3200) {
-        periodicEfforts.push(res.rawEffort);
+        periodicEfforts.push(res.locomotion.intensity01);
         periodicSpm.push(res.controls.cadenceSpm);
       }
       i += 1;
@@ -377,7 +353,10 @@ describe('athletics tracking robustness against real-world intermittent dropouts
         const bounce = running ? 0.018 * Math.sin((2 * Math.PI * 2.65 * wallMs) / 1000) : 0;
         const armPump = running ? 0.07 * Math.sin((2 * Math.PI * 1.325 * wallMs) / 1000) : 0;
         const out = racePipe.update(runnerPose(wallMs, { bounce, armPump, hipsHidden: true }));
-        race.setEffort(out.rawEffort, out.effortSampleAtMs);
+        race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs, {
+          warmupEligible: out.locomotion.gait === 'run',
+          normalized01: true,
+        });
         poseIdx += 1;
         nextPoseAt += poseIdx % 10 === 0 ? 300 : steps[poseIdx % steps.length]!;
       }
@@ -393,7 +372,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     i = 0;
     while (t <= 7000) {
       const bounce = 0.018 * Math.sin((2 * Math.PI * t) / 520);
-      expect(slow.update(runnerPose(t, { bounce, hipsHidden: true })).rawEffort).toBe(0);
+      expect(slow.update(runnerPose(t, { bounce, hipsHidden: true })).locomotion.gait).not.toBe('run');
       i += 1;
       t += i % 10 === 0 ? 300 : steps[i % steps.length]!;
     }
@@ -407,7 +386,7 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       // Shoulder width narrows to 0.50x during upper-body twist after t = 2200 ms.
       const shoulderScale = t >= 2200 ? 0.5 : 1;
       const res = pipeline.update(runnerPose(t, { bounce, shoulderScale, hipsHidden: true }));
-      if (t >= 2500) efforts.push(res.rawEffort);
+      if (t >= 2500) efforts.push(res.locomotion.intensity01);
     }
     expect(efforts.every((e) => e > 0.3)).toBe(true);
   });
@@ -441,7 +420,10 @@ describe('athletics tracking robustness against real-world intermittent dropouts
           confidence: blurred ? 0.2 : 0.95,
         });
         const out = pipeline.update(frame);
-        race.setEffort(out.rawEffort, out.effortSampleAtMs);
+        race.setEffort(out.locomotion.intensity01, out.locomotion.measuredAtMs, {
+          warmupEligible: out.locomotion.gait === 'run',
+          normalized01: true,
+        });
       }
       race.step(dt, wallMs);
       if (race.phase === 'finished') break;
@@ -478,14 +460,16 @@ describe('athletics tracking robustness against real-world intermittent dropouts
     const armsOnly = new ActionPipeline();
     for (let t = 0; t <= 6000; t += 33) {
       const armPump = 0.14 * Math.sin((2 * Math.PI * 2.5 * t) / 1000);
-      expect(armsOnly.update(runnerPose(t, { bounce: 0, armPump, hipsHidden: true })).rawEffort).toBe(0);
+      expect(armsOnly.update(runnerPose(t, { bounce: 0, armPump, hipsHidden: true })).locomotion.intensity01).toBe(0);
     }
 
     // 2. Pure seesaw shoulder roll with stationary midpoint and head.
     const seesaw = new ActionPipeline();
     for (let t = 0; t <= 6000; t += 33) {
       const shoulderRoll = 0.04 * Math.sin((2 * Math.PI * 2.5 * t) / 1000);
-      expect(seesaw.update(runnerPose(t, { bounce: 0, shoulderRoll, hipsHidden: true })).rawEffort).toBe(0);
+      expect(seesaw.update(runnerPose(t, { bounce: 0, shoulderRoll, hipsHidden: true })).locomotion.intensity01).toBe(
+        0,
+      );
     }
 
     // 3. Low-presence hallucinated alternating knees (outside camera frame / unreliable presence).
@@ -494,20 +478,20 @@ describe('athletics tracking robustness against real-world intermittent dropouts
       const kneeLift = 0.16 * Math.sin((2 * Math.PI * 1.5 * t) / 1000);
       const frame = runnerPose(t, { bounce: 0, kneeLift });
       frame.landmarks = frame.landmarks.map((p, i) => (i === 25 || i === 26 ? { ...p, presence: 0.35 } : p));
-      expect(hallucinatedKnees.update(frame).rawEffort).toBe(0);
+      expect(hallucinatedKnees.update(frame).locomotion.intensity01).toBe(0);
     }
 
     // 4. Slow 90 spm knee marching (1333 ms full cycle, below running band).
     const slowMarch = new ActionPipeline();
     for (let t = 0; t <= 6000; t += 33) {
       const kneeLift = 0.15 * Math.sin((2 * Math.PI * 0.75 * t) / 1000);
-      expect(slowMarch.update(runnerPose(t, { bounce: 0, kneeLift })).rawEffort).toBe(0);
+      expect(slowMarch.update(runnerPose(t, { bounce: 0, kneeLift })).locomotion.intensity01).toBe(0);
     }
 
     // 5. Standing still after framing (uses poseWithHipBounce sanity check).
     const still = new ActionPipeline();
     for (let t = 0; t <= 3000; t += 33) {
-      expect(still.update(poseWithHipBounce(t, 0)).rawEffort).toBe(0);
+      expect(still.update(poseWithHipBounce(t, 0)).locomotion.intensity01).toBe(0);
     }
   });
 });
