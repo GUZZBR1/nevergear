@@ -545,11 +545,6 @@ export const CPU_MIIS: readonly MiiProfile[] = [
   },
 ];
 
-interface MiiValidationResult {
-  readonly valid: boolean;
-  readonly errors: readonly string[];
-}
-
 const HEAD_SHAPE_SET = new Set<string>(HEAD_SHAPES);
 const HAIR_STYLE_SET = new Set<string>(HAIR_STYLES);
 const EYEBROW_STYLE_SET = new Set<string>(EYEBROW_STYLES);
@@ -562,10 +557,6 @@ const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isUnitNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
 function clampUnit(value: unknown, fallback: number): number {
@@ -581,44 +572,6 @@ function sanitizeHexColor(value: unknown, fallback: string): string {
 
 function sanitizeEnum<T extends string>(value: unknown, allowed: ReadonlySet<string>, fallback: T): T {
   return typeof value === 'string' && allowed.has(value) ? (value as T) : fallback;
-}
-
-export function validateMiiProfile(raw: unknown): MiiValidationResult {
-  const errors: string[] = [];
-  if (!isPlainRecord(raw)) {
-    return { valid: false, errors: ['profile must be a plain object'] };
-  }
-
-  if (typeof raw.name !== 'string') {
-    errors.push('name must be a string');
-  } else {
-    const trimmed = raw.name.trim();
-    if (trimmed.length === 0 || trimmed.length > MII_NAME_MAX_LENGTH) {
-      errors.push(`name length must be 1..${MII_NAME_MAX_LENGTH}`);
-    }
-  }
-  if (!isUnitNumber(raw.height)) errors.push('height must be a finite number in [0, 1]');
-  if (!isUnitNumber(raw.build)) errors.push('build must be a finite number in [0, 1]');
-
-  if (typeof raw.headShape !== 'string' || !HEAD_SHAPE_SET.has(raw.headShape)) errors.push('invalid headShape');
-  if (typeof raw.hairStyle !== 'string' || !HAIR_STYLE_SET.has(raw.hairStyle)) errors.push('invalid hairStyle');
-  if (typeof raw.eyebrowStyle !== 'string' || !EYEBROW_STYLE_SET.has(raw.eyebrowStyle)) {
-    errors.push('invalid eyebrowStyle');
-  }
-  if (typeof raw.eyeStyle !== 'string' || !EYE_STYLE_SET.has(raw.eyeStyle)) errors.push('invalid eyeStyle');
-  if (typeof raw.noseStyle !== 'string' || !NOSE_STYLE_SET.has(raw.noseStyle)) errors.push('invalid noseStyle');
-  if (typeof raw.mouthStyle !== 'string' || !MOUTH_STYLE_SET.has(raw.mouthStyle)) errors.push('invalid mouthStyle');
-  if (typeof raw.facialHair !== 'string' || !FACIAL_HAIR_SET.has(raw.facialHair)) errors.push('invalid facialHair');
-  if (typeof raw.glasses !== 'string' || !GLASSES_SET.has(raw.glasses)) errors.push('invalid glasses');
-
-  for (const field of ['skinTone', 'hairColor', 'eyeColor', 'shirtColor'] as const) {
-    const val = raw[field];
-    if (typeof val !== 'string' || !HEX_COLOR_RE.test(val.trim())) {
-      errors.push(`invalid ${field}`);
-    }
-  }
-
-  return { valid: errors.length === 0, errors };
 }
 
 function sanitizeFields(raw: Record<string, unknown>, base: MiiProfile): MiiProfile {

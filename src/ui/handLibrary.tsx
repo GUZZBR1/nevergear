@@ -44,35 +44,6 @@ export const handRacket = (
   </g>
 );
 
-/** Thumb and index touching, the other three fingers raised. */
-export const handPinch = (
-  <g>
-    <path d="M-9 29C-9 23-12 19-15 15L-22 3C-26-4-23-12-17-14C-11-16-6-12-5-6V-22C-5-28 2-28 2-22V-4V-20C2-26 9-26 9-20V-3V-13C9-19 16-19 16-13V8C16 17 11 21 11 29Z" />
-    <path d="M-16-7C-12-10-9-6-9-1C-9 4-14 6-16 2C-18-1-18-5-16-7Z" className="hand-hole" />
-  </g>
-);
-
-/** Index extended, the rest curled under the thumb. */
-export const handPoint = (
-  <g>
-    <path d="M-9 27V20C-15 16-16 10-16 3V-4C-16-9-12-10-10-8V-23C-10-30-1-30-1-23V-6C0-12 7-11 7-5C8-10 15-9 15-3V8C15 14 12 18 10 21V27Z" />
-    <path className="hand-crease" d="M-1-6V3M7-5V3" />
-    <path d="M-16 5C-9 2 0 3 4 7C7 11 3 15-2 13C-6 11-10 12-13 13" />
-  </g>
-);
-
-/** The hand edge-on: a mitten profile with the thumb in front. */
-export const handSide = (
-  <g>
-    <path d="M-7 29V17C-10 12-10 6-9 0L-8-20C-8-29 5-29 6-20L8 4C9 14 7 19 7 29Z" />
-    <path d="M-9 14C-17 8-18-2-14-6C-10-9-7-5-6 0L-3 9" />
-    <path className="hand-crease" d="M-1-22V-4" />
-  </g>
-);
-
-/** An open palm tipped to one side. */
-export const handTilt = <g transform="rotate(22)">{palmOpen}</g>;
-
 /** A symmetric pair, `gap` units apart from the centre line to each hand's centre. */
 export const twoHands = (pose: React.ReactNode, gap = 24) => (
   <>
