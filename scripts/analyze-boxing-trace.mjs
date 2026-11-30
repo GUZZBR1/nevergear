@@ -90,6 +90,7 @@ const onsetToConfirmationMs = pipelinePunches
 
 const verdicts = gameEvents.filter((event) => event.type === 'verdict');
 const impacts = gameEvents.filter((event) => event.type === 'impact');
+// Keyboard punches are no longer recorded, but archived traces still carry them, without an action id.
 const correlationKey = (event) =>
   Number.isFinite(event.actionId)
     ? `camera:${event.actionId}`

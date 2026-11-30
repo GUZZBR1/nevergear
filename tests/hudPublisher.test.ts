@@ -40,6 +40,21 @@ describe('HUD state equality', () => {
     expect(onHud).toHaveBeenLastCalledWith({ score: 0, detail: { hits: 2 } });
   });
 
+  it('does not see a state mutated after publishing, so producers must build new objects', () => {
+    const onHud = vi.fn();
+    const publisher = createHudPublisher<{ detail: { hits: number } }>(onHud);
+    publisher.publish({ detail: { hits: 1 } });
+    const kept = { detail: { hits: 2 } };
+    publisher.publish(kept);
+
+    kept.detail.hits = 3;
+    publisher.publish(kept);
+    expect(onHud).toHaveBeenCalledTimes(2);
+
+    publisher.publish({ detail: { hits: 4 } });
+    expect(onHud).toHaveBeenCalledTimes(3);
+  });
+
   it('publishes the initial state and then only value changes', () => {
     const onHud = vi.fn();
     const publisher = createHudPublisher(onHud);

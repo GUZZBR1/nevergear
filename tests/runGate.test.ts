@@ -15,6 +15,17 @@ describe('run gate', () => {
     expect(gate.phase).toBe('running');
   });
 
+  it('holds the countdown until the camera has seen the player, when asked to', () => {
+    const gate = new RunGate({ waitForCamera: true });
+    gate.setTracking('PROCURANDO');
+    run(gate, 10);
+    expect([gate.phase, gate.count, gate.waiting]).toEqual(['countdown', 3, true]);
+    gate.setTracking('TRACKING');
+    expect(gate.waiting).toBe(false);
+    run(gate, 3);
+    expect(gate.phase).toBe('running');
+  });
+
   it('never pauses a player the camera has not seen', () => {
     const gate = new RunGate();
     run(gate, 3);

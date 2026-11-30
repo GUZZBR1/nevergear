@@ -36,7 +36,7 @@ function gameEvent(observedAtMs: number) {
     observedAtMs,
     actionId: null,
     hand: 'right' as const,
-    source: 'keyboard' as const,
+    source: 'camera' as const,
     captureAtMs: observedAtMs,
     reason: 'inactive',
   } as const;

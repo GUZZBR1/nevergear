@@ -13,7 +13,7 @@ const TIPS: { pt: string; en: string }[] = [
   { pt: 'O vídeo nunca sai do seu dispositivo.', en: 'The video never leaves your device.' },
   { pt: 'Enquadre o corpo inteiro para correr.', en: 'Frame your whole body to run.' },
   { pt: 'No tênis, chegue mais perto da câmera.', en: 'In tennis, step closer to the camera.' },
-  { pt: 'No boxe, você também pode usar o teclado.', en: 'Boxing also supports keyboard controls.' },
+  { pt: 'No boxe, levante a guarda.', en: 'In boxing, keep your guard up.' },
   { pt: 'Trinta e três pontos, um jogador.', en: 'Thirty-three landmarks, one player.' },
   { pt: 'Aqueça antes de jogar.', en: 'Warm up before you play.' },
   { pt: 'Mão firme, raquetada limpa.', en: 'Steady hand, clean swing.' },

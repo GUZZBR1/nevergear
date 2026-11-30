@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Nevergear Web Sports Arena — a Vite + React 19 + TypeScript browser arcade with Athletics, Tennis, Boxing, and a three-sport Iron Man challenge. Body pose from the webcam drives the sports; Boxing also supports keyboard controls. No backend; deploy is a static `dist/` on Vercel.
+Nevergear Web Sports Arena — a Vite + React 19 + TypeScript browser arcade with Athletics, Tennis, Boxing, and a three-sport Iron Man challenge. Body pose from the webcam drives the sports. No backend; deploy is a static `dist/` on Vercel.
 
 Site and game UI text is bilingual (Portuguese and English). `src/i18n.tsx` prefers a saved choice, then the browser's first supported language, and falls back to English. `docs/` is maintained in English. Published research articles have separate language sources under `src/data/articles-en/` and `src/data/articles-pt/`.
 
@@ -15,7 +15,7 @@ Site and game UI text is bilingual (Portuguese and English). `src/i18n.tsx` pref
 - `packages/core/` — `@nevergear/spatial-core`, the headless perception package the app is built on: pose/hand workers (`providers/pose.worker.ts`: MediaPipe Pose Landmarker in a module Web Worker, GPU→CPU fallback), the warm-worker clients (`providers/poseClient.ts`: `init` / `beginCapture` / `pauseCapture` / `dispose`, one frame in flight), the worker protocols and snapshot types (`providers/poseProtocol.ts`, `types.ts`), the 1-Euro filter (`filters/oneEuroFilter.ts`), pose replay, and the hand/gesture and spatial-runtime modules. Built to `dist/` by `npm run build:core`; outside tests the app resolves the package source through the Vite alias in `vite.config.ts`, while tests resolve the built `dist/` (which is why `pretest` builds core first).
 - `src/cv/` — the app's thin pose wiring over `@nevergear/spatial-core`: `poseClient.ts` / `handClient.ts` (subclasses injecting local asset URLs and warming them), `delegate.ts` (CPU by default, `?delegate=gpu`), `protocol.ts` (one-line re-export of core types), `adaptiveCalibrator.ts` (implicit online calibration), and `mediapipeAssets.ts` (versioned local WASM/model URLs and asset warm-up; pinned versions and hashes live in `src/lib/mediapipe.ts`). `diagnostics/` contains developer tools, enabled in development or with `?debug` / `?fotos`: `poseRecorder.ts`, `recordingScript.ts`, `photoTrail.ts`, and `flags.ts`.
 - `src/kinematics/` — pure, testable detectors over `PoseSnapshot`. `handCursor.ts` / `handSwipe.ts` drive the menu hand cursor and sideways swipe; `actionPipeline.ts` produces `SportActionEvent`s and effort signals; `torsoVertical.ts` is the shared upper-body channel (shoulders required, hips not); intensity drives Athletics, swing detection drives Tennis, and punch, guard, dodge, and footwork detectors drive Boxing. Bounce, walk, jump, cadence, and lane-posture detectors serve the legacy obstacle course.
-- `src/games/` — `core/GameLoop.ts` (fixed 1/60 timestep, Three.js renderer, disposal helpers) plus Athletics, Tennis, Boxing, and the legacy `track/` obstacle course. Shared modules in `games/core/` include the run gate, HUD envelope, and vertex-color utilities. Athletics and Tennis are body-controlled; Boxing supports body and keyboard input.
+- `src/games/` — `core/GameLoop.ts` (fixed 1/60 timestep, Three.js renderer, disposal helpers) plus Athletics, Tennis, Boxing, and the legacy `track/` obstacle course. Shared modules in `games/core/` include the run gate, HUD envelope, and vertex-color utilities. Athletics, Tennis, and Boxing are body-controlled.
 - `src/main.tsx` + `src/app/` — the website shell: `src/app/App.tsx` is the React Router for the site pages (`src/pages/`) and components (`src/components/`), and the arena is lazy-loaded through `src/components/ArenaShell.tsx` at the `/app` route. Beware the similar names: `src/app/App.tsx` is the site router; `src/App.tsx` at the root of `src/` is the arena coordinator (camera lifecycle, recordings, audio, screens). The split is intentional — lazy-loading keeps Three.js out of the initial site bundle.
 - `src/perception.ts` — owns the frame-to-game chain: adaptive calibration, `ActionPipeline`, context classification, tracking state, pose overlay, and engine setters. `App.tsx` owns camera lifecycle, recordings, audio, and screens.
 - `src/data/articles-en/` and `src/data/articles-pt/` — published article Markdown in both languages; Portuguese figure sources live alongside the Portuguese articles.
@@ -38,7 +38,7 @@ npm run lint      # biome lint .
 npm run format    # biome format --write .
 ```
 
-Camera access needs HTTPS in production; `localhost` works in development. Athletics and Tennis use body input; Boxing supports body and keyboard controls. The legacy obstacle course is outside the menu and also has keyboard controls.
+Camera access needs HTTPS in production; `localhost` works in development. Athletics, Tennis, and Boxing use body input only. The legacy obstacle course is outside the menu and still has keyboard controls.
 
 ## Coding Style & Naming Conventions
 

@@ -1,7 +1,7 @@
 import type { Hand, PunchRejectionReason } from '../../cv/protocol';
 import type { BoxingOpening } from './boxingRules';
 
-export type BoxingPunchSource = 'camera' | 'keyboard';
+export type BoxingPunchSource = 'camera';
 
 interface BoxingPunchDiagnosticBase {
   /** Monotonic time at which this game decision was observed. */
@@ -9,7 +9,7 @@ interface BoxingPunchDiagnosticBase {
   actionId: number | null;
   hand: Hand;
   source: BoxingPunchSource;
-  /** Pose capture time, or key press time for keyboard punches. */
+  /** Pose capture time. */
   captureAtMs: number;
   onsetCaptureAtMs?: number;
   peakCaptureAtMs?: number;

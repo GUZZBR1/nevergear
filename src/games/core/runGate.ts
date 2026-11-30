@@ -17,7 +17,7 @@ export type RunPhase = 'countdown' | 'running' | 'paused';
  * writes it — camera tracking and key presses come in as calls, time comes in from the fixed-step loop.
  *
  * Losing the camera pauses only a player the camera has actually seen, so keyboard-only runs never
- * pause. Returning from a pause resumes the phase the run was in — never a fresh countdown.
+ * pause. A body-only game asks the gate to hold the countdown until that first sight. Returning from a pause resumes the phase the run was in — never a fresh countdown.
  */
 export class RunGate {
   private current: RunPhase = 'countdown';
@@ -28,6 +28,16 @@ export class RunGate {
   private lostFor = 0;
   /** The phase the pause interrupted, restored verbatim when the player comes back. Never 'paused' itself. */
   private pausedFrom: 'countdown' | 'running' = 'running';
+  private readonly waitForCamera: boolean;
+
+  constructor({ waitForCamera = false }: { waitForCamera?: boolean } = {}) {
+    this.waitForCamera = waitForCamera;
+  }
+
+  /** The countdown is being held because the camera has not seen the player yet. */
+  get waiting(): boolean {
+    return this.waitForCamera && !this.cameraSeen;
+  }
 
   get phase(): RunPhase {
     return this.current;
@@ -68,7 +78,7 @@ export class RunGate {
         this.current = 'paused';
       }
     }
-    if (this.current !== 'countdown') return;
+    if (this.current !== 'countdown' || this.waiting) return;
     this.remaining -= dt;
     // Tolerance for the accumulated error of fixed steps.
     if (this.remaining <= 1e-9) this.current = 'running';
