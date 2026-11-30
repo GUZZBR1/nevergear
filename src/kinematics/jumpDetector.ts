@@ -23,7 +23,10 @@ const FOLLOW_UP_HEIGHT_RATIO = 0.8;
 const GROUND_PERCENTILE = 0.9;
 const LANDED_RISE_SW = 0.2;
 const PEAK_WINDOW_MS = 450;
-/** The head must rise too: lifting the arms hoists the shoulders under a head that stays put. */
+/**
+ * The head must rise too: lifting the arms hoists the shoulders under a head that stays put.
+ * A cropped head cannot corroborate the rise, so the gate fails closed while it is absent.
+ */
 const HEAD_RISE_RATIO = 0.3;
 
 export class JumpDetector {
@@ -54,9 +57,12 @@ export class JumpDetector {
     const aboveTypical = Math.min(median(lefts) - left, median(rights) - right) / width;
     const aboveGround = Math.min(ground(lefts) - left, ground(rights) - right) / width;
 
-    const heads = before.map((old) => old.shoulders.head);
+    const heads = before.map((old) => old.shoulders.head).filter(Number.isFinite);
     const headRose = (baseline: number, rise: number) =>
-      !((baseline - sample.shoulders.head) / width < rise * HEAD_RISE_RATIO);
+      heads.length > 0 &&
+      Number.isFinite(baseline) &&
+      Number.isFinite(sample.shoulders.head) &&
+      (baseline - sample.shoulders.head) / width >= rise * HEAD_RISE_RATIO;
 
     const since = this.now - this.lastJumpAt;
     if (since < PEAK_WINDOW_MS) this.height = Math.max(this.height, aboveGround);

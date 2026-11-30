@@ -28,8 +28,34 @@ const WARMUP_TIMESTAMP_MS = 0;
  */
 const GRAPH_TIMESTAMP_OFFSET_MS = 1;
 const WARMUP_SIZE = 64;
+/**
+ * Bounds the fallback re-initialization, mirroring the client-side 30 s init timeout: without it a
+ * model/WASM fetch that never settles would leave the in-flight frame unanswered forever, and the
+ * one-frame-in-flight clients would never capture again.
+ */
+const FALLBACK_INIT_TIMEOUT_MS = 30_000;
 
 class WorkerAbortedError extends Error {}
+
+/**
+ * First settlement wins. The loser keeps running with these handlers attached — so a late
+ * rejection is never unhandled — but its result is dropped.
+ */
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function ensureActive(epoch: number): void {
   if (disposed || epoch !== initEpoch) throw new WorkerAbortedError('Worker disposed');
@@ -114,7 +140,11 @@ async function fallback(
   transitioningDelegate = true;
   closeLandmarker();
   try {
-    await createTask('CPU', epoch);
+    // Bounded like the client-side init timeout: a hung fetch or WASM instantiation must still
+    // produce a terminal reply for the frame that triggered the fallback. The loser keeps running,
+    // but the fatal reply disposes the worker session, whose epoch bump aborts it at its next
+    // suspension point (closing a late-created task instead of adopting it).
+    await withTimeout(createTask('CPU', epoch), FALLBACK_INIT_TIMEOUT_MS, 'reinicialização em CPU excedeu 30 segundos');
     warmUp();
     ensureActive(epoch);
     self.postMessage({ type: 'FALLBACK', from: 'GPU', to: 'CPU', reason } satisfies WorkerReply);
@@ -207,8 +237,23 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
     return;
   }
   try {
+    // Only the dimensions are needed after inference: copy them before releasing the frame.
+    const frameWidth = bitmap.width;
+    const frameHeight = bitmap.height;
+    // The delegate running this inference, captured synchronously: the latency verdict below can
+    // switch `delegate` to CPU before this frame's reply is posted, but the result stays
+    // GPU-produced and the reply must say so.
+    const producingDelegate = delegate;
     const inferenceStart = performance.now();
-    const result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    let result: ReturnType<PoseLandmarker['detectForVideo']>;
+    try {
+      result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    } finally {
+      // A transferred bitmap is neutered on transfer and scarce, and nothing past inference reads
+      // it: release it here instead of holding it open across the async verdict below, whose
+      // delegate re-initialization can take seconds.
+      bitmap.close();
+    }
     const inferenceMs = performance.now() - inferenceStart;
     // Latency verdict on real frames: the GPU delegate over software GL costs ~96-243 ms/frame
     // without ever throwing, so only timing evidence can catch it. Decided once, early — and
@@ -245,8 +290,9 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         timestampMs,
         landmarks: simplify(result.landmarks[0]),
         worldLandmarks: simplify(result.worldLandmarks[0]),
-        frameWidth: bitmap.width,
-        frameHeight: bitmap.height,
+        frameWidth,
+        frameHeight,
+        delegate: producingDelegate,
       } satisfies WorkerReply);
     }
   } catch (error) {
@@ -273,7 +319,5 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         message: fallbackResult.message,
       } satisfies WorkerReply);
     }
-  } finally {
-    bitmap.close();
   }
 };

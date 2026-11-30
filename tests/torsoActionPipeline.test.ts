@@ -3,6 +3,8 @@ import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
 
 const TORSO_HEIGHT = 0.4;
+/** Room above the nose for the jump fixtures: the default pose starts with the head near the frame top. */
+const TORSO_DOWN = 0.18;
 
 /** Twice the old profile: real recordings put jumps at 0.5–0.9 shoulder widths of rise. */
 function jumpRise(timeMs: number): number {
@@ -38,7 +40,7 @@ describe('torso action pipeline integration', () => {
       const landmarks = snapshot.landmarks.map((point, i) =>
         i === 15 ? { ...point, y: offset + Math.sin(t / 70) * 0.2, visibility, presence } : point,
       );
-      expect(pipeline.update({ ...snapshot, landmarks }).rawEffort).toBe(0);
+      expect(pipeline.update({ ...snapshot, landmarks }).locomotion.intensity01).toBe(0);
     }
   });
 
@@ -56,7 +58,7 @@ describe('torso action pipeline integration', () => {
         if (index === 0 || index === 11 || index === 12) return { ...point, y: point.y + bounceY };
         return point;
       });
-      peak = Math.max(peak, pipeline.update({ ...snapshot, landmarks }).rawEffort);
+      peak = Math.max(peak, pipeline.update({ ...snapshot, landmarks }).locomotion.intensity01);
     }
     expect(peak).toBeGreaterThan(0.1);
   });
@@ -87,10 +89,13 @@ describe('torso action pipeline integration', () => {
     const still = measure(0, false);
     const easy = measure(0.08);
     const hard = measure(0.16);
-    expect(still.rawEffort).toBe(0);
-    expect(easy.rawEffort).toBeGreaterThan(0.12);
-    expect(hard.rawEffort).toBeGreaterThan(easy.rawEffort + 0.1);
-    expect(hard.effortSampleAtMs).toBe(hard.snapshot.timestampMs);
+    expect(still.locomotion.intensity01).toBe(0);
+    expect(easy.locomotion.intensity01).toBeGreaterThan(0.12);
+    // Locomotion intensity is cadence-led: stronger arm pumping raises it through runner form,
+    // but no longer scales it one-for-one like the retired raw effort channel.
+    expect(hard.locomotion.intensity01).toBeGreaterThan(easy.locomotion.intensity01);
+    expect(hard.locomotion.form.armSwing01).toBeGreaterThan(easy.locomotion.form.armSwing01);
+    expect(hard.locomotion.measuredAtMs).toBe(hard.snapshot.timestampMs);
   });
 
   it('keeps cadence and jump active without a calibration profile', () => {
@@ -99,7 +104,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = 0; timeMs <= 7200; timeMs += 33) {
       const rise = runningRise(timeMs) + jumpRise(timeMs);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT));
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT));
       frames.push({ timeMs, ...result });
     }
 
@@ -119,7 +124,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = 0; timeMs <= 7200; timeMs += 33) {
       const rise = runningRise(timeMs) + jumpRise(timeMs);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT), calibration());
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT), calibration());
       frames.push({ timeMs, ...result });
     }
 
@@ -136,7 +141,7 @@ describe('torso action pipeline integration', () => {
 
     for (let timeMs = -600; timeMs <= 6000; timeMs += 33) {
       const rise = timeMs < 0 ? 0 : 0.14 * Math.sin((2 * Math.PI * 3 * timeMs) / 1000);
-      const result = pipeline.update(poseWithHipBounce(timeMs, -rise * TORSO_HEIGHT), calibration());
+      const result = pipeline.update(poseWithHipBounce(timeMs, TORSO_DOWN - rise * TORSO_HEIGHT), calibration());
       jumps.push(...result.events.filter((event) => event.type === 'jump'));
     }
 

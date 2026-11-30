@@ -7,8 +7,6 @@ import {
 import { preferredDelegate } from './delegate';
 import { handModelUrl, visionWasmUrl, warmVisionAssets } from './mediapipeAssets';
 
-export type { HandClientCallbacks } from '@nevergear/spatial-core';
-
 const handAssets = (): HandClientAssets => ({ wasmBaseUrl: visionWasmUrl(), modelUrl: handModelUrl() });
 
 export class HandClient extends CoreHandClient {

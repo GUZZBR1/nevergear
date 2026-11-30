@@ -98,7 +98,7 @@ describe('HUD state equality', () => {
     publisher.publish({ score: 10 }, 1000);
     expect(onHud).toHaveBeenCalledTimes(1);
 
-    // Two urgent events in the same simulation tick (e.g., hurdle hit feedback + game over).
+    // Two urgent events in the same simulation tick (e.g., impact feedback + game over).
     publisher.publish({ score: 0 }, 1016, { immediate: true });
     publisher.publish({ score: 0, over: true }, 1016, { immediate: true });
     expect(onHud).toHaveBeenCalledTimes(3);

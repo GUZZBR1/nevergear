@@ -108,7 +108,7 @@ describe('athletics race', () => {
     const race = new Race();
     feed(race, 1);
     run(race, 10);
-    race.setFraming('Incline a câmera para cima');
+    race.setFraming('headroom');
     run(race, 5);
     expect([race.phase, race.distance]).toEqual(['framing', 0]);
     race.setFraming(undefined);
@@ -118,7 +118,7 @@ describe('athletics race', () => {
 
   it('never traps a visible player on the framing screen, but waits for an absent one', () => {
     const [seen, absent] = [new Race(), new Race()];
-    seen.setFraming('Incline a câmera para cima');
+    seen.setFraming('headroom');
     absent.setFraming(NO_BODY_ADVICE);
     run(seen, FRAMING_PATIENCE_S + 0.1);
     run(absent, FRAMING_PATIENCE_S * 3);
@@ -127,15 +127,31 @@ describe('athletics race', () => {
 
   it('does not carry framing patience across an absence', () => {
     const race = new Race();
-    race.setFraming('Incline a câmera para cima');
+    race.setFraming('headroom');
     run(race, FRAMING_PATIENCE_S - 1);
     race.setFraming(NO_BODY_ADVICE);
     run(race, FRAMING_PATIENCE_S * 2);
-    race.setFraming('Incline a câmera para cima');
+    race.setFraming('headroom');
     run(race, FRAMING_PATIENCE_S - 0.5);
     expect(race.phase).toBe('framing');
     run(race, 1);
     expect(race.phase).toBe('warmup');
+  });
+
+  it('reads framing patience from the language-neutral advice code, whatever the display language', () => {
+    for (const language of ['pt', 'en'] as const) {
+      // A visible but imperfectly framed body is never trapped on the framing screen.
+      const seen = new Race(100, undefined, language);
+      seen.setFraming('off-center');
+      run(seen, FRAMING_PATIENCE_S + 0.1);
+      expect([language, seen.phase]).toEqual([language, 'warmup']);
+
+      // An absent body never proceeds, however long the camera keeps asking.
+      const absent = new Race(100, undefined, language);
+      absent.setFraming('no-body');
+      run(absent, FRAMING_PATIENCE_S * 2);
+      expect([language, absent.phase]).toEqual([language, 'framing']);
+    }
   });
 
   it('holds everyone on the blocks during the countdown', () => {

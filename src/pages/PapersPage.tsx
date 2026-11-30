@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import CrystalAsciiField from '../components/CrystalAsciiField';
 import { paperLines, papers, type Paper } from '../data/papers';
 import { useLang } from '../i18n';
+import { useReducedMotion } from '../lib/motionPreference';
 import { orbitRadii } from './papersOrbit';
 
 const LINE_MS = 4800;
@@ -26,7 +27,12 @@ export default function PapersPage() {
     if (open) setShown(open);
   }, [open]);
   const [line, setLine] = useState(0);
-  const reduce = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reducedMotion = useReducedMotion();
+  // The carousel loop, rotateTo, and pick are stable closures; they read the live preference through this ref.
+  const reduce = useRef(reducedMotion);
+  useEffect(() => {
+    reduce.current = reducedMotion;
+  }, [reducedMotion]);
 
   useEffect(() => {
     openRef.current = open !== null;
@@ -137,12 +143,14 @@ export default function PapersPage() {
           raf = requestAnimationFrame(tick);
           return;
         }
-      } else {
+        place();
+      } else if (!reduce.current) {
+        // With reduced motion the ring stays still; rotateTo jumps straight to the card instead.
         const target = openRef.current || focusRef.current ? 0 : 0.09;
         speed += (target - speed) * Math.min(1, dt * 4);
         angle += speed * dt;
+        place();
       }
-      place();
       raf = requestAnimationFrame(tick);
     };
     measure();
@@ -158,7 +166,8 @@ export default function PapersPage() {
     compact.addEventListener('change', onCompactChange);
     ro.observe(ring);
     for (const card of cards) ro.observe(card);
-    if (!reduce.current) raf = requestAnimationFrame(tick);
+    // The loop always runs so a mid-session preference change can resume rotation; while reduced, tick is a no-op.
+    raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
@@ -168,10 +177,10 @@ export default function PapersPage() {
   }, []);
 
   useEffect(() => {
-    if (reduce.current || open) return;
+    if (reducedMotion || open) return;
     const id = window.setInterval(() => setLine((l) => (l + 1) % paperLines.length), LINE_MS);
     return () => window.clearInterval(id);
-  }, [open]);
+  }, [open, reducedMotion]);
 
   useEffect(() => {
     if (!open) return;

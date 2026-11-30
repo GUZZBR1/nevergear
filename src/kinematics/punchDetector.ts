@@ -8,7 +8,7 @@ import type {
 } from '@nevergear/spatial-core';
 import { OneEuroFilter } from '@nevergear/spatial-core';
 import { BODY_JOINTS } from './bodyFeatures';
-import { bodyLocalPoint, bodyBasis, type BodyBasis } from './bodyFrame';
+import { bodyLocalPoint } from './bodyFrame';
 import { clamp, isFinitePoint, landmarkConfidence } from './math';
 
 interface PunchSignal {
@@ -141,8 +141,6 @@ interface PendingPunch {
   /** Least forward wrist position in the hesitation look-back, as of the onset. */
   slowFrom: number;
   startedAt: number;
-  /** Body basis frozen at onset: shape features are measured in it, immune to torso rotation. */
-  frozenBasis?: BodyBasis;
   /** The onset sample's index inside `samples` — the walked-back origin samples come before it. */
   onsetIndex: number;
   /** First sample retracting fast; set once, never cleared — a second extension is another punch. */
@@ -294,22 +292,6 @@ function confirmsTrajectory(metrics: TrajectoryMetrics, minForwardTravel: number
   return straight || (closing && (uppercut || hook));
 }
 
-/** Wrist position projected onto the frozen onset basis, in shoulder widths; forward toward camera. */
-function projectFrozen(
-  wrist: Point3,
-  shoulder: Point3,
-  basis: BodyBasis,
-  scale: number,
-): { lateral: number; vertical: number; forward: number } {
-  const relative = { x: wrist.x - shoulder.x, y: wrist.y - shoulder.y, z: wrist.z - shoulder.z };
-  const dot = (axis: Point3) => relative.x * axis.x + relative.y * axis.y + relative.z * axis.z;
-  return {
-    lateral: dot(basis.side) / scale,
-    vertical: dot(basis.up) / scale,
-    forward: -dot(basis.depth) / scale,
-  };
-}
-
 function measurePunch(pending: PendingPunch): PunchMeasurement {
   const samples = [...pending.samples];
   const end = samples.at(-1)!;
@@ -409,8 +391,6 @@ export class PunchDetector {
     position: { lateral: number; vertical: number; forward: number };
     time: number;
     sample: PunchTrajectorySample;
-    worldWrist: Point3;
-    worldShoulder: Point3;
   }[] = [];
   private mode: 'ready' | 'punch' | 'return' = 'ready';
   private pending?: PendingPunch;
@@ -517,8 +497,6 @@ export class PunchDetector {
       position: { lateral: current.lateral, vertical: current.vertical, forward: current.forward },
       time,
       sample,
-      worldWrist: wrist,
-      worldShoulder: shoulder,
     });
     while (this.recent[0] && time - this.recent[0].time > PUNCH_THRESHOLDS.originWalkBackMs) this.recent.shift();
     this.slow.push({ forward: current.forward, time });
@@ -590,20 +568,10 @@ export class PunchDetector {
         if (alongOnset < -PUNCH_THRESHOLDS.originWalkBackEpsilon) break;
         walkIndex -= 1;
       }
-      const scale = calibration.world.shoulderWidth;
-      const frozenBasis = bodyBasis(leftShoulder, rightShoulder, leftHip, rightHip);
-      if (frozenBasis) {
-        for (const entry of this.recent) {
-          if (originSamples.includes(entry.sample))
-            entry.sample.frozen = projectFrozen(entry.worldWrist, entry.worldShoulder, frozenBasis, scale);
-        }
-        sample.frozen = projectFrozen(wrist, shoulder, frozenBasis, scale);
-      }
       const initialMetrics = trajectoryMetrics(originSamples);
       this.pending = {
         slowFrom,
         startedAt: time,
-        frozenBasis,
         onsetIndex: originSamples.length - 1,
         peak: { speed, confidence, timestampMs: time, sample },
         reached: false,
@@ -624,8 +592,6 @@ export class PunchDetector {
 
     if (this.mode === 'punch' && this.pending) {
       const pending = this.pending;
-      if (pending.frozenBasis)
-        sample.frozen = projectFrozen(wrist, shoulder, pending.frozenBasis, calibration.world.shoulderWidth);
       pending.samples.push(sample);
       const ageMs = time - pending.startedAt;
       const radialVelocity = radialSpeed(pending.samples, dt);

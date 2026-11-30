@@ -19,8 +19,9 @@
 | [language-support.md](language-support.md) | How the site and games select and persist Portuguese/English. |
 | [auto-upgrade.md](auto-upgrade.md) | Instructions for terminal AI agents when the user asks to start the auto upgrader. |
 | [architecture-progress.md](architecture-progress.md) and [architecture-backlog.md](architecture-backlog.md) | Record of the architectural refactoring rounds and the prioritized backlog of remaining ownership work. |
+| [core-test-only-and-articles-decision.md](core-test-only-and-articles-decision.md) | Decision record: the test-only `@nevergear/spatial-core` subsystems and the duplicated English article copies. |
 | [adr/](adr/) | Architectural decision records (currently ADR 0001, provider-owned video capture). |
-| [research/](research/) | Articles published on the website. |
+| [research/](research/) | Collection notes and English figures for the articles published on the website (canonical sources in `src/data/articles-en/` and `src/data/articles-pt/`). |
 
 ## Background research
 

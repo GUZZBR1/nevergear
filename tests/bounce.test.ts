@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
-import { calibration, pose, poseWithHipBounce } from './fixtures/syntheticPose';
+import { calibration, pose } from './fixtures/syntheticPose';
 
 const maxSpeed = (frame: (time: number) => ReturnType<typeof pose>) => {
   const pipeline = new ActionPipeline();
@@ -49,9 +49,18 @@ describe('running is judged by the size of the shoulder bounce', () => {
 
   it('does not read one jump, the size real recordings show, as running', () => {
     expect(
-      maxSpeed((time) =>
-        poseWithHipBounce(time, time > 3000 && time < 3600 ? -0.18 * Math.sin((Math.PI * (time - 3000)) / 600) : 0),
-      ),
+      maxSpeed((time) => {
+        const bounce = time > 3000 && time < 3600 ? -0.18 * Math.sin((Math.PI * (time - 3000)) / 600) : 0;
+        // Start lower in the frame so the jump-sized rise keeps the head visible; a cropped head
+        // deliberately cannot corroborate a jump and therefore cannot suppress cadence.
+        const base = pose(time, { hipRise: -0.3 });
+        return {
+          ...base,
+          landmarks: base.landmarks.map((point, index) =>
+            [0, 11, 12, 23, 24].includes(index) ? { ...point, y: point.y + bounce } : point,
+          ),
+        };
+      }),
     ).toBe(0);
   });
 });

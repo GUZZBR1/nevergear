@@ -3,7 +3,6 @@ import {
   createOpponentAi,
   DEFAULT_SKILL,
   IMPACT_GRACE_MS,
-  isDodged,
   avoids,
   readDefense,
   MAX_PUNCH_LOOKBACK_MS,
@@ -160,13 +159,6 @@ describe('boxing opponent AI', () => {
     const guard = stepOpponent(recover, guardAt, 0, constantRng(0)).state;
     expect(openingAt(guard, guardAt - 1)).toBe('open');
     expect(openingAt(guard, guardAt)).toBe('guard');
-  });
-
-  it('counts a dodge when any impact sample is out of the target zone', () => {
-    expect(isDodged(0, [])).toBe(false);
-    expect(isDodged(0, [0, 0, 0])).toBe(false);
-    expect(isDodged(0, [0, 1, 0])).toBe(true);
-    expect(isDodged(-1, [1])).toBe(true);
   });
 });
 

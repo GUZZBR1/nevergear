@@ -34,7 +34,18 @@ export type HandWorkerRequest = HandWorkerInit | HandWorkerFrame | { type: 'DISP
 
 export type HandWorkerReply =
   | { type: 'READY'; delegate: Delegate }
-  | { type: 'HAND'; requestId: number; timestampMs: number; hands: HandObservation[] }
+  | {
+      type: 'HAND';
+      requestId: number;
+      timestampMs: number;
+      hands: HandObservation[];
+      /**
+       * Delegate that ran this frame's inference. On the fallback transition frame the result is
+       * GPU-produced even though the HAND reply is posted after the FALLBACK notice, so ordering
+       * alone cannot attribute it. Optional because the field is an additive protocol change.
+       */
+      delegate?: Delegate;
+    }
   | { type: 'FALLBACK'; from: 'GPU'; to: 'CPU'; reason: string }
   | { type: 'ERROR'; stage: 'init'; fatal: true; message: string }
   | { type: 'ERROR'; stage: 'detect'; fatal: boolean; requestId: number; message: string };

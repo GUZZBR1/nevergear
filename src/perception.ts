@@ -61,14 +61,6 @@ export class Perception {
   setPunchTravel = (travel: number, hand?: Hand) => this.actions.setPunchTravel(travel, hand);
   resetSwings = () => this.actions.resetSwings();
 
-  get laneZone() {
-    return this.actions.laneZone;
-  }
-
-  get dodgeZone() {
-    return this.actions.dodgeZone;
-  }
-
   get swingDiagnostics(): SwingDiagnostics {
     return this.actions.swingDiagnostics;
   }
@@ -127,7 +119,6 @@ export class Perception {
     const wristsVisible = [15, 16].every((index) => visibleImagePoint(snapshot.landmarks[index], 0.5));
     const raised = gestureAtMs !== null && wristsVisible && handsRaised(snapshot);
 
-    engine?.setLaneZone?.(result.controls.laneZone);
     engine?.setLocomotion?.(result.locomotion);
     engine?.setFraming?.(framingAdvice(raw), handsHidden(raw));
     engine?.setHandsRaised?.(raised, gestureAtMs);

@@ -1,31 +1,4 @@
-import { advanceBall, createBall, type BallState } from './ballistics';
-
-interface AdvancedPlayerShot {
-  readonly ball: BallState;
-  readonly netFault: boolean;
-}
-
-/** Advances a confirmed shot in fixed substeps and reports a net fault during that latency window. */
-export function advancePlayerShotToNow(
-  ballAtContact: BallState,
-  outgoing: { readonly x: number; readonly y: number; readonly z: number },
-  elapsedSeconds: number,
-  netHeight: number,
-  spin01 = ballAtContact.spin01,
-): AdvancedPlayerShot {
-  let ball = createBall(ballAtContact.position, outgoing, 'player', spin01);
-  let remaining = Math.max(0, elapsedSeconds);
-
-  while (remaining > 1e-12) {
-    const dt = Math.min(1 / 60, remaining);
-    const advanced = advanceBall(ball, dt);
-    if (crossesNetBelowCord(ball, advanced, dt, netHeight)) return { ball: advanced, netFault: true };
-    ball = advanced;
-    remaining -= dt;
-  }
-
-  return { ball, netFault: false };
-}
+import { advanceBall, type BallState } from './ballistics';
 
 export function crossesNetBelowCord(
   before: BallState,

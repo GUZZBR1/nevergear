@@ -28,8 +28,34 @@ const WARMUP_TIMESTAMP_MS = 0;
  */
 const GRAPH_TIMESTAMP_OFFSET_MS = 1;
 const WARMUP_SIZE = 64;
+/**
+ * Bounds the fallback re-initialization, mirroring the client-side 30 s init timeout: without it a
+ * model/WASM fetch that never settles would leave the in-flight frame unanswered forever, and the
+ * one-frame-in-flight clients would never capture again.
+ */
+const FALLBACK_INIT_TIMEOUT_MS = 30_000;
 
 class WorkerAbortedError extends Error {}
+
+/**
+ * First settlement wins. The loser keeps running with these handlers attached — so a late
+ * rejection is never unhandled — but its result is dropped.
+ */
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function ensureActive(epoch: number): void {
   if (disposed || epoch !== initEpoch) throw new WorkerAbortedError('Worker disposed');
@@ -132,7 +158,11 @@ async function fallback(
   transitioningDelegate = true;
   closeLandmarker();
   try {
-    await createTask('CPU', epoch);
+    // Bounded like the client-side init timeout: a hung fetch or WASM instantiation must still
+    // produce a terminal reply for the frame that triggered the fallback. The loser keeps running,
+    // but the fatal reply disposes the worker session, whose epoch bump aborts it at its next
+    // suspension point (closing a late-created task instead of adopting it).
+    await withTimeout(createTask('CPU', epoch), FALLBACK_INIT_TIMEOUT_MS, 'reinicialização em CPU excedeu 30 segundos');
     warmUp();
     ensureActive(epoch);
     self.postMessage({ type: 'FALLBACK', from: 'GPU', to: 'CPU', reason } satisfies HandWorkerReply);
@@ -170,6 +200,7 @@ async function judgeLatency(
 async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame): Promise<void> {
   const epoch = initEpoch;
   if (!landmarker) {
+    bitmap.close();
     // During a delegate re-init the missing landmarker is expected — the frame is dropped so the
     // client releases its one-in-flight slot, but the session survives. Outside a transition it is
     // the fatal invariant violation it always was.
@@ -185,8 +216,20 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
     return;
   }
   try {
+    // The delegate running this inference, captured synchronously: the latency verdict below can
+    // switch `delegate` to CPU before this frame's reply is posted, but the result stays
+    // GPU-produced and the reply must say so.
+    const producingDelegate = delegate;
     const inferenceStart = performance.now();
-    const result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    let result: ReturnType<HandLandmarker['detectForVideo']>;
+    try {
+      result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    } finally {
+      // A transferred frame is neutered on transfer and scarce, and nothing past inference reads
+      // it: release it here instead of holding it open across the async verdict below, whose
+      // delegate re-initialization can take seconds.
+      bitmap.close();
+    }
     const inferenceMs = performance.now() - inferenceStart;
     const hands = observations(result);
     // The reply waits for a delegate switch: the client keeps its one-in-flight slot, so no frame
@@ -195,7 +238,7 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
     if (disposed || epoch !== initEpoch || (!verdict.ok && verdict.aborted)) return;
     self.postMessage(
       verdict.ok
-        ? ({ type: 'HAND', requestId, timestampMs, hands } satisfies HandWorkerReply)
+        ? ({ type: 'HAND', requestId, timestampMs, hands, delegate: producingDelegate } satisfies HandWorkerReply)
         : ({
             type: 'ERROR',
             stage: 'detect',
@@ -265,10 +308,7 @@ self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
     return;
   }
 
-  // The transferred frame is owned here; this is its only close, on every path.
-  try {
-    await processFrame(data);
-  } finally {
-    data.bitmap.close();
-  }
+  // The transferred frame is owned by processFrame, which closes it on every path: either before
+  // the error reply when no landmarker exists, or immediately after inference returns or throws.
+  await processFrame(data);
 };

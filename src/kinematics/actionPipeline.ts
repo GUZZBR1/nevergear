@@ -10,7 +10,6 @@ import type {
 import { LateralDashTracker, PunchInFlight } from './boxingLocomotion';
 import { LocomotionAnalyzer, type LocomotionReading } from './locomotion';
 import { upsideDown } from './framing';
-import { IntensityMeter } from './intensity';
 import { JumpDetector } from './jumpDetector';
 import {
   DodgeZoneTracker,
@@ -129,7 +128,6 @@ export class ActionPipeline {
   private readonly torsoChannel = new TorsoVerticalChannel();
   private readonly locomotionAnalyzer = new LocomotionAnalyzer();
   private readonly jump = new JumpDetector();
-  private readonly intensity = new IntensityMeter();
   private readonly lanePosition = new LanePositionTracker();
   private readonly dodge = new DodgeZoneTracker();
   /** Boxing's footwork measures the whole torso, which the shared torso gate no longer requires. */
@@ -247,8 +245,6 @@ export class ActionPipeline {
     snapshot: PoseSnapshot;
     events: SportActionEvent[];
     controls: ContinuousControls;
-    rawEffort: number;
-    effortSampleAtMs: number | null;
     locomotion: LocomotionReading;
     armMotions: ArmMotion[];
     swingTracking: SwingTracking;
@@ -261,7 +257,6 @@ export class ActionPipeline {
     const events: SportActionEvent[] = [];
     let controls: ContinuousControls = { sprintSpeed01: 0, cadenceSpm: 0, trackingState: 'lost' };
 
-    let rawEffort: number;
     let locomotion: LocomotionReading;
     const torsoTracking = this.torsoGate.evaluate(snapshot);
     if (torsoTracking.state === 'tracked') this.torsoConfirmed = true;
@@ -293,7 +288,6 @@ export class ActionPipeline {
     if (sample) {
       this.torsoSampleMissingSince = undefined;
       const jumped = this.jump.update(sample);
-      const body = sample.shoulders;
       const analyzed = this.locomotionAnalyzer.update(
         sample,
         current,
@@ -302,11 +296,6 @@ export class ActionPipeline {
       );
       const cadence = analyzed.cadence;
       locomotion = analyzed.reading;
-      rawEffort = this.intensity.update(
-        snapshot.timestampMs,
-        { ...body, shoulders: (body.left + body.right) / 2 },
-        cadence.running,
-      );
       controls = { sprintSpeed01: cadence.speed01, cadenceSpm: cadence.cadenceSpm, trackingState: torsoTracking.state };
       const base = this.eventBase(snapshot, Math.max(torsoTracking.confidence, 0.55), torsoTracking.state);
       events.push({
@@ -331,7 +320,6 @@ export class ActionPipeline {
         state: torsoTracking.state === 'lost' || sampleLost ? ('lost' as const) : ('degraded' as const),
       };
       controls = { ...controls, trackingState: unavailable.state };
-      rawEffort = this.intensity.update(snapshot.timestampMs);
       locomotion = this.locomotionAnalyzer.update(undefined, current, snapshot.timestampMs).reading;
       const coasted = this.coastSprint(snapshot, unavailable);
       if (coasted) {
@@ -626,9 +614,7 @@ export class ActionPipeline {
       snapshot: current,
       events,
       controls,
-      rawEffort,
       locomotion,
-      effortSampleAtMs: this.intensity.sampleAtMs,
       armMotions: this.arms.flatMap((arm) => arm.update(current) ?? []),
       swingTracking: {
         scaleReady: swingScaleReady,
@@ -761,7 +747,6 @@ export class ActionPipeline {
     });
     this.locomotionAnalyzer.reset();
     this.jump.reset();
-    this.intensity.reset();
     this.torsoChannel.reset();
     this.lanePosition.reset();
     this.dodge.reset();

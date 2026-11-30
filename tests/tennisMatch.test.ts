@@ -1402,6 +1402,43 @@ it('learns the hand from an assisted serve without changing rally-assist learnin
   }
 });
 
+it('judges an assisted serve at the ideal instant instead of maximally late', () => {
+  const game = new TennisGame(document.createElement('canvas'), () => {});
+  const state = game as unknown as ReturnType<typeof match>['state'] & {
+    lastSimulationTimeMs: number;
+    lastWallTimeMs: number;
+    wallToSimulationOffsetMs: number;
+    helpWithMotion(now: number): void;
+  };
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  try {
+    state.lastSimulationTimeMs = 1000;
+    state.lastWallTimeMs = 1000;
+    state.wallToSimulationOffsetMs = 0;
+    state.startPoint(1000);
+    game.setTossHand(undefined, 1000);
+    game.setTossHand('right', 1000); // the left hand strikes
+
+    const idealHitMs = state.phase.idealHitMs!;
+    const assistAtMs = idealHitMs + 200; // the assist only fires 180 ms after the ideal instant
+    clock.mockReturnValue(assistAtMs);
+    state.lastSimulationTimeMs = assistAtMs;
+    state.lastWallTimeMs = assistAtMs;
+    game.setArmMotions([{ hand: 'left', sideways: -1 }]);
+    const toss = createBall({ x: 0, y: 2.2, z: 9.75 }, { x: 0, y: 0, z: 0 }, 'player');
+    state.ball = toss;
+    state.tape = [{ tMs: assistAtMs, ball: toss }];
+    state.helpWithMotion(assistAtMs);
+
+    const serve = game.getTennisSwingDiagnostics().recent.at(-1)!;
+    expect(serve).toMatchObject({ result: 'contact', source: 'arm-motion-assist', phase: 'player-serve' });
+    expect(serve.timingErrorMs).toBeCloseTo(0, 3);
+  } finally {
+    clock.mockRestore();
+    game.dispose();
+  }
+});
+
 it('returns a missed right-hand toss to that hand and launches it toward the left racket', () => {
   const { game, state } = match();
   const timing = state as typeof state & {

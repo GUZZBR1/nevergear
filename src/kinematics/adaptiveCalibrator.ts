@@ -1,14 +1,10 @@
-import type { CalibrationProfile, Hand, Point3, PoseSnapshot } from '@nevergear/spatial-core';
-import { OneEuroFilter } from '@nevergear/spatial-core';
-import { bodyLocalPoint } from './bodyFrame';
+import type { CalibrationProfile, Point3, PoseSnapshot } from '@nevergear/spatial-core';
 import { EXIT_LANE_SW } from './postureSignals';
 import { clamp, distance3, isFinitePoint, landmarkConfidence, median, midpoint } from './math';
 
 const UPPER_CORE = [11, 12] as const;
-const WRIST_INDEX: Record<Hand, 15 | 16> = { left: 15, right: 16 };
 const MIN_CONFIDENCE = 0.55;
 const CORE_WINDOW_MS = 8000;
-const WRIST_WINDOW_MS = 12000;
 const MIN_PUBLISH_SPAN_MS = 700;
 const MIN_CORE_SAMPLES = 10;
 const MAX_CORE_OBSERVATION_GAP_MS = 200;
@@ -26,46 +22,27 @@ const SCALE_ALPHA = 0.02;
 const POSE_ALPHA = 0.015;
 const CHANGE_POINT_POSE_ALPHA = 0.06;
 const CHANGE_POINT_SCALE_ALPHA = 0.08;
-const WRIST_ALPHA = 0.06;
 const CHANGE_POINT_EVIDENCE_MS = 10000;
-const WRIST_LOW_SPEED_BODY_WIDTHS_PER_SEC = 0.8;
-const WRIST_CLUSTER_RADIUS_BODY_WIDTHS = 0.28;
-const WRIST_MAX_DISPERSION_BODY_WIDTHS = 0.2;
-const WRIST_EPISODE_GAP_MS = 700;
-const WRIST_OBSERVATION_INTERVAL_MS = 50;
-const WRIST_SINGLE_EPISODE_MIN_SPAN_MS = 2500;
 
 interface CoreObservation {
   timestampMs: number;
   confidence: number;
   shoulderWidth: number;
-  /** Shoulder-center x in normalized image coordinates — the lane-control neutral evidence. */
+  /** Shoulder-center x in normalized image coordinates — the lateral-control neutral evidence. */
   shoulderCenterX: number;
   /** Image-space shoulder width of the same frame; normalizes center deviations scale-free. */
   imageShoulderWidth: number;
   /**
-   * The lane zone when this frame was captured. Admission is a property of the moment the
+   * The lateral-control zone when this frame was captured. Admission is a property of the moment the
    * evidence was produced — never of the present — or returning to center would retroactively
    * admit every held-lane sample still inside the rolling window and the mode would chase it.
    */
-  laneZone: -1 | 0 | 1;
+  lateralZone: -1 | 0 | 1;
 }
 
 interface CoreFrameValidity {
   timestampMs: number;
   valid: boolean;
-}
-
-interface WristObservation {
-  timestampMs: number;
-  confidence: number;
-  point: Point3;
-}
-
-interface WristState {
-  filters: { x: OneEuroFilter; y: OneEuroFilter; z: OneEuroFilter };
-  previous?: { timestampMs: number; point: Point3 };
-  observations: WristObservation[];
 }
 
 function blend(a: number, b: number, alpha: number): number {
@@ -130,48 +107,37 @@ function pruneRecent<T extends { timestampMs: number }>(samples: T[], now: numbe
   samples.length = retained;
 }
 
-function makeWristState(): WristState {
-  return {
-    filters: { x: new OneEuroFilter(), y: new OneEuroFilter(), z: new OneEuroFilter() },
-    observations: [],
-  };
-}
-
 /**
  * Implicit, online calibration. Instead of asking for a calibration pose, the estimator treats
  * gameplay itself as a stream of noisy evidence: constant quantities (shoulder width) use robust
- * rolling medians; neutral posture uses temporal consensus/mode estimation; wrist ready positions
- * use recurrent low-speed spatial clusters. Published references move slowly, so detection uses a
- * stable scale while the model keeps improving invisibly in the background.
+ * rolling medians and neutral posture uses temporal consensus/mode estimation. Published
+ * references move slowly, so detection uses a stable scale while the model keeps improving
+ * invisibly in the background.
  */
 export class AdaptiveCalibrator {
   private coreObservations: CoreObservation[] = [];
   private coreFrameValidity: CoreFrameValidity[] = [];
-  private readonly wrists: Record<Hand, WristState> = { left: makeWristState(), right: makeWristState() };
   private published?: CalibrationProfile;
   private lastPublishAt = Number.NEGATIVE_INFINITY;
   private scaleDisagreementSince?: number;
   private poseDisagreementSince?: number;
   private centerStarvedSince?: number;
-  private laneZone: -1 | 0 | 1 = 0;
+  private lateralZone: -1 | 0 | 1 = 0;
   private centerBandSw = EXIT_LANE_SW;
 
   /**
-   * Consumes one frame. `laneZone` is the lane state machine's current zone: it is the only
-   * reliable discriminator between stance and control input inside the hysteresis band — while
-   * the zone is center, no lane is held, so a band displacement must be the player's stance.
+   * Consumes one frame. `lateralZone` is the active lateral-control state machine's zone: it is
+   * the only reliable discriminator between stance and control input inside the hysteresis band —
+   * while the zone is center, no lateral control is held, so a band displacement must be stance.
    * `centerBandSw` is that machine's return-to-center displacement: boxing's dodge is far tighter.
    */
-  update(snapshot: PoseSnapshot, laneZone: -1 | 0 | 1, centerBandSw = EXIT_LANE_SW): CalibrationProfile | undefined {
+  update(snapshot: PoseSnapshot, lateralZone: -1 | 0 | 1, centerBandSw = EXIT_LANE_SW): CalibrationProfile | undefined {
     this.centerBandSw = centerBandSw;
     const now = snapshot.timestampMs;
-    this.laneZone = laneZone;
+    this.lateralZone = lateralZone;
     const core = this.extractCore(snapshot);
     this.coreFrameValidity.push({ timestampMs: now, valid: core !== undefined });
-    if (core) {
-      this.coreObservations.push(core);
-      this.observeWrists(snapshot);
-    }
+    if (core) this.coreObservations.push(core);
     this.prune(now);
 
     if (!this.hasEnoughCore()) return this.published;
@@ -223,69 +189,13 @@ export class AdaptiveCalibrator {
       shoulderWidth,
       shoulderCenterX: (leftShoulder.x + rightShoulder.x) / 2,
       imageShoulderWidth,
-      laneZone: this.laneZone,
+      lateralZone: this.lateralZone,
     };
-  }
-
-  private observeWrists(snapshot: PoseSnapshot): void {
-    const scale =
-      this.published?.world.shoulderWidth ?? median(this.coreObservations.map((sample) => sample.shoulderWidth));
-    for (const hand of ['left', 'right'] as const) {
-      const index = WRIST_INDEX[hand];
-      const wrist = snapshot.worldLandmarks[index];
-      const imageWrist = snapshot.landmarks[index];
-      if (!confident(wrist) || !confident(imageWrist)) {
-        this.wrists[hand].previous = undefined;
-        continue;
-      }
-      const shoulder = snapshot.worldLandmarks[hand === 'left' ? 11 : 12];
-      const local =
-        shoulder &&
-        bodyLocalPoint(
-          wrist,
-          shoulder,
-          snapshot.worldLandmarks[11]!,
-          snapshot.worldLandmarks[12]!,
-          snapshot.worldLandmarks[23]!,
-          snapshot.worldLandmarks[24]!,
-          scale,
-        );
-      if (!local) continue;
-      const filters = this.wrists[hand].filters;
-      // Evidence must match the swing detector's reference frame: body-relative shoulder-width
-      // units. Whole-body bobbing or yaw therefore does not masquerade as wrist motion.
-      const filtered = {
-        x: filters.x.filter(local.x, snapshot.timestampMs),
-        y: filters.y.filter(local.y, snapshot.timestampMs),
-        z: filters.z.filter(local.z, snapshot.timestampMs),
-      };
-      const previous = this.wrists[hand].previous;
-      const gapMs = previous ? snapshot.timestampMs - previous.timestampMs : 0;
-      const speed =
-        previous && gapMs > 0 && gapMs <= 150 ? distance3(filtered, previous.point) / (gapMs / 1000) : undefined;
-      this.wrists[hand].previous = { timestampMs: snapshot.timestampMs, point: filtered };
-      if (speed === undefined || speed >= WRIST_LOW_SPEED_BODY_WIDTHS_PER_SEC) continue;
-      const observations = this.wrists[hand].observations;
-      const lastObservation = observations.at(-1);
-      if (
-        lastObservation !== undefined &&
-        snapshot.timestampMs - lastObservation.timestampMs < WRIST_OBSERVATION_INTERVAL_MS
-      )
-        continue;
-      observations.push({
-        timestampMs: snapshot.timestampMs,
-        confidence: landmarkConfidence(wrist, imageWrist),
-        point: filtered,
-      });
-    }
   }
 
   private prune(now: number): void {
     pruneRecent(this.coreObservations, now, CORE_WINDOW_MS);
     pruneRecent(this.coreFrameValidity, now, CORE_WINDOW_MS);
-    for (const hand of ['left', 'right'] as const) {
-      pruneRecent(this.wrists[hand].observations, now, WRIST_WINDOW_MS);
-    }
   }
 
   private coreCoverage(): { spanMs: number; coveredMs: number; ratio: number } {
@@ -319,13 +229,14 @@ export class AdaptiveCalibrator {
       deviationSw:
         priorCenterX === undefined ? 0 : Math.abs(sample.shoulderCenterX - priorCenterX) / sample.imageShoulderWidth,
     }));
-    // The lane zone is the discriminator the bare distance cannot be: inside the hysteresis
-    // band (between EXIT and ENTER) a displacement is control input when a lane is active, but
-    // it is the player's stance when the zone is center — no lane was ever entered to hold.
+    // The lateral-control zone is the discriminator the bare distance cannot be: inside the hysteresis
+    // band (between EXIT and ENTER) a displacement is control input when a lateral control is active,
+    // but it is the player's stance when the zone is center — no control was ever entered to hold.
     // Zone-center evidence is therefore admitted at any deviation: transitory dodge frames leak
     // in, but they are brief and symmetric while stance is sustained, and the mode is consensus.
-    const isPosture = (deviationSw: number, laneZone: number) => deviationSw < this.centerBandSw || laneZone === 0;
-    const admitted = deviations.filter(({ sample, deviationSw }) => isPosture(deviationSw, sample.laneZone)).length;
+    const isPosture = (deviationSw: number, lateralZone: number) =>
+      deviationSw < this.centerBandSw || lateralZone === 0;
+    const admitted = deviations.filter(({ sample, deviationSw }) => isPosture(deviationSw, sample.lateralZone)).length;
     // Escape hatch: if almost nothing counts as neutral evidence for a long stretch, the player
     // is not holding a lane — nobody holds one for half a minute — they physically moved, and
     // the gate reference is what is wrong. Admission reopens and the change-point blend hurries.
@@ -335,25 +246,18 @@ export class AdaptiveCalibrator {
     const relocating = this.centerStarvedSince !== undefined && now - this.centerStarvedSince >= CENTER_RELOCATION_MS;
     const centerSamples = deviations.map(({ sample, deviationSw }) => ({
       value: sample.shoulderCenterX,
-      confidence: sample.confidence * (relocating || isPosture(deviationSw, sample.laneZone) ? 1 : 0),
+      confidence: sample.confidence * (relocating || isPosture(deviationSw, sample.lateralZone) ? 1 : 0),
     }));
     // No posture evidence means no center estimate: with every near-center sample gated out,
     // a zero-weight mode would still report the held lane position as neutral and the blend
-    // would chase it. But only the center freezes — scale and wrist references have their own
-    // evidence and keep publishing, or a tennis player standing off-center would never learn
-    // a wrist reference. The neutral readiness freezes with the center it describes.
+    // would chase it. Only the center freezes — scale has its own evidence and keeps publishing.
+    // The neutral readiness freezes with the center it describes.
     const centerEvidence = centerSamples.reduce((sum, sample) => sum + sample.confidence, 0);
     const freezeCenter = centerEvidence < MIN_CENTER_EVIDENCE;
     if (freezeCenter && !this.published) return undefined;
     const neutralMode = freezeCenter ? undefined : scalarMode(centerSamples, CENTER_BIN, CENTER_CLUSTER_RADIUS);
     if (!freezeCenter && !neutralMode) return undefined;
     const shoulderCenterX0 = freezeCenter ? this.published!.image.shoulderCenterX0 : neutralMode!.value;
-
-    const readyWristLocal: Partial<Record<Hand, Point3>> = {};
-    for (const hand of ['left', 'right'] as const) {
-      const reference = this.estimateWrist(hand);
-      if (reference) readyWristLocal[hand] = reference;
-    }
 
     const coverage = this.coreCoverage();
     const widthMad = median(this.coreObservations.map((sample) => Math.abs(sample.shoulderWidth - shoulderWidth)));
@@ -372,10 +276,7 @@ export class AdaptiveCalibrator {
     return {
       version: 3,
       completedAtMs: now,
-      world: {
-        shoulderWidth,
-        readyWristLocal: Object.keys(readyWristLocal).length ? readyWristLocal : undefined,
-      },
+      world: { shoulderWidth },
       image: {
         shoulderCenterX0,
         shoulderWidth0: median(this.coreObservations.map((sample) => sample.imageShoulderWidth)),
@@ -386,37 +287,6 @@ export class AdaptiveCalibrator {
       },
       readiness,
     };
-  }
-
-  private estimateWrist(hand: Hand): Point3 | undefined {
-    const samples = this.wrists[hand].observations;
-    if (samples.length < 12) return undefined;
-    let best: { weight: number; point: Point3 } | undefined;
-    for (const candidate of samples) {
-      let weight = 0;
-      for (const other of samples) {
-        if (distance3(candidate.point, other.point) <= WRIST_CLUSTER_RADIUS_BODY_WIDTHS) weight += other.confidence;
-      }
-      if (!best || weight > best.weight) best = { weight, point: candidate.point };
-    }
-    if (!best) return undefined;
-    const cluster = samples.filter((sample) => distance3(sample.point, best.point) <= WRIST_CLUSTER_RADIUS_BODY_WIDTHS);
-    if (cluster.length < 10) return undefined;
-
-    let episodes = 1;
-    for (let index = 1; index < cluster.length; index += 1) {
-      if (cluster[index]!.timestampMs - cluster[index - 1]!.timestampMs > WRIST_EPISODE_GAP_MS) episodes += 1;
-    }
-    const spanMs = cluster.at(-1)!.timestampMs - cluster[0]!.timestampMs;
-    if (episodes < 2 && spanMs < WRIST_SINGLE_EPISODE_MIN_SPAN_MS) return undefined;
-
-    const center = {
-      x: median(cluster.map((sample) => sample.point.x)),
-      y: median(cluster.map((sample) => sample.point.y)),
-      z: median(cluster.map((sample) => sample.point.z)),
-    };
-    const dispersion = median(cluster.map((sample) => distance3(sample.point, center)));
-    return dispersion <= WRIST_MAX_DISPERSION_BODY_WIDTHS ? center : undefined;
   }
 
   private blendProfile(current: CalibrationProfile, target: CalibrationProfile, now: number): CalibrationProfile {
@@ -435,27 +305,10 @@ export class AdaptiveCalibrator {
     const shoulderWidth = blend(current.world.shoulderWidth, target.world.shoulderWidth, scaleAlpha);
     const shoulderCenterX0 = blend(current.image.shoulderCenterX0, target.image.shoulderCenterX0, poseAlpha);
 
-    const readyWristLocal: Partial<Record<Hand, Point3>> = { ...current.world.readyWristLocal };
-    for (const hand of ['left', 'right'] as const) {
-      const next = target.world.readyWristLocal?.[hand];
-      if (!next) continue;
-      const previous = readyWristLocal[hand];
-      readyWristLocal[hand] = previous
-        ? {
-            x: blend(previous.x, next.x, WRIST_ALPHA),
-            y: blend(previous.y, next.y, WRIST_ALPHA),
-            z: blend(previous.z, next.z, WRIST_ALPHA),
-          }
-        : next;
-    }
-
     return {
       version: 3,
       completedAtMs: now,
-      world: {
-        shoulderWidth,
-        readyWristLocal: Object.keys(readyWristLocal).length ? readyWristLocal : undefined,
-      },
+      world: { shoulderWidth },
       // The depth reference does not follow the player: see CalibrationProfile.
       image: { shoulderCenterX0, shoulderWidth0: current.image.shoulderWidth0 ?? target.image.shoulderWidth0 },
       quality: target.quality,
@@ -466,8 +319,6 @@ export class AdaptiveCalibrator {
   reset(): void {
     this.coreObservations = [];
     this.coreFrameValidity = [];
-    this.wrists.left = makeWristState();
-    this.wrists.right = makeWristState();
     this.published = undefined;
     this.lastPublishAt = Number.NEGATIVE_INFINITY;
     this.scaleDisagreementSince = undefined;

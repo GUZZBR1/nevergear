@@ -5,8 +5,6 @@ import { PUNCH_THRESHOLDS } from './punchDetector';
 interface PunchClassification {
   readonly punchKind: PunchKind;
   readonly targetZone: PunchTargetZone;
-  /** Distance to the nearest decision boundary mapped to 0..1; intentionally conservative. */
-  readonly confidence01: number;
 }
 
 interface ShapeFeatures {
@@ -139,29 +137,21 @@ export function classifyPunch(measurement: PunchMeasurement): PunchClassificatio
   const straight = straightScore >= 1 && straightDominates;
 
   let punchKind: PunchKind = 'unknown';
-  let score = 0;
   if (straight) {
     punchKind = 'straight';
-    score = straightScore;
   } else if (uppercutScore >= 1 && uppercutScore >= hookScore) {
     punchKind = 'uppercut';
-    score = uppercutScore;
   } else if (hookScore >= 1 && hookScore >= straightScore * 0.8) {
     punchKind = 'hook';
-    score = hookScore;
   }
 
   const height = measurement.contact.vertical;
   let targetZone: PunchTargetZone = 'unknown';
-  let targetMargin = 0;
   if (height >= -0.051) {
     targetZone = 'head';
-    targetMargin = height + 0.05;
   } else if (height <= -0.3) {
     targetZone = 'body';
-    targetMargin = -0.3 - height;
   }
 
-  const confidence01 = clamp(Math.min(score / 1.8, 0.35 + targetMargin * 2, 1));
-  return { punchKind, targetZone, confidence01 };
+  return { punchKind, targetZone };
 }

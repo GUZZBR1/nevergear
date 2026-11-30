@@ -98,6 +98,10 @@ const CAMERA_STATUS_TEXT: Readonly<Record<string, { pt: string; en: string }>> =
     en: 'Camera preview is unavailable.',
   },
   'Não foi possível iniciar a câmera.': { pt: 'Não foi possível iniciar a câmera.', en: 'Could not start the camera.' },
+  'A câmera não respondeu em 10 segundos.': {
+    pt: 'A câmera não respondeu em 10 segundos.',
+    en: 'The camera did not respond within 10 seconds.',
+  },
   'Reinicializando em CPU; frame descartado.': {
     pt: 'Reinicializando em CPU; frame descartado.',
     en: 'Switching to CPU; frame dropped.',

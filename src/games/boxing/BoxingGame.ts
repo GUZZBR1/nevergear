@@ -84,6 +84,7 @@ import { buildBoxingRing, type BoxingRing } from './ringScene';
 import {
   DEFAULT_DODGE_CHALLENGE_CONFIG,
   DEFAULT_DODGE_SEQUENCE,
+  DEFAULT_PUNCHING_BAG_CONFIG,
   DodgeChallenge,
   type DodgeChallengeEvent,
   PunchingBagTrainer,
@@ -160,7 +161,10 @@ const RING_DODGE_LANE_M = 0.45;
 const OPPONENT_FORWARD_SPEED = 0.6;
 const OPPONENT_CIRCLE_SPEED = 0.25;
 const BAG_POSITION: RingPosition = Object.freeze({ x: 0, z: 0 });
+/** The bag target starts swelling this long before the beat it peaks on. */
+const BAG_CUE_LEAD_SECONDS = 0.55;
 const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const PLANTED: Readonly<Required<MiiBoxerFootwork>> = Object.freeze({ speed01: 0, forward: 0, strafe: 0 });
 
 const BOXING_TEXT_EN: Readonly<Record<string, string>> = {
@@ -306,7 +310,9 @@ export interface BoxingGameOptions {
   onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
 }
 
-export interface BoxingScoreboard {
+export interface BoxingHudPayload {
+  /** Short-lived full-screen impact flash keyed by impact id. */
+  impact?: { id: number; tone: ImpactFlashTone; strength01: number };
   /** Clean punches landed in a row; a block or a punch taken ends the run. */
   streak?: number;
   /** The window after a dodge is open: the next punch counts as a counter. */
@@ -341,8 +347,7 @@ interface BoxingTrainingScoreboard {
 }
 
 export type BoxingHudState = GameHudState & {
-  impact?: { id: number; tone: ImpactFlashTone; strength01: number };
-  boxing: BoxingScoreboard;
+  boxing: BoxingHudPayload;
 };
 
 interface QueuedPunch {
@@ -460,7 +465,7 @@ export class BoxingGame {
   private opponentHitHand: Hand = 'right';
   private opponentHitState: 'hit' | 'bodyHit' = 'hit';
   private playerHitHand: Hand = 'right';
-  private impactFlash: BoxingHudState['impact'];
+  private impactFlash: BoxingHudPayload['impact'];
   /** The punch key alternates arms, so two taps are a one-two. */
   private cameraGuard = false;
   private cameraDuck = false;
@@ -842,7 +847,11 @@ export class BoxingGame {
     const observedAtMs = performance.now();
     if (this.mode === 'bag') {
       if (event.peakTimestampMs < this.runningSinceWallMs) return;
-      if (this.trainingActive()) this.landBagPunch(event.power01, event.hand);
+      // Same peak-time model as the fight: a punch is judged where the body peaked it, so the
+      // detector's confirmation latency cannot push an on-beat punch out of the hit window.
+      const ageMs = Math.max(0, observedAtMs - event.peakTimestampMs);
+      if (ageMs > MAX_PUNCH_LOOKBACK_MS) return;
+      if (this.trainingActive()) this.landBagPunch(event.power01, event.hand, ageMs);
       return;
     }
     if (this.mode === 'dodge') return;
@@ -1166,7 +1175,7 @@ export class BoxingGame {
     if (result.ko || this.match.winner !== decided) this.endMatch();
   }
 
-  private landBagPunch(power01: number, hand: Hand): void {
+  private landBagPunch(power01: number, hand: Hand, ageMs: number): void {
     if (this.bagTrainer?.snapshot.status !== 'active') return;
     this.landGlove(hand);
     if (!inPunchRange(this.playerPos, this.opponentPos)) {
@@ -1174,7 +1183,12 @@ export class BoxingGame {
       this.audio?.whoosh(0.45);
       return;
     }
-    const events = this.bagTrainer.punch({ timeSeconds: this.fightMs / 1000, strength01: power01 });
+    // The trainer clock never moves backwards: a punch whose confirmation overtook an earlier
+    // one is scored no earlier than it, and the trainer only trails the fight clock by the
+    // lookback (see stepBag), so the clamp does not bind for punches confirmed in order.
+    const peakSeconds = (this.fightMs - ageMs) / 1000;
+    const timeSeconds = Math.max(peakSeconds, this.bagTrainer.snapshot.timeSeconds);
+    const events = this.bagTrainer.punch({ timeSeconds, strength01: power01 });
     const landed = events.some(({ kind }) => kind === 'hit');
     this.feelImpact(landed ? (power01 >= 0.7 ? 'heavy' : 'hit') : 'blocked', 'opponent', hand, undefined, () => {
       this.bag?.hit(hand, power01);
@@ -1316,6 +1330,7 @@ export class BoxingGame {
       this.opponentHitS = Math.max(0, this.opponentHitS - animDt);
       this.hitShakeS = Math.max(0, this.hitShakeS - animDt);
       this.bag?.update(animDt);
+      this.bag?.cue(this.bagCueIntensity01());
       this.sparks.update(animDt);
       this.impactRing.update(animDt, this.camera);
     }
@@ -1352,7 +1367,30 @@ export class BoxingGame {
 
     this.fightMs += dtMs;
     this.movePlayer(dtMs);
-    this.applyBagEvents(trainer.advanceTo(this.fightMs / 1000));
+    // The trainer trails the fight clock by the punch lookback: a beat is only declared missed
+    // once every punch that could still claim it has had its confirmation arrive. Punches jump
+    // the clock forward to their peak, so the frame target is clamped to keep it monotonic.
+    const laggedSeconds = (this.fightMs - MAX_PUNCH_LOOKBACK_MS) / 1000;
+    this.applyBagEvents(trainer.advanceTo(Math.max(laggedSeconds, trainer.snapshot.timeSeconds)));
+  }
+
+  /**
+   * Intensity of the bag target pulse on the fight clock: it ramps in over the lead-in and dies
+   * inside the scoring window. The trainer clock trails real time by the punch lookback, so its
+   * exposed next beat can still be one whose window has already closed for a punch thrown now —
+   * skip ahead to the first beat a punch peaking right now could still score.
+   */
+  private bagCueIntensity01(): number {
+    const snapshot = this.bagTrainer?.snapshot;
+    if (snapshot?.status !== 'active') return 0;
+    const { beatIntervalSeconds, hitWindowSeconds } = DEFAULT_PUNCHING_BAG_CONFIG;
+    const nowSeconds = this.fightMs / 1000;
+    let beat = snapshot.nextBeatTimeSeconds;
+    while (beat + hitWindowSeconds < nowSeconds) beat += beatIntervalSeconds;
+    const timeToBeat = beat - nowSeconds;
+    return timeToBeat >= 0
+      ? clamp01(1 - timeToBeat / BAG_CUE_LEAD_SECONDS)
+      : clamp01(1 + timeToBeat / hitWindowSeconds);
   }
 
   private stepDodge(dtMs: number): void {
@@ -2166,6 +2204,7 @@ export class BoxingGame {
               }
             : undefined,
         boxing: {
+          ...(this.impactFlash ? { impact: this.impactFlash } : {}),
           streak: this.streak,
           ...(this.counterActive() ? { counterActive: true } : {}),
           playerHp: this.match.playerHp,
@@ -2181,7 +2220,6 @@ export class BoxingGame {
           ...(this.mode === 'fight' && this.match.winner ? { winner: this.match.winner } : {}),
           ...(training ? { training } : {}),
         },
-        ...(this.impactFlash ? { impact: this.impactFlash } : {}),
       },
       this.loop.simulationClockMs,
       immediate ? { immediate: true } : undefined,

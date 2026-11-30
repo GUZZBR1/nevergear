@@ -10,6 +10,11 @@ export interface PunchingBag {
   readonly root: THREE.Group;
   /** Applies one physical punch. Strength is clamped to 0..1; weak punches still move the bag a little. */
   hit(hand: Hand, strength01: number): void;
+  /**
+   * Swells and lights the target as the scoring instant approaches: 0 is the resting look,
+   * 1 the exact beat. Purely cosmetic — the caller owns the beat timeline.
+   */
+  cue(intensity01: number): void;
   /** Advances the pendulum by the caller-owned fixed-step delta. */
   update(dtSeconds: number): void;
   /** Centers the bag for a new training round without reallocating its meshes. */
@@ -63,10 +68,12 @@ export function createPunchingBag(): PunchingBag {
   topBand.name = 'punching-bag-top-band';
   const lowerBand = part(new THREE.CylinderGeometry(0.345, 0.345, 0.075, 22), 0x2477d2, material, 0, -0.36, 0);
   lowerBand.name = 'punching-bag-lower-band';
+  // The target owns a copy of the shared material so the beat cue lights it alone.
+  const targetMaterial = material.clone();
   const target = part(
     new THREE.CylinderGeometry(0.18, 0.18, 0.025, 24).rotateX(Math.PI / 2),
     0xffd66b,
-    material,
+    targetMaterial,
     0,
     0.08,
     0.345,
@@ -102,6 +109,12 @@ export function createPunchingBag(): PunchingBag {
       velocityZ += side * 0.34 * strength;
       twistVelocity += -side * 1.1 * strength;
     },
+    cue(intensity01) {
+      const intensity = clamp01(Number.isFinite(intensity01) ? intensity01 : 0);
+      target.scale.setScalar(1 + 0.4 * intensity);
+      // The target is painted 0xffd66b; the glow keeps that hue and dies with the intensity.
+      targetMaterial.emissive.setRGB(0.62 * intensity, 0.44 * intensity, 0.16 * intensity);
+    },
     update(dtSeconds) {
       if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return;
       integratePendulum(Math.min(dtSeconds, 0.05));
@@ -115,6 +128,7 @@ export function createPunchingBag(): PunchingBag {
       twistVelocity = 0;
       pivot.rotation.set(0, 0, 0);
       swing.rotation.set(0, 0, 0);
+      this.cue(0);
     },
   };
 }
