@@ -83,16 +83,21 @@ directly. The losses only affected the catalog/photo layer and the renderer's du
   roughness 0.7 — the games vertex-color their merged bodies with exactly that material. The drift
   (Lambert + DoubleSide on the site, Standard in the arena) is gone.
 - **Arena sliders are data-driven** from `FACE_SLIDERS` (`src/miis/faceLabels.ts`), the same source
-  the site editor uses; the ranges were verified identical to the `LIMITS` in `miiSpec.ts` before
-  wiring them up.
+  the site editor uses, and `FACE_SLIDERS` in turn derives its ranges from the exported
+  `MII_FACE_LIMITS` in `miiSpec.ts` — one source for the ranges normalization clamps to, so no
+  slider can offer a value normalization would quietly clamp back. The three previously hardcoded
+  copies were verified identical before wiring, so no UX-visible range changed.
 - **Honest save status on the site.** Persistence failure propagates from `saveSiteMii` through
   `setPlayerMii`, and the site editor now shows the arena editor's session-only message instead of
   claiming "Kwi saved in this browser" unconditionally.
 - **Write-only catalog fields removed.** `MiiProfile.id`/`isCpu`/`skill` (and their echoes on
   `SiteMii`) were written by the catalog and suggestion flow but read by nothing — games run their own
-  opponent systems. `validateMiiProfile` was test-only and moved into the catalog test file.
-- **Small dead code removed**: `MiiStage.yaw()` and the unused `handPinch`/`handPoint`/`handSide`/
-  `handTilt` poses.
+  opponent systems.
+- **Small dead code removed**: `MiiStage.yaw()`, the unused `handPinch`/`handPoint`/`handSide`/
+  `handTilt` poses, and `validateMiiProfile`. The validator was test-only: production sanitizes
+  stored profiles instead of validating them, and the catalog literals are constrained by the
+  `MiiProfile` union types at compile time, so the roster test now asserts directly what types cannot
+  enforce (hex colors, name length, unit-range measurements).
 - **The default name is no longer Portuguese for everyone.** The player Mii now starts unnamed
   (empty string) and the UI renders a localized 'Você'/'You' placeholder at the boundary; a saved
   name is data and is shown as-is.
