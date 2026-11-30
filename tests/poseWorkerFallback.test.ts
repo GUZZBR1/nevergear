@@ -144,6 +144,99 @@ describe('MediaPipe worker GPU-to-CPU fallback', () => {
     expect(cpuBitmap.close).toHaveBeenCalledOnce();
   });
 
+  it('closes the transferred pose bitmap before the fallback re-initialization settles', async () => {
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let resolveCpuCreate!: (task: MockTask) => void;
+    const cpuTask: MockTask = { close: vi.fn(), detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [] })) };
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          throw new Error('GPU graph failed.');
+        }),
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveCpuCreate = resolve;
+          }),
+      );
+
+    await import('../packages/core/src/providers/pose.worker');
+    const dispatch = async (data: WorkerRequest) => {
+      if (!worker.onmessage) throw new Error('worker message handler was not installed');
+      await worker.onmessage({ data } as MessageEvent<WorkerRequest>);
+    };
+    await dispatch({
+      type: 'INIT',
+      delegate: 'GPU',
+      wasmBaseUrl: '/mediapipe/wasm-1.2.3',
+      modelUrl: '/mediapipe/pose.task',
+    });
+
+    const bitmap = { width: 640, height: 480, close: vi.fn() } as unknown as ImageBitmap;
+    const frameDone = dispatch({ type: 'FRAME', bitmap, requestId: 1, captureEpoch: 1, timestampMs: 10 });
+    await vi.waitFor(() => expect(resolveCpuCreate).toBeTypeOf('function'));
+
+    // The fallback re-initialization is still in flight, but the transferred bitmap is scarce and
+    // nothing past inference reads it: it must already be closed.
+    expect(bitmap.close).toHaveBeenCalledOnce();
+
+    resolveCpuCreate(cpuTask);
+    await frameDone;
+
+    const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as WorkerReply);
+    expect(replies().some((reply) => reply.type === 'FALLBACK' && reply.to === 'CPU')).toBe(true);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('closes the transferred hand bitmap before the fallback re-initialization settles', async () => {
+    type MockTask = Awaited<ReturnType<typeof mediaPipe.createFromOptions>>;
+    let resolveCpuCreate!: (task: MockTask) => void;
+    const cpuTask: MockTask = {
+      close: vi.fn(),
+      detectForVideo: vi.fn(() => ({ landmarks: [], worldLandmarks: [], handedness: [] })),
+    };
+    mediaPipe.createFromOptions
+      .mockResolvedValueOnce({
+        close: vi.fn(),
+        detectForVideo: vi.fn(() => {
+          throw new Error('GPU graph failed.');
+        }),
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveCpuCreate = resolve;
+          }),
+      );
+
+    await import('../packages/core/src/providers/hand.worker');
+    const dispatch = async (data: HandWorkerRequest) => {
+      if (!worker.onmessage) throw new Error('worker message handler was not installed');
+      await worker.onmessage({ data } as MessageEvent<HandWorkerRequest>);
+    };
+    await dispatch({
+      type: 'INIT',
+      delegate: 'GPU',
+      wasmBaseUrl: '/mediapipe/wasm-1.2.3',
+      modelUrl: '/mediapipe/hand.task',
+    });
+
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const frameDone = dispatch({ type: 'FRAME', bitmap, requestId: 1, timestampMs: 10 });
+    await vi.waitFor(() => expect(resolveCpuCreate).toBeTypeOf('function'));
+
+    expect(bitmap.close).toHaveBeenCalledOnce();
+
+    resolveCpuCreate(cpuTask);
+    await frameDone;
+
+    const replies = () => worker.postMessage.mock.calls.map(([reply]) => reply as HandWorkerReply);
+    expect(replies().some((reply) => reply.type === 'FALLBACK' && reply.to === 'CPU')).toBe(true);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
   it('warms up the pose graph at timestamp 0 and shifts real frame timestamps', async () => {
     const detectCalls: number[] = [];
     mediaPipe.createFromOptions.mockResolvedValueOnce({

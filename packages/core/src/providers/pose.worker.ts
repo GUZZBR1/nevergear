@@ -207,8 +207,19 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
     return;
   }
   try {
+    // Only the dimensions are needed after inference: copy them before releasing the frame.
+    const frameWidth = bitmap.width;
+    const frameHeight = bitmap.height;
     const inferenceStart = performance.now();
-    const result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    let result: ReturnType<PoseLandmarker['detectForVideo']>;
+    try {
+      result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    } finally {
+      // A transferred bitmap is neutered on transfer and scarce, and nothing past inference reads
+      // it: release it here instead of holding it open across the async verdict below, whose
+      // delegate re-initialization can take seconds.
+      bitmap.close();
+    }
     const inferenceMs = performance.now() - inferenceStart;
     // Latency verdict on real frames: the GPU delegate over software GL costs ~96-243 ms/frame
     // without ever throwing, so only timing evidence can catch it. Decided once, early — and
@@ -245,8 +256,8 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         timestampMs,
         landmarks: simplify(result.landmarks[0]),
         worldLandmarks: simplify(result.worldLandmarks[0]),
-        frameWidth: bitmap.width,
-        frameHeight: bitmap.height,
+        frameWidth,
+        frameHeight,
       } satisfies WorkerReply);
     }
   } catch (error) {
@@ -273,7 +284,5 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         message: fallbackResult.message,
       } satisfies WorkerReply);
     }
-  } finally {
-    bitmap.close();
   }
 };

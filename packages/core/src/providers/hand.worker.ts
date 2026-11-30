@@ -170,6 +170,7 @@ async function judgeLatency(
 async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame): Promise<void> {
   const epoch = initEpoch;
   if (!landmarker) {
+    bitmap.close();
     // During a delegate re-init the missing landmarker is expected — the frame is dropped so the
     // client releases its one-in-flight slot, but the session survives. Outside a transition it is
     // the fatal invariant violation it always was.
@@ -186,7 +187,15 @@ async function processFrame({ bitmap, timestampMs, requestId }: HandWorkerFrame)
   }
   try {
     const inferenceStart = performance.now();
-    const result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    let result: ReturnType<HandLandmarker['detectForVideo']>;
+    try {
+      result = landmarker.detectForVideo(bitmap, timestampMs + GRAPH_TIMESTAMP_OFFSET_MS);
+    } finally {
+      // A transferred frame is neutered on transfer and scarce, and nothing past inference reads
+      // it: release it here instead of holding it open across the async verdict below, whose
+      // delegate re-initialization can take seconds.
+      bitmap.close();
+    }
     const inferenceMs = performance.now() - inferenceStart;
     const hands = observations(result);
     // The reply waits for a delegate switch: the client keeps its one-in-flight slot, so no frame
@@ -265,10 +274,7 @@ self.onmessage = async ({ data }: MessageEvent<HandWorkerRequest>) => {
     return;
   }
 
-  // The transferred frame is owned here; this is its only close, on every path.
-  try {
-    await processFrame(data);
-  } finally {
-    data.bitmap.close();
-  }
+  // The transferred frame is owned by processFrame, which closes it on every path: either before
+  // the error reply when no landmarker exists, or immediately after inference returns or throws.
+  await processFrame(data);
 };
