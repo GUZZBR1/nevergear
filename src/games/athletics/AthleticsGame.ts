@@ -8,9 +8,9 @@ import { GameLoop } from '../core/GameLoop';
 import {
   HUD_MIN_INTERVAL_MS,
   createThrottledHudPublisher,
+  type GameHudState,
   type HudBanner,
   type HudFeedback,
-  type HudLearn,
 } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
@@ -33,15 +33,7 @@ import type { Lang } from '../../i18n';
 import type { LocomotionReading, RunnerForm } from '../../kinematics/locomotion';
 import { gameText, placeLabel } from '../../gameText';
 
-export interface AthleticsHudState {
-  score: number;
-  label: string;
-  speed01: number;
-  status: string;
-  banner?: HudBanner;
-  /** Warm-up progress. */
-  learn?: HudLearn;
-  feedback?: HudFeedback;
+export interface AthleticsHudState extends GameHudState {
   finished?: {
     title: string;
     detail: string;
