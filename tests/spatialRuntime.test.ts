@@ -8,7 +8,7 @@ import type {
   WorkerReply,
   WorkerRequest,
 } from '@nevergear/spatial-core';
-import { SpatialRuntime } from '@nevergear/spatial-core';
+import { HandClient, SpatialRuntime } from '@nevergear/spatial-core';
 import type { HandProviderClient, PoseProviderClient, SpatialObservation } from '@nevergear/spatial-core';
 import { pose } from './fixtures/syntheticPose';
 import { handSnapshot } from './fixtures/syntheticHand';
@@ -347,6 +347,37 @@ describe('SpatialRuntime context switching', () => {
     expect(poseClient.disposeCount).toBe(1);
     expect(onStatus).toHaveBeenCalledWith('pose', 'error', 'capture startup failed');
     expect(runtime.activeContext).toBeUndefined();
+    runtime.dispose();
+  });
+
+  it('does not create a worker when the built-in hand client is cancelled from its loading callback', async () => {
+    class UnconstructedWorker {
+      static instance: UnconstructedWorker | undefined;
+      constructor(_url: URL, _options: WorkerOptions) {
+        UnconstructedWorker.instance = this;
+      }
+    }
+    vi.stubGlobal('Worker', UnconstructedWorker);
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const poseClient = new FakePoseClient();
+    let runtime: SpatialRuntime;
+    let poseActivation: Promise<boolean> | undefined;
+    const onStatus = vi.fn((context: string, status: string) => {
+      if (context === 'hand' && status === 'loading') poseActivation = runtime.activate('pose');
+    });
+    runtime = new SpatialRuntime({
+      video: makeVideo(),
+      handAssets: { wasmBaseUrl: '/vision-wasm', modelUrl: '/hand.task' },
+      createHandClient: () => new HandClient({ wasmBaseUrl: '/vision-wasm', modelUrl: '/hand.task' }),
+      createPoseClient: () => poseClient,
+      onObservation: vi.fn(),
+      onStatus,
+    });
+
+    await expect(runtime.activate('hand')).resolves.toBe(false);
+    await expect(poseActivation).resolves.toBe(true);
+    expect(UnconstructedWorker.instance).toBeUndefined();
+    expect(runtime.activeContext).toBe('pose');
     runtime.dispose();
   });
 

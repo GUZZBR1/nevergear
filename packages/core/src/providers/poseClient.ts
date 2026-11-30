@@ -21,6 +21,7 @@ export class PoseClient {
   private readonly capturePump = new VideoFramePump();
   private nextRequestId = 1;
   private captureEpoch = 0;
+  private initializationEpoch = 0;
   private capturing = false;
   private callbacks?: PoseClientCallbacks;
   private resolveInitialization?: () => void;
@@ -74,6 +75,7 @@ export class PoseClient {
   }
 
   dispose(): void {
+    this.initializationEpoch += 1;
     this.pauseCapture();
     const worker = this.worker;
     this.worker = undefined;
@@ -98,7 +100,11 @@ export class PoseClient {
   }
 
   private async spawn(preferred: Delegate): Promise<void> {
+    const initializationEpoch = this.initializationEpoch;
     this.callbacks?.onStatus('loading', 'Carregando MediaPipe e modelo local…');
+    if (initializationEpoch !== this.initializationEpoch) {
+      throw new Error('PoseClient was disposed before initialization completed.');
+    }
     const worker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
     this.worker = worker;
     const initialized = new Promise<void>((resolve, reject) => {
