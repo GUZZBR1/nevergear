@@ -38,7 +38,7 @@ The cleanup plan claimed `step`/`sprint`/`jump` events in `actionPipeline.ts` an
 - **`RunGate` does NOT die.** It lives in `src/games/core/runGate.ts` and `BoxingGame.ts:352` instantiates it (`BoxingGame.ts:15` import). Untouched by this removal.
 - **`sprint`/`step` events stay alive.** `actionPipeline.ts` emits them from the torso channel, **Athletics is driven by the same locomotion cadence** (`sprintSpeed01`/`cadenceSpm`), and `App.tsx` plays `step` audio for Athletics.
 - **`jump` events partially die.** The only gameplay consumer is the track game and its jump audio. After removal, `JumpDetector` events have no gameplay consumer — a candidate for a follow-up cleanup inside `actionPipeline`, with its own verification, including recording tooling and calibration.
-- **Bounce, walk, and lane detectors are NOT track-only.** `BounceDetector` and `WalkDetector` are part of `CadenceTracker`, which `LocomotionAnalyzer` runs for Athletics. `LanePositionTracker` feeds `laneZone` to `AdaptiveCalibrator` for every sport. Removing the track does not make any of them dead.
+- **Bounce, walk, and lane detectors are NOT track-only.** `BounceDetector` and `WalkDetector` are part of `CadenceTracker`, which `LocomotionAnalyzer` runs for Athletics. `LanePositionTracker` feeds the lateral-control evidence passed to `AdaptiveCalibrator` outside boxing; boxing passes its tighter dodge zone instead. Removing the track does not make any of them dead.
 
 ## 3. What must be verified before deleting anything
 

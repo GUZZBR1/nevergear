@@ -95,12 +95,18 @@ describe('hand worker', () => {
     await init();
     for (let requestId = 1; requestId <= 5; requestId++) await frame(requestId).done;
 
+    // The transition frame's inference ran on the GPU delegate, but its HAND reply is posted only
+    // after the FALLBACK notice: ordering alone cannot attribute it, the reply must name it.
     expect(replies.slice(-2)).toMatchObject([
       { type: 'FALLBACK', to: 'CPU' },
-      { type: 'HAND', requestId: 5 },
+      { type: 'HAND', requestId: 5, delegate: 'GPU' },
     ]);
     expect(replies.some((reply) => reply.type === 'ERROR')).toBe(false);
     expect(mediaPipe.timestamps.at(-1)).toEqual({ delegate: 'CPU', timestampMs: 0 });
+
+    const afterSwitch = frame(6);
+    await afterSwitch.done;
+    expect(replies.at(-1)).toMatchObject({ type: 'HAND', requestId: 6, delegate: 'CPU' });
   });
 
   it('reports a failed latency fallback against the request still in flight', async () => {

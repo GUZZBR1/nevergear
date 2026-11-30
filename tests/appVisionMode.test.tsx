@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as poseRecorderModule from '../src/cv/diagnostics/poseRecorder';
-import App from '../src/App';
+import ArenaApp from '../src/ArenaApp';
 import { LangProvider, useLang } from '../src/i18n';
 import { pose } from './fixtures/syntheticPose';
 import type { PoseSnapshot } from '../src/cv/protocol';
@@ -128,7 +128,7 @@ it('switches the camera back to hand tracking when play exits to the channel men
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -235,7 +235,7 @@ it('returns focus to boxing after a pointer trace export and keeps keyboard acti
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -306,7 +306,7 @@ it('shows the auto-upgrade disclosure without requiring hover', async () => {
       root.render(
         <LangProvider>
           <LanguageSwitchButton />
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -386,7 +386,7 @@ it('includes the camera-stop detector reset in a trace exported before another p
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -462,7 +462,7 @@ it('runs the three Iron Man stages in order, shows the summary, and discards a c
     await act(async () =>
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       ),
     );
@@ -512,7 +512,7 @@ it('reads and updates the migrated mute preference under the Nevergear key', asy
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -580,7 +580,7 @@ it('preserves and saves a guided recording across arena language switches', asyn
       root.render(
         <LangProvider>
           <LanguageSwitchButton />
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -667,7 +667,7 @@ it('releases the camera and says so when the device disconnects', async () => {
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -732,7 +732,7 @@ it('saves the diagnostic footage and explains the disconnect in English', async 
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -812,7 +812,7 @@ it('keeps the frames of an earlier Iron Man stage out of the next stage clip', a
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });
@@ -928,7 +928,7 @@ function diagnosticSession() {
     await act(async () => {
       root.render(
         <LangProvider>
-          <App />
+          <ArenaApp />
         </LangProvider>,
       );
     });

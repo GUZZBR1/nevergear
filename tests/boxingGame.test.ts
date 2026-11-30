@@ -364,6 +364,7 @@ describe('BoxingGame guard', () => {
     const { run, read } = start();
     run(1.95);
     expect(read().boxing).toEqual({
+      impact: { id: 1, tone: 'taken', strength01: 0.85 },
       streak: 0,
       playerHp: 90,
       opponentHp: 100,
