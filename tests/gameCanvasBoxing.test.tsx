@@ -473,6 +473,28 @@ it('renders the impact flash from the boxing payload', async () => {
   const flash = container.querySelector('.boxing-impact-vignette.heavy');
   expect(flash).not.toBeNull();
   expect((flash as HTMLElement).style.getPropertyValue('--impact-strength')).toBe('0.8');
+
+  await act(async () => {
+    games[0]!.updateHud!({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      boxing: {
+        impact: { id: 8, tone: 'heavy', strength01: 0.8 },
+        playerHp: 80,
+        opponentHp: 70,
+        maxHp: 100,
+        round: 1,
+        rounds: 3,
+        secondsLeft: 120,
+        segmentRound: 1,
+      },
+    });
+  });
+  const replacement = container.querySelector('.boxing-impact-vignette.heavy');
+  expect(replacement).not.toBeNull();
+  expect(replacement).not.toBe(flash);
   await act(async () => {
     root.unmount();
   });
