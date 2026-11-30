@@ -1,4 +1,4 @@
-import { AdaptiveCalibrator } from '../../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../../src/kinematics/adaptiveCalibrator';
 import type { CalibrationProfile, PoseSnapshot } from '../../src/cv/protocol';
 import { segmentAt, TRACK_RECORDING_SCRIPT, type SegmentKind } from '../../src/cv/diagnostics/recordingScript';
 import { ActionPipeline } from '../../src/kinematics/actionPipeline';

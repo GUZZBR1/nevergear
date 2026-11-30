@@ -1,5 +1,5 @@
 import type { AvatarPose, Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
-import { AdaptiveCalibrator } from './cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from './kinematics/adaptiveCalibrator';
 import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { preferredDelegate } from './cv/delegate';
 import { ActionPipeline } from './kinematics/actionPipeline';

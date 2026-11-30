@@ -1,5 +1,5 @@
 import { parsePoseRecording } from '@nevergear/spatial-core';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import type { CalibrationProfile, PoseSnapshot, SportActionEvent } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import type { PunchDiagnostics } from '../src/kinematics/punchDetector';

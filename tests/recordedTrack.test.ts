@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RECORDING_SCRIPT_IDENTITIES, segmentAt, TRACK_RECORDING_SCRIPT } from '../src/cv/diagnostics/recordingScript';
 import { PoseRecorder, rememberFrame } from '../src/cv/diagnostics/poseRecorder';
 import type { RecordedPoseFrame } from '../src/cv/diagnostics/recordingDiagnostics';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import type { CalibrationProfile } from '../src/cv/protocol';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { replayTrack, summarize } from './fixtures/replayTrack';

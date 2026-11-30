@@ -1,8 +1,8 @@
-import type { CalibrationProfile, Hand, Point3, PoseSnapshot } from './protocol';
+import type { CalibrationProfile, Hand, Point3, PoseSnapshot } from '@nevergear/spatial-core';
 import { OneEuroFilter } from '@nevergear/spatial-core';
-import { bodyLocalPoint } from '../kinematics/bodyFrame';
-import { EXIT_LANE_SW } from '../kinematics/postureSignals';
-import { clamp, distance3, isFinitePoint, landmarkConfidence, median, midpoint } from '../kinematics/math';
+import { bodyLocalPoint } from './bodyFrame';
+import { EXIT_LANE_SW } from './postureSignals';
+import { clamp, distance3, isFinitePoint, landmarkConfidence, median, midpoint } from './math';
 
 const UPPER_CORE = [11, 12] as const;
 const WRIST_INDEX: Record<Hand, 15 | 16> = { left: 15, right: 16 };

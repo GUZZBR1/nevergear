@@ -26,7 +26,7 @@ flowchart LR
   Core --> Workers[Pose and hand module Workers]
   Workers --> MediaPipe[Local MediaPipe WASM and task models]
   Core --> Snapshots[PoseSnapshot / HandSnapshot]
-  Arena --> Calibration[src/cv/adaptiveCalibrator.ts]
+  Arena --> Calibration[src/kinematics/adaptiveCalibrator.ts]
   Snapshots --> Kinematics[src/kinematics: pure detectors]
   Kinematics --> Events[SportActionEvent / ContinuousControls]
   Events --> GameCanvas[src/ui/GameCanvas.tsx]
@@ -45,7 +45,7 @@ flowchart LR
 | Hand worker, capture and in-flight frame | `packages/core/src/providers/handClient.ts` | Owns the hand Worker, worker request correlation, resizing and live capture. `processFrame` closes rejected bitmaps and transfers accepted ones; the shared pump owns scheduling and single-flight. |
 | App hand adapter | `src/cv/handClient.ts` | Supplies versioned local asset URLs and asset warming. It no longer implements a second capture scheduler. |
 | Alternate provider switching | `packages/core/src/runtime/spatialRuntime.ts` | Owns a provider generation. It delegates live capture to providers that support it; each processFrame-only hand activation owns a separate pump. It is exported and tested, but no production caller was found. |
-| Calibration and action history | `src/App.tsx`, `src/cv/adaptiveCalibrator.ts`, `src/kinematics/*` | The coordinator owns long-lived instances; pure detectors own their local filters and timing windows. `adaptiveCalibrator.ts` consumes kinematics helpers; the reverse type dependency was removed in round 2 by importing contracts from `@nevergear/spatial-core`. |
+| Calibration and action history | `src/App.tsx`, `src/kinematics/adaptiveCalibrator.ts`, `src/kinematics/*` | The coordinator owns long-lived instances; pure detectors own their local filters and timing windows. `adaptiveCalibrator.ts` consumes kinematics helpers; the reverse type dependency was removed in round 2 by importing contracts from `@nevergear/spatial-core`. |
 | Three.js renderer, fixed-step clock and shared scenery | `src/games/core/GameLoop.ts`, `src/games/core/scenery.ts` | Game instances own their scene objects; shared game primitives live under `games/core` rather than a single sport. |
 | Rules and match state | `src/games/track/*`, `src/games/athletics/*`, `src/games/tennis/*`, `src/games/boxing/*` | Pure rules have direct deterministic tests; rendering is owned by each game class. Cross-game imports remain in the backlog for a dedicated ownership pass. |
 | Website and menu state | React modules under `src/app`, `src/components`, `src/pages`, `src/ui` | Local UI state stays in React. The language provider owns selected language. |
@@ -99,7 +99,7 @@ flowchart LR
 
 ### Change
 
-- Modules in `src/kinematics` import pose/calibration contracts directly from `@nevergear/spatial-core`, removing their type dependency on the `src/cv/protocol.ts` re-export and, with it, the source cycle with `src/cv/adaptiveCalibrator.ts`.
+- Modules in `src/kinematics` import pose/calibration contracts directly from `@nevergear/spatial-core`, removing their type dependency on the `src/cv/protocol.ts` re-export and, with it, the source cycle with adaptive calibration.
 - A Biome override scoped to `src/kinematics/**` rejects imports from CV/adapters, UI, games, pages, React, Three.js and MediaPipe. It also blocks DOM, video, canvas, worker and animation globals.
 - Core imports are limited to data contracts, `OneEuroFilter` and pure detectors already canonical in the package (such as `RotationalFlickDetector`); the mixed barrel is not open to providers and browser runtime code.
 - Restricted internal imports use patterns that cover different nesting depths. The rule also blocks reads of the global clock: `kinematicsMs` had no consumers and was removed; `ActionPipeline.reset(timestampMs)` now receives the timestamp from its coordinator.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AdaptiveCalibrator } from '../src/cv/adaptiveCalibrator';
+import { AdaptiveCalibrator } from '../src/kinematics/adaptiveCalibrator';
 import * as flags from '../src/cv/diagnostics/flags';
 import { ActionPipeline } from '../src/kinematics/actionPipeline';
 import { EXIT_DODGE_SW } from '../src/kinematics/postureSignals';

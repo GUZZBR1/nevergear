@@ -6,7 +6,7 @@ Date: November 25, 2026 · Research based on **primary sources**: running biomec
 
 > Method note: this research was conducted using web search only (abstracts, summaries, and indexed excerpts), without reading full text beyond what those excerpts expose. Where only an abstract was available, that is indicated. No figures are invented: where a source provides no value, the gap is stated.
 
-> **Path note (November 29, 2026):** the `AutoCalibrator` cited above (`src/cv/autoCalibrator.ts`) was superseded by continuous adaptive calibration in `src/cv/adaptiveCalibrator.ts` — the framing question and the torso-only findings still apply to it.
+> **Path note (November 29, 2026):** the `AutoCalibrator` cited above (`src/cv/autoCalibrator.ts`) was superseded by continuous adaptive calibration in `src/kinematics/adaptiveCalibrator.ts` — the framing question and the torso-only findings still apply to it.
 
 ---
 

@@ -4,7 +4,7 @@ Date: November 25, 2026 · Audited state: `main` after merge (`fc3e6a4`, PR #1) 
 
 This audit was conducted against **primary sources**: repository code, the `.d.ts` files and compiled bundle under `node_modules/@mediapipe/tasks-vision/`, the `.wasm` binary (memory/code sections inspected), the npm registry (`npm view`), official docs (ai.google.dev), C++/proto/TS source on GitHub (`google-ai-edge/mediapipe`), and MDN. It complements `docs/analise-de-gargalos.md` (the November bottleneck analysis) — findings already fixed in the merge are marked.
 
-> **Path note (November 29, 2026):** the layout cited below is the audited one. The worker, client and 1-Euro filter now live in `packages/core/src/providers/pose.worker.ts`, `packages/core/src/providers/poseClient.ts` and `packages/core/src/filters/oneEuroFilter.ts` — `src/cv/` keeps only thin app adapters — and the explicit `Calibrator` was superseded by continuous adaptive calibration in `src/cv/adaptiveCalibrator.ts`. Line numbers refer to the audited commit `fc3e6a4`, not the current tree.
+> **Path note (November 29, 2026):** the layout cited below is the audited one. The worker, client and 1-Euro filter now live in `packages/core/src/providers/pose.worker.ts`, `packages/core/src/providers/poseClient.ts` and `packages/core/src/filters/oneEuroFilter.ts` — `src/cv/` keeps only thin app adapters — and the explicit `Calibrator` was superseded by continuous adaptive calibration in `src/kinematics/adaptiveCalibrator.ts`. Line numbers refer to the audited commit `fc3e6a4`, not the current tree.
 
 ---
 
