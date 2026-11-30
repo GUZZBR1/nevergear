@@ -13,6 +13,7 @@ import {
   type HudFeedback,
 } from '../core/hud';
 import { PoseTrackingClock } from '../core/poseTrackingClock';
+import type { FramingAdvice } from '../../kinematics/framing';
 import { createMiiRunner, type MiiRunner } from './miiRunner';
 import {
   COUNTDOWN_S,
@@ -214,7 +215,7 @@ export class AthleticsGame {
     });
   }
 
-  setFraming(advice: string | undefined, handsHidden?: boolean): void {
+  setFraming(advice: FramingAdvice | undefined, handsHidden?: boolean): void {
     this.race.setFraming(advice, handsHidden);
   }
 

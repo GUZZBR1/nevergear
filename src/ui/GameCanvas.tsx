@@ -9,6 +9,7 @@ import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
 import { OPPONENT_PROFILES, type OpponentProfileId } from '../games/boxing/opponentProfiles';
 import type { ArmMotion } from '../kinematics/armMotion';
+import type { FramingAdvice } from '../kinematics/framing';
 import type { LocomotionReading } from '../kinematics/locomotion';
 import type { AvatarPose } from '@nevergear/spatial-core';
 import type { SwingTracking } from '../kinematics/actionPipeline';
@@ -65,7 +66,7 @@ export interface GameEngineHandle {
   setTossObservation?(frame: TossPoseFrame): void;
   setArmMotions?(motions: readonly ArmMotion[]): void;
   setSwingTracking?(tracking: SwingTracking): void;
-  setFraming?(advice: string | undefined, handsHidden?: boolean): void;
+  setFraming?(advice: FramingAdvice | undefined, handsHidden?: boolean): void;
   resetLaneZone?(): void;
   setDodgeZone?(zone: -1 | 0 | 1 | undefined, atMs?: number | null): void;
   setGuard?(guard: boolean | undefined, atMs?: number | null): void;

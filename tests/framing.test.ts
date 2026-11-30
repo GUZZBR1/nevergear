@@ -42,9 +42,9 @@ describe('framing', () => {
       });
     const framed = (index: number) => (index === 0 ? { y: 0.2 } : {});
     expect(at(framed)).toBeUndefined();
-    expect(at((index) => (index === 0 ? { y: 0.02 } : {}))).toMatch(/cima/);
-    expect(at((index, x) => (index === 0 ? { y: 0.2 } : { x: 0.5 + (x - 0.5) * 4 }))).toMatch(/Afaste/);
-    expect(at((index, x) => (index === 0 ? { y: 0.2 } : { x: x + 0.3 }))).toMatch(/meio/);
+    expect(at((index) => (index === 0 ? { y: 0.02 } : {}))).toBe('headroom');
+    expect(at((index, x) => (index === 0 ? { y: 0.2 } : { x: 0.5 + (x - 0.5) * 4 }))).toBe('too-close');
+    expect(at((index, x) => (index === 0 ? { y: 0.2 } : { x: x + 0.3 }))).toBe('off-center');
   });
 
   it('sees both hands raised, and not just one', () => {
