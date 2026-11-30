@@ -52,6 +52,8 @@ function encode(text: string): string {
   text = text
     .replace(/−/g, '-')
     .replace(/≥/g, '>=')
+    .replace(/ć/g, 'c')
+    .replace(/Ć/g, 'C')
     .replace(/ᵢ/g, '_i')
     .replace(/ᵣ/g, '_r')
     .replace(/𝓰/g, '_g')
@@ -164,7 +166,7 @@ export function buildPdf(title: string, blocks: PdfBlock[]): Blob {
     body += `${n} 0 obj\n${objects[n]}\nendobj\n`;
   }
   const xrefAt = body.length;
-  const count = objects.length; // objetos 0..count-1
+  const count = objects.length; // Objects 0..count-1.
   let xref = `xref\n0 ${count}\n0000000000 65535 f \n`;
   for (let n = 1; n < count; n += 1) {
     xref += `${String(offsets[n] ?? 0).padStart(10, '0')} 00000 ${offsets[n] === undefined ? 'f' : 'n'} \n`;
