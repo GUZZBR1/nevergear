@@ -114,8 +114,9 @@ function snapshotHudValue<T>(value: T): T {
  * that could have been kept alive, at a negligible, constant rate.
  *
  * Contract for producers: never mutate a state, or anything nested in it, after publishing it.
- * Build a new object for whatever changed. A mutation in place is compared against itself and the
- * HUD does not see it; the periodic copy cannot recover it, since nothing is published meanwhile.
+ * Build a new object for whatever changed. Except right after a delivery that kept a copy (the
+ * first and every `SNAPSHOT_EVERY`th), a mutation in place is compared against itself and the HUD
+ * does not see it; the next copy never comes, since nothing is delivered meanwhile.
  */
 const SNAPSHOT_EVERY = 64;
 
