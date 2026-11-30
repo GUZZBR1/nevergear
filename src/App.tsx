@@ -6,10 +6,10 @@ import { BoxingTraceRecorder } from './cv/diagnostics/boxingTrace';
 import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
 import { type Photo, PhotoTrail } from './cv/diagnostics/photoTrail';
 import {
+  ATHLETICS_RECORDING_SCRIPT,
   BOXING_ARMS_SCRIPT,
   RECORDING_SCRIPT_IDENTITIES,
   TENNIS_RECORDING_SCRIPT,
-  TRACK_RECORDING_SCRIPT,
 } from './cv/diagnostics/recordingScript';
 import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
 import type { RecordedPoseFrame } from './cv/diagnostics/recordingDiagnostics';
@@ -360,13 +360,17 @@ export default function App({ exit }: { exit?: ReactNode }) {
       }
       resetPerception();
       const script =
-        sport === 'tennis' ? TENNIS_RECORDING_SCRIPT : sport === 'boxing' ? BOXING_ARMS_SCRIPT : TRACK_RECORDING_SCRIPT;
+        sport === 'tennis'
+          ? TENNIS_RECORDING_SCRIPT
+          : sport === 'boxing'
+            ? BOXING_ARMS_SCRIPT
+            : ATHLETICS_RECORDING_SCRIPT;
       const scriptIdentity =
         sport === 'tennis'
           ? RECORDING_SCRIPT_IDENTITIES.tennis
           : sport === 'boxing'
             ? RECORDING_SCRIPT_IDENTITIES.boxingArms
-            : RECORDING_SCRIPT_IDENTITIES.track;
+            : RECORDING_SCRIPT_IDENTITIES.athletics;
       recorderRef.current = new PoseRecorder([], {
         captureMode: 'guided',
         script,
