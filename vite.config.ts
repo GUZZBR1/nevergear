@@ -34,6 +34,13 @@ export default defineConfig(({ mode }) => ({
         branches: 74,
         functions: 76,
         lines: 80,
+        'src/lib/pdf.ts': {
+          statements: 85,
+          branches: 60,
+          functions: 95,
+          lines: 90,
+          perFile: true,
+        },
       },
     },
   },
