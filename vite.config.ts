@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => ({
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
     globalSetup: ['./scripts/check-core-dist-freshness.ts'],
+    forceRerunTriggers: ['**/package.json', '**/{vitest,vite}.config.*', '**/packages/core/src/**'],
     clearMocks: true,
     coverage: {
       provider: 'v8',

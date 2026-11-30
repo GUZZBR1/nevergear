@@ -22,20 +22,20 @@ interface TestsRerunRegistrar {
   onTestsRerun(callback: (testFiles: unknown[]) => Promise<void> | void): void;
 }
 
-async function listFiles(directory: string): Promise<string[]> {
+async function listPaths(directory: string, includeDirectories: boolean): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
-  const files: string[] = [];
+  const paths: string[] = includeDirectories ? [directory] : [];
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...(await listFiles(path)));
-    else if (entry.isFile()) files.push(path);
+    if (entry.isDirectory()) paths.push(...(await listPaths(path, includeDirectories)));
+    else if (entry.isFile()) paths.push(path);
   }
-  return files;
+  return paths;
 }
 
-async function timestamps(directory: string): Promise<FileTimestamp[]> {
-  const files = await listFiles(directory);
-  return Promise.all(files.map(async (path) => ({ path, mtimeMs: (await stat(path)).mtimeMs })));
+async function timestamps(directory: string, includeDirectories = false): Promise<FileTimestamp[]> {
+  const paths = await listPaths(directory, includeDirectories);
+  return Promise.all(paths.map(async (path) => ({ path, mtimeMs: (await stat(path)).mtimeMs })));
 }
 
 function newest(files: readonly FileTimestamp[]): FileTimestamp {
@@ -53,11 +53,11 @@ function oldest(files: readonly FileTimestamp[]): FileTimestamp {
 export async function assertCoreDistFresh(root: string): Promise<void> {
   const sourceDirectory = join(root, 'packages/core/src');
   const distDirectory = join(root, 'packages/core/dist');
-  const sourceFiles = await timestamps(sourceDirectory);
+  const sourceInputs = await timestamps(sourceDirectory, true);
   for (const input of BUILD_INPUT_FILES) {
     const path = join(root, input);
     try {
-      sourceFiles.push({ path, mtimeMs: (await stat(path)).mtimeMs });
+      sourceInputs.push({ path, mtimeMs: (await stat(path)).mtimeMs });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
@@ -70,7 +70,7 @@ export async function assertCoreDistFresh(root: string): Promise<void> {
   }
   if (!distFiles.length) throw new Error(`@nevergear/spatial-core dist is empty. ${BUILD_INSTRUCTION}`);
 
-  const latestSource = newest(sourceFiles);
+  const latestSource = newest(sourceInputs);
   const earliestDist = oldest(distFiles);
   if (latestSource.mtimeMs <= earliestDist.mtimeMs) return;
   throw new Error(
