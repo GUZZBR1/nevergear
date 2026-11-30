@@ -22,10 +22,7 @@ type GameHudState = CoreHudState & {
   /** Legacy obstacle-course fields, kept structurally while the unreachable game still exists. */
   combo?: number;
   result?: { points: number; ranking: number[]; position?: number };
-  finished?: AthleticsHudState['finished'];
-  framing?: boolean;
-  energy?: AthleticsHudState['energy'];
-  runners?: AthleticsHudState['runners'];
+  athletics?: AthleticsHudState['athletics'];
   tennis?: TennisHudState['tennis'];
   boxing?: BoxingScoreboard;
   impact?: { id: number; tone: 'hit' | 'heavy' | 'block' | 'taken'; strength01: number };
@@ -205,6 +202,7 @@ function GameRun({
     speed01: 0,
     status: tr('Pronto para jogar', 'Ready to play'),
   }));
+  const athletics = hud.athletics;
   const hudRef = useRef(setHud);
   hudRef.current = setHud;
   const engineRef = useRef<GameEngineHandle | null>(null);
@@ -220,7 +218,8 @@ function GameRun({
   }, [tracking]);
 
   // The 100 m asks for a new run with the body: both hands held up.
-  const restartByBody = Math.max(hud.finished?.restart01 ?? 0, hud.tennis?.winner ? hud.tennis.restart01 : 0) >= 1;
+  const restartByBody =
+    Math.max(athletics?.finished?.restart01 ?? 0, hud.tennis?.winner ? hud.tennis.restart01 : 0) >= 1;
   const restartRef = useRef(onRestart);
   restartRef.current = onRestart;
   useEffect(() => {
@@ -228,7 +227,7 @@ function GameRun({
   }, [restartByBody, ironMan]);
 
   // Same rules as playing again: only after the result has been seen, and from arms that were down.
-  const over = Boolean(hud.finished || hud.tennis?.winner);
+  const over = Boolean(athletics?.finished || hud.tennis?.winner);
   const checkpoint = checkpointKey(hud);
   const lastCheckpointRef = useRef('');
   const checkpointRef = useRef(onCheckpoint);
@@ -288,10 +287,10 @@ function GameRun({
   completedRef.current = ironMan?.onComplete;
   const ironResult: IronManResult | undefined = !ironMan
     ? undefined
-    : sport === 'athletics' && hud.finished
+    : sport === 'athletics' && athletics?.finished
       ? {
           sport: 'athletics',
-          detail: `${hud.finished.detail} · ${placeLabel(hud.finished.standings.findIndex((runner) => runner.you) + 1, lang)}`,
+          detail: `${athletics?.finished.detail} · ${placeLabel(athletics?.finished.standings.findIndex((runner) => runner.you) + 1, lang)}`,
         }
       : sport === 'tennis' && hud.tennis?.winner
         ? {
@@ -355,7 +354,7 @@ function GameRun({
   const cueLost =
     Boolean(hud.banner?.lost) ||
     (tracking === 'SEM POSE' && trackedRef.current) ||
-    (Boolean(hud.framing) && hud.banner?.cue !== 'run');
+    (Boolean(athletics?.framing) && hud.banner?.cue !== 'run');
   const cueState: TutorialCueState = cueLost
     ? 'lost'
     : hud.banner?.done
@@ -469,7 +468,7 @@ function GameRun({
 
   return (
     <div
-      className={`game-viewport ${sport}${hud.learn ? ' is-learning' : ''}${hud.framing ? ' is-framing' : ''}${sport === 'boxing' && hud.boxing?.counterActive ? ' is-counter' : ''}`}
+      className={`game-viewport ${sport}${hud.learn ? ' is-learning' : ''}${athletics?.framing ? ' is-framing' : ''}${sport === 'boxing' && hud.boxing?.counterActive ? ' is-counter' : ''}`}
     >
       <canvas ref={canvasRef} />
       {sport === 'boxing' && hud.impact && (
@@ -643,9 +642,9 @@ function GameRun({
           </span>
         </div>
       )}
-      {hud.runners && (
+      {athletics?.runners && (
         <div className="race-progress">
-          {hud.runners.map((runner) => (
+          {athletics?.runners.map((runner) => (
             <div key={runner.name} className={runner.you ? 'you' : ''}>
               <span>{runner.name}</span>
               <i>
@@ -655,22 +654,22 @@ function GameRun({
           ))}
         </div>
       )}
-      {hud.energy && (
+      {athletics?.energy && (
         <div className="energy">
-          {hud.energy.coaching && <strong role="status">{hud.energy.coaching}</strong>}
-          <span>{hud.energy.label}</span>
+          {athletics?.energy.coaching && <strong role="status">{athletics?.energy.coaching}</strong>}
+          <span>{athletics?.energy.label}</span>
           <i>
-            <b style={{ width: `${hud.energy.value01 * 100}%` }} />
+            <b style={{ width: `${athletics?.energy.value01 * 100}%` }} />
           </i>
         </div>
       )}
-      {hud.finished && !ironMan && (
+      {athletics?.finished && !ironMan && (
         <div className="game-over" role="dialog" aria-label={tr('Fim da prova', 'Race complete')}>
-          <h2>{hud.finished.title}</h2>
+          <h2>{athletics?.finished.title}</h2>
           <p>
-            <strong>{hud.finished.detail}</strong>
+            <strong>{athletics?.finished.detail}</strong>
           </p>
-          {!hud.finished.standingsFinal && (
+          {!athletics?.finished.standingsFinal && (
             <p>
               {tr(
                 'Classificação em andamento · tempos estimados podem mudar',
@@ -679,7 +678,7 @@ function GameRun({
             </p>
           )}
           <ol>
-            {hud.finished.standings.map((runner) => (
+            {athletics?.finished.standings.map((runner) => (
               <li key={runner.name} className={runner.you ? 'current' : ''}>
                 <span>
                   {placeLabel(runner.place, lang)} {runner.name}
@@ -693,7 +692,7 @@ function GameRun({
           </ol>
           {endActions(tr('Correr de novo', 'Race again'))}
           <div className="restart-gesture">
-            <b style={{ width: `${hud.finished.restart01 * 100}%` }} />
+            <b style={{ width: `${athletics?.finished.restart01 * 100}%` }} />
             <span>{tr('Levante as duas mãos para correr de novo', 'Raise both hands to race again')}</span>
           </div>
           {leaveBar}

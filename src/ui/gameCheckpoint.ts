@@ -16,8 +16,10 @@ import type { GameHudState, TennisHudState } from '../games/core/hud';
  */
 interface CheckpointHud extends GameHudState {
   tennis?: TennisHudState['tennis'];
-  /** Athletics/track result, present once the race is over. */
-  finished?: unknown;
+  athletics?: {
+    /** Athletics result, present once the race is over. */
+    finished?: unknown;
+  };
   boxing?: {
     segmentRound: number;
     winner?: 'player' | 'opponent' | 'draw';
@@ -38,6 +40,6 @@ export function checkpointKey(hud: CheckpointHud): string {
   // `trimEnd` keeps a round without a result byte-identical to the old key: this is a cache key,
   // and changing it for no reason would send one extra segment at the first publish.
   if (hud.boxing) return `${hud.boxing.segmentRound} ${hud.boxing.winner ?? ''}`.trimEnd();
-  if (hud.finished) return 'finished';
+  if (hud.athletics?.finished) return 'finished';
   return '';
 }

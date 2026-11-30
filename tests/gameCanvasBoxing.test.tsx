@@ -458,7 +458,7 @@ it('reports a replay for every sport, so diagnostics can start over', async () =
       label: '',
       speed01: 0,
       status: '',
-      finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 },
+      athletics: { finished: { title: 'Fim', detail: '', standings: [], standingsFinal: true, restart01: 1 } },
     } as unknown as BoxingTestHud);
   });
   expect(onRunRestart).toHaveBeenCalled();
