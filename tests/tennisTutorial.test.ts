@@ -32,6 +32,25 @@ describe('tennis warm-up', () => {
     expect(tutorial.text.mirror).toBe(true);
   });
 
+  it('mirrors the live serve guide to the hand opposite the current toss', () => {
+    const tutorial = new TennisTutorial();
+    for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.toss();
+    tutorial.toss();
+
+    expect(tutorial.racketHand).toBe('right');
+    expect(tutorial.text.mirror).toBe(false);
+    expect(tutorial.toss('right')).toBe(true);
+    expect(tutorial.serveRacketHand).toBe('left');
+    expect(tutorial.text.mirror).toBe(true);
+
+    tutorial.missToss();
+    expect(tutorial.toss('right')).toBe(true);
+    expect(tutorial.text.mirror).toBe(true);
+  });
+
   it('walks through the four steps as the movements are recognised', () => {
     const tutorial = new TennisTutorial();
     for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand'));
@@ -44,11 +63,29 @@ describe('tennis warm-up', () => {
     expect(tutorial.step).toBe('serve');
     expect(tutorial.swing(stroke('forehand'))).toBe(false); // no toss yet
     for (let i = 0; i < 2; i += 1) {
-      tutorial.toss();
+      tutorial.toss('left');
       expect(tutorial.swing(stroke('forehand', 3, 'left'))).toBe(false); // the throwing arm
-      tutorial.swing(stroke('forehand'));
+      tutorial.swing(stroke('forehand', 3, 'right'));
     }
     expect(tutorial.done).toBe(true);
+  });
+
+  it('learns the serving hand from the hand that strikes opposite each toss', () => {
+    const tutorial = new TennisTutorial();
+    for (let i = 0; i < 3; i += 1) tutorial.swing(stroke('forehand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.swing(stroke('backhand', 3, 'right'));
+    tutorial.toss();
+    tutorial.toss();
+
+    tutorial.toss('right');
+    expect(tutorial.swing(stroke('forehand', 3, 'right'))).toBe(false);
+    expect(tutorial.swing(stroke('forehand', 3, 'left'))).toBe(true);
+    tutorial.toss('right');
+    expect(tutorial.swing(stroke('forehand', 3, 'left'))).toBe(true);
+
+    expect(tutorial.done).toBe(true);
+    expect(tutorial.racketHand).toBe('left');
   });
 
   it('learns a left-handed racket and a short stroke, within safe limits', () => {

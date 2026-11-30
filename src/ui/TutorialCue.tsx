@@ -114,6 +114,8 @@ export function TutorialCue({ cue, state = 'idle', mirror = false }: Props) {
       <stop className="pearl-top" offset="0.15" />
       <stop className="pearl-bottom" offset="1" />
     </linearGradient>
-    <g fill={`url(#${pearl})`}>{mirror ? flipped(PICTOGRAMS[cue]) : PICTOGRAMS[cue]}</g>
+    <g fill={`url(#${pearl})`} transform={mirror ? 'translate(124 0) scale(-1 1)' : undefined}>
+      {PICTOGRAMS[cue]}
+    </g>
   </svg>;
 }

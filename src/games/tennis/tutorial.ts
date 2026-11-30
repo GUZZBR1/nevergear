@@ -10,11 +10,12 @@ const DEFAULT_TRAVEL = 1.9;
 
 type Side = 'forehand' | 'backhand';
 type StepKind = 'swings' | 'other-side' | 'toss' | 'serve';
+const oppositeHand = (hand: Hand): Hand => hand === 'left' ? 'right' : 'left';
 
 const STEPS: readonly { kind: StepKind; needed: number; title: { pt: string; en: string }; hint: { pt: string; en: string } }[] = [
   { kind: 'swings', needed: 3, title: { pt: 'Dê 3 raquetadas', en: 'Swing the racket 3 times' }, hint: { pt: 'Mostre o braço inteiro e bata de um lado ao outro', en: 'Show your whole arm and swing from side to side' } },
   { kind: 'other-side', needed: 2, title: { pt: 'Agora do outro lado', en: 'Now from the other side' }, hint: { pt: 'Comece com o braço do lado contrário', en: 'Start with the arm on the opposite side' } },
-  { kind: 'toss', needed: 2, title: { pt: 'Lance a bola com a mão livre', en: 'Toss the ball with your free hand' }, hint: { pt: 'Suba a mão sem raquete até a altura do rosto', en: 'Raise your racket-free hand to face height' } },
+  { kind: 'toss', needed: 2, title: { pt: 'Lance a bola com uma mão', en: 'Toss the ball with one hand' }, hint: { pt: 'Suba uma das mãos até a altura do rosto', en: 'Raise either hand to face height' } },
   { kind: 'serve', needed: 2, title: { pt: 'Saque: lance e bata', en: 'Serve: toss and hit' }, hint: { pt: 'Uma mão lança, a outra bate', en: 'Toss with one hand and hit with the other' } },
 ];
 
@@ -27,9 +28,10 @@ export class TennisTutorial {
   private index = 0;
   private count = 0;
   private idleS = 0;
-  private ballTossed = false;
+  private tossedWith?: Hand;
   private readonly travels: number[] = [];
   private readonly hands: Hand[] = [];
+  private readonly serveHands: Hand[] = [];
   private readonly sides: Side[] = [];
 
   constructor(language: Lang = 'pt') { this.language = language; }
@@ -39,8 +41,12 @@ export class TennisTutorial {
   get done(): boolean { return this.index >= STEPS.length; }
   get step(): StepKind | undefined { return STEPS[this.index]?.kind; }
   get racketHand(): Hand {
-    const left = this.hands.filter((hand) => hand === 'left').length;
-    return left * 2 > this.hands.length ? 'left' : 'right';
+    const fromServes = this.majorityHand(this.serveHands);
+    return fromServes ?? this.majorityHand(this.hands) ?? 'right';
+  }
+  /** A live serve toss switches the guide and avatar to the opposite striking hand. */
+  get serveRacketHand(): Hand {
+    return this.tossedWith ? oppositeHand(this.tossedWith) : this.racketHand;
   }
 
   /** Most of this player's stroke length, never stricter than the default nor loose enough to misfire. */
@@ -58,7 +64,7 @@ export class TennisTutorial {
   }
 
   /** The serve step has a ball in the air, waiting for the stroke. */
-  get tossed(): boolean { return this.ballTossed; }
+  get tossed(): boolean { return this.tossedWith !== undefined; }
 
   get text(): HudBanner & { detail: string } {
     const step = STEPS[this.index];
@@ -66,11 +72,12 @@ export class TennisTutorial {
     const cue = step.kind === 'swings' ? 'swing-forehand'
       : step.kind === 'other-side' ? (this.usualSide === 'forehand' ? 'swing-backhand' : 'swing-forehand')
       : step.kind;
+    const guideHand = step.kind === 'serve' ? this.serveRacketHand : this.racketHand;
     return {
       title: step.title[this.language],
       detail: `${this.count} ${this.language === 'en' ? 'of' : 'de'} ${step.needed}${this.idleS >= HINT_AFTER_S ? ` · ${step.hint[this.language]}` : ''}`,
       cue,
-      mirror: this.racketHand === 'left',
+      mirror: guideHand === 'left',
       tone: step.kind === 'toss' || step.kind === 'serve' ? 'timing' : 'attack',
     };
   }
@@ -90,18 +97,24 @@ export class TennisTutorial {
       if (swing.travel !== undefined) this.travels.push(swing.travel);
       return this.advance();
     }
-    if (step === 'serve' && this.ballTossed && swing.hand === this.racketHand) {
-      this.ballTossed = false;
+    if (step === 'serve' && this.tossedWith && swing.hand !== this.tossedWith) {
+      this.serveHands.push(swing.hand);
+      this.tossedWith = undefined;
       return this.advance();
     }
     return false;
   }
 
-  toss(): boolean {
+  toss(hand?: Hand): boolean {
     if (this.step === 'toss') return this.advance();
-    if (this.step !== 'serve') return false;
-    this.ballTossed = true;
+    if (this.step !== 'serve' || hand === undefined || this.tossedWith !== undefined) return false;
+    this.tossedWith = hand;
     return true;
+  }
+
+  /** A missed practice toss can be tried again after the ball leaves the court. */
+  missToss(): void {
+    if (this.step === 'serve') this.tossedWith = undefined;
   }
 
   /** Time only counts while the camera can see the player. */
@@ -123,6 +136,13 @@ export class TennisTutorial {
     this.index += 1;
     this.count = 0;
     this.idleS = 0;
-    this.ballTossed = false;
+    this.tossedWith = undefined;
+  }
+
+  private majorityHand(hands: readonly Hand[]): Hand | undefined {
+    const left = hands.filter((hand) => hand === 'left').length;
+    const right = hands.length - left;
+    if (left === right) return undefined;
+    return left > right ? 'left' : 'right';
   }
 }

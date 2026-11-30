@@ -400,7 +400,7 @@ function GameRun({ sport, ironMan, onEngine, tracking, audio, goal = 100, crosse
     </div>}
     {hud.banner && <div key={hud.banner.cue ?? 'plain'} className={`game-banner${hud.banner.tone ? ` tone-${hud.banner.tone}` : ''}${hud.banner.done ? ' is-done' : ''}`} role="status">
       {hud.banner.cue && <div className={`cue-frame is-${cueState}`}>
-        <TutorialCue key={String(hud.banner.mirror)} cue={hud.banner.cue} state={cueState} mirror={hud.banner.mirror} />
+        <TutorialCue cue={hud.banner.cue} state={cueState} mirror={hud.banner.mirror} />
         {hud.learn?.timing01 !== undefined && <i className="approach-ring" aria-hidden="true" style={{ transform: `scale(${1 + (1 - hud.learn.timing01) * 1.6})` }} />}
       </div>}
       <strong>{hud.banner.title}</strong>{hud.banner.detail && <span>{hud.banner.detail}</span>}
