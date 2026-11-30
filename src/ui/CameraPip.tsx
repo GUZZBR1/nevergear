@@ -42,6 +42,7 @@ export function CameraPip(props: Props) {
 const CAMERA_STATUS_TEXT: Readonly<Record<string, { pt: string; en: string }>> = {
   'Permissão da câmera ainda não solicitada': { pt: 'Permissão da câmera ainda não solicitada', en: 'Camera permission has not been requested' },
   'Câmera desligada': { pt: 'Câmera desligada', en: 'Camera off' },
+  'clip-save-failed': { pt: 'Não foi possível salvar o trecho.', en: 'Could not save the clip.' },
   'camera-disconnected': { pt: 'A câmera foi desconectada.', en: 'The camera was disconnected.' },
   'Carregando MediaPipe e modelo local…': { pt: 'Carregando MediaPipe e modelo local…', en: 'Loading MediaPipe and local model…' },
   'Carregando MediaPipe Hand Landmarker e modelo local…': { pt: 'Carregando MediaPipe Hand Landmarker e modelo local…', en: 'Loading MediaPipe Hand Landmarker and local model…' },

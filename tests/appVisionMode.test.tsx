@@ -494,14 +494,75 @@ it('saves the diagnostic footage and explains the disconnect in English', async 
 
     await act(async () => { track.dispatchEvent(new Event('ended')); });
 
-    const saved = downloadSpy.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount]);
-    expect(saved).toEqual([['corrida', 3], ['erro', 3]]);
+    // Nothing leaves memory, photos included, until the player asks for it.
+    expect(downloadSpy).not.toHaveBeenCalled();
     expect(container.querySelector('.recording-prompt')).toBeNull();
     expect(container.textContent).toContain('The camera was disconnected.');
+
+    await click('Save what was recorded before the disconnect');
+    await act(flush);
+    const saved = downloadSpy.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount]);
+    expect(saved).toEqual([['corrida', 3], ['erro', 3]]);
+    expect(container.querySelector('.recovery-save')).toBeNull();
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
     vi.restoreAllMocks();
     localStorage.clear();
   }
+});
+
+
+it('keeps the frames of an earlier Iron Man stage out of the next stage clip', async () => {
+  localStorage.setItem('nevergear-lang', 'en');
+  const stream = new MediaStream();
+  Object.assign(stream, { getTracks: () => [], getVideoTracks: () => [] });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn(async () => stream) }, configurable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { get: () => 2, configurable: true });
+  Object.defineProperty(HTMLMediaElement, 'HAVE_CURRENT_DATA', { value: 2, configurable: true });
+  window.matchMedia = (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+  const downloadSpy = vi.spyOn(poseRecorderModule, 'downloadRecording').mockResolvedValue(undefined);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+
+  try {
+    await act(async () => { root.render(<LangProvider><App /></LangProvider>); });
+    await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent === 'TURN ON CAMERA')!.click(); });
+    await act(flush);
+    await act(async () => { container.querySelector<HTMLButtonElement>('.channel.sports')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.lobby-play')!.click(); });
+    await act(flush);
+    await act(async () => {
+      captures.onPose?.(pose(1000));
+      captures.onPose?.(pose(1050));
+    });
+    await act(async () => { captures.gameProps!.ironMan!.onComplete({ sport: 'athletics', detail: 'done' }); });
+    expect(captures.gameProps?.sport).toBe('tennis');
+    await act(flush);
+    await act(async () => { captures.onPose?.(pose(1100)); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' })); });
+
+    expect(downloadSpy.mock.calls.map(([recorder, , prefix]) => [prefix, recorder.frameCount])).toEqual([['tenis-erro', 1]]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  }
+});
+
+it('translates a failed export of the recovered footage', async () => {
+  const { CameraPip } = await import('../src/ui/CameraPip');
+  localStorage.setItem('nevergear-lang', 'en');
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<LangProvider><CameraPip videoRef={{ current: null }} canvasRef={{ current: null }} cameraOn={false} status="clip-save-failed" tracking="SEM POSE" onStart={() => {}} onStop={() => {}} /></LangProvider>);
+  });
+  expect(container.textContent).toContain('Could not save the clip.');
+  await act(async () => { root.unmount(); });
+  localStorage.clear();
 });

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
+import type { Delegate, Hand, PoseSnapshot, SportActionEvent } from './cv/protocol';
 import { HandClient } from './cv/handClient';
 import { PoseClient, type PoseClientCallbacks } from './cv/poseClient';
 import { BoxingTraceRecorder } from './cv/diagnostics/boxingTrace';
 import { boxingTraceEnabled, diagnosticsEnabled } from './cv/diagnostics/flags';
-import { PhotoTrail } from './cv/diagnostics/photoTrail';
+import { type Photo, PhotoTrail } from './cv/diagnostics/photoTrail';
 import { BOXING_ARMS_SCRIPT, RECORDING_SCRIPT_IDENTITIES, TENNIS_RECORDING_SCRIPT, TRACK_RECORDING_SCRIPT } from './cv/diagnostics/recordingScript';
 import { downloadRecording, PoseRecorder, rememberFrame, serializeRecording } from './cv/diagnostics/poseRecorder';
 import type { RecordedPoseFrame } from './cv/diagnostics/recordingDiagnostics';
@@ -38,6 +38,13 @@ import './arena.css';
 
 type Screen = 'home' | 'lobby' | 'ironman' | 'play' | 'summary' | 'mii';
 type VisionMode = 'hand' | 'pose';
+interface Recovery {
+  delegate: Delegate;
+  sport: Sport;
+  guided?: PoseRecorder;
+  clip?: PoseRecorder;
+  photos: readonly Photo[];
+}
 type RecordingPromptState =
   | { kind: 'starting' }
   | { kind: 'segment'; prompt: Bilingual; seconds: number };
@@ -240,13 +247,26 @@ export default function App({ exit }: { exit?: ReactNode }) {
     });
   }, [sport]);
 
-  /** A lost camera is not a discard: export what the diagnostics hold before the session is cleared. */
-  const salvageRecordingsRef = useRef<() => void>(() => {});
-  salvageRecordingsRef.current = () => {
-    finishRecording();
+  /** Footage held in memory after the camera dropped; it only leaves through the recovery button. */
+  const [recovery, setRecovery] = useState<Recovery>();
+  const keepRecordingsRef = useRef<() => void>(() => {});
+  keepRecordingsRef.current = () => {
     const delegate = poseClientRef.current?.delegate;
-    if (screen !== 'play' || !diagnosticsEnabled() || !delegate || !recentFramesRef.current.length) return;
-    void downloadRecording(new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }), delegate, sport === 'tennis' ? 'tenis-erro' : 'erro', photoTrailRef.current.all).catch(() => setCameraStatus('Não foi possível salvar o trecho.'));
+    if (screen !== 'play' || !delegate) return;
+    const guided = recorderRef.current?.frameCount ? recorderRef.current : undefined;
+    const clip = diagnosticsEnabled() && recentFramesRef.current.length ? new PoseRecorder(recentFramesRef.current, { captureMode: 'rolling' }) : undefined;
+    if (guided || clip) setRecovery({ delegate, sport, guided, clip, photos: photoTrailRef.current.all });
+  };
+  const saveRecovery = () => {
+    if (!recovery) return;
+    const { delegate, guided, clip, photos } = recovery;
+    const prefix = recovery.sport === 'tennis' ? 'tenis' : recovery.sport === 'boxing' ? 'bracos' : 'corrida';
+    void Promise.all([
+      guided && downloadRecording(guided, delegate, prefix),
+      clip && downloadRecording(clip, delegate, recovery.sport === 'tennis' ? 'tenis-erro' : 'erro', photos),
+    ])
+      .then(() => setRecovery((current) => (current === recovery ? undefined : current)))
+      .catch(() => setCameraStatus('clip-save-failed'));
   };
 
   useEffect(() => {
@@ -568,7 +588,7 @@ export default function App({ exit }: { exit?: ReactNode }) {
       for (const track of stream.getVideoTracks()) {
         track.addEventListener('ended', () => {
           if (streamRef.current !== stream) return;
-          salvageRecordingsRef.current();
+          keepRecordingsRef.current();
           stopCamera();
           setCameraStatus('camera-disconnected');
         }, { once: true });
@@ -626,6 +646,9 @@ export default function App({ exit }: { exit?: ReactNode }) {
     perceptionRef.current.setStrokeTravel(1.9);
     perceptionRef.current.setPunchTravel(PUNCH_THRESHOLDS.confirmForwardTravel);
     perceptionRef.current.resetSwings();
+    // A diagnostic clip belongs to one game: an Iron Man stage must not carry the previous one.
+    recentFramesRef.current = [];
+    photoTrailRef.current.clear();
     if (next === 'tennis') {
       beginTennisDiagnosticsSession();
     } else {
@@ -714,6 +737,12 @@ export default function App({ exit }: { exit?: ReactNode }) {
       <div className="recording-prompt" role="status">
         ● {recordingPrompt.kind === 'starting' ? tr('Gravando…', 'Recording…') : `${recordingPrompt.prompt[lang]} · ${recordingPrompt.seconds}`}
       </div>
+    )}
+
+    {recovery && (
+      <button type="button" className="dock-btn recovery-save" onClick={saveRecovery}>
+        {tr('Salvar o que foi gravado antes da queda', 'Save what was recorded before the disconnect')}
+      </button>
     )}
 
     {screen === 'play' && <div className="hud-dock">
