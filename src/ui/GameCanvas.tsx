@@ -3,7 +3,7 @@ import type { Hand, SportActionEvent } from '../cv/protocol';
 import type { AthleticsHudState } from '../games/athletics/AthleticsGame';
 import type { Goal } from '../games/athletics/race';
 import type { ProceduralAudio } from '../games/audio';
-import type { BoxingScoreboard } from '../games/boxing/BoxingGame';
+import type { BoxingHudPayload } from '../games/boxing/BoxingGame';
 import type { BoxingDiagnosticEvent } from '../games/boxing/boxingDiagnostics';
 import { BOXING_MODES, type BoxingMode } from '../games/boxing/boxingModes';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../games/boxing/boxingSetup';
@@ -24,8 +24,7 @@ type GameHudState = CoreHudState & {
   result?: { points: number; ranking: number[]; position?: number };
   athletics?: AthleticsHudState['athletics'];
   tennis?: TennisHudState['tennis'];
-  boxing?: BoxingScoreboard;
-  impact?: { id: number; tone: 'hit' | 'heavy' | 'block' | 'taken'; strength01: number };
+  boxing?: BoxingHudPayload;
 };
 import { BOXING_TRAINING_CONTROLS, HUD_TEXT } from './hudText';
 import { forwardKeyDown } from './keys';
@@ -452,6 +451,7 @@ function GameRun({
   const boxingControls = hud.boxing?.training
     ? BOXING_TRAINING_CONTROLS[hud.boxing.training.kind][lang]
     : HUD_TEXT.boxing.controls[lang];
+  const boxingImpact = sport === 'boxing' ? hud.boxing?.impact : undefined;
 
   const endActions = (again: string) => (
     <div className="game-over-actions">
@@ -471,12 +471,12 @@ function GameRun({
       className={`game-viewport ${sport}${hud.learn ? ' is-learning' : ''}${athletics?.framing ? ' is-framing' : ''}${sport === 'boxing' && hud.boxing?.counterActive ? ' is-counter' : ''}`}
     >
       <canvas ref={canvasRef} />
-      {sport === 'boxing' && hud.impact && (
+      {boxingImpact && (
         <div
-          key={hud.impact.id}
-          className={`boxing-impact-vignette ${hud.impact.tone}`}
+          key={boxingImpact.id}
+          className={`boxing-impact-vignette ${boxingImpact.tone}`}
           aria-hidden="true"
-          style={{ '--impact-strength': hud.impact.strength01 } as CSSProperties}
+          style={{ '--impact-strength': boxingImpact.strength01 } as CSSProperties}
         />
       )}
       {sport === 'boxing' &&
@@ -748,7 +748,7 @@ function BoxingHud({
   secondsLeft,
   training,
   streak = 0,
-}: BoxingScoreboard) {
+}: BoxingHudPayload) {
   const { tr } = useLang();
   if (training) {
     const card = (label: string, value: string | number) => (

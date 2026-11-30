@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import type { Hand } from '../src/cv/protocol';
 import type { BoxingDiagnosticEvent } from '../src/games/boxing/boxingDiagnostics';
 import type { BoxingMode } from '../src/games/boxing/boxingModes';
-import type { BoxingScoreboard } from '../src/games/boxing/BoxingGame';
+import type { BoxingHudPayload } from '../src/games/boxing/BoxingGame';
 import { type BoxingSetup, DEFAULT_BOXING_SETUP } from '../src/games/boxing/boxingSetup';
 import type { GameHudState } from '../src/games/core/hud';
 import { GameCanvas } from '../src/ui/GameCanvas';
@@ -15,7 +15,7 @@ import { LangProvider } from '../src/i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type BoxingTestHud = GameHudState & { boxing?: BoxingScoreboard };
+type BoxingTestHud = GameHudState & { boxing?: BoxingHudPayload };
 
 const games = vi.hoisted(
   () =>
@@ -434,6 +434,45 @@ it('leaves arrows and Space to the browser when the game takes no keys', async (
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   }
+  await act(async () => {
+    root.unmount();
+  });
+});
+
+it('renders the impact flash from the boxing payload', async () => {
+  games.length = 0;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <LangProvider>
+        <GameCanvas sport="boxing" onEngine={() => {}} tracking="TRACKING" />
+      </LangProvider>,
+    );
+  });
+  await vi.waitFor(() => expect(games).toHaveLength(1));
+  await act(async () => {
+    games[0]!.updateHud!({
+      score: 0,
+      label: '',
+      speed01: 0,
+      status: '',
+      boxing: {
+        impact: { id: 7, tone: 'heavy', strength01: 0.8 },
+        playerHp: 80,
+        opponentHp: 70,
+        maxHp: 100,
+        round: 1,
+        rounds: 3,
+        secondsLeft: 120,
+        segmentRound: 1,
+      },
+    });
+  });
+
+  const flash = container.querySelector('.boxing-impact-vignette.heavy');
+  expect(flash).not.toBeNull();
+  expect((flash as HTMLElement).style.getPropertyValue('--impact-strength')).toBe('0.8');
   await act(async () => {
     root.unmount();
   });

@@ -306,7 +306,9 @@ export interface BoxingGameOptions {
   onDiagnosticEvent?: (event: BoxingDiagnosticEvent) => void;
 }
 
-export interface BoxingScoreboard {
+export interface BoxingHudPayload {
+  /** Short-lived full-screen impact flash keyed by impact id. */
+  impact?: { id: number; tone: ImpactFlashTone; strength01: number };
   /** Clean punches landed in a row; a block or a punch taken ends the run. */
   streak?: number;
   /** The window after a dodge is open: the next punch counts as a counter. */
@@ -341,8 +343,7 @@ interface BoxingTrainingScoreboard {
 }
 
 export type BoxingHudState = GameHudState & {
-  impact?: { id: number; tone: ImpactFlashTone; strength01: number };
-  boxing: BoxingScoreboard;
+  boxing: BoxingHudPayload;
 };
 
 interface QueuedPunch {
@@ -460,7 +461,7 @@ export class BoxingGame {
   private opponentHitHand: Hand = 'right';
   private opponentHitState: 'hit' | 'bodyHit' = 'hit';
   private playerHitHand: Hand = 'right';
-  private impactFlash: BoxingHudState['impact'];
+  private impactFlash: BoxingHudPayload['impact'];
   /** The punch key alternates arms, so two taps are a one-two. */
   private cameraGuard = false;
   private cameraDuck = false;
@@ -2166,6 +2167,7 @@ export class BoxingGame {
               }
             : undefined,
         boxing: {
+          ...(this.impactFlash ? { impact: this.impactFlash } : {}),
           streak: this.streak,
           ...(this.counterActive() ? { counterActive: true } : {}),
           playerHp: this.match.playerHp,
@@ -2181,7 +2183,6 @@ export class BoxingGame {
           ...(this.mode === 'fight' && this.match.winner ? { winner: this.match.winner } : {}),
           ...(training ? { training } : {}),
         },
-        ...(this.impactFlash ? { impact: this.impactFlash } : {}),
       },
       this.loop.simulationClockMs,
       immediate ? { immediate: true } : undefined,
