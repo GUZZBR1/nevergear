@@ -34,6 +34,9 @@ function createSparkTexture(): THREE.DataTexture {
   return texture;
 }
 
+/** How fast a burst drifts along the blow that made it, in m/s. */
+const BLOW_BIAS_SPEED = 0.55;
+
 /**
  * A fixed-capacity spark pool. All buffers and slots are allocated up front; hits only overwrite
  * slots, and `update` mutates the same typed arrays in place. Dead sparks are parked below the arena.
@@ -75,7 +78,10 @@ export function createImpactSparkPool(capacity = 96): ImpactSparkPool {
       for (let index = 0; index < capacity; index += 1) if (lifeSeconds[index] > 0) count += 1;
       return count;
     },
-    spawn(x, y, z, power01, kind = 'hit') {
+    spawn(x, y, z, power01, kind = 'hit', dirX = 0, dirZ = 0) {
+      const length = Math.hypot(dirX, dirZ);
+      const biasX = length > 0 && Number.isFinite(length) ? (dirX / length) * BLOW_BIAS_SPEED : 0;
+      const biasZ = length > 0 && Number.isFinite(length) ? (dirZ / length) * BLOW_BIAS_SPEED : 0;
       const power = clamp01(Number.isFinite(power01) ? power01 : 0);
       const count = 6 + Math.round(power * 8);
       burstIndex += 1;
@@ -88,9 +94,9 @@ export function createImpactSparkPool(capacity = 96): ImpactSparkPool {
         positions[offset] = x;
         positions[offset + 1] = y;
         positions[offset + 2] = z;
-        velocities[offset] = Math.cos(angle) * speed * 0.75;
+        velocities[offset] = Math.cos(angle) * speed * 0.75 + biasX;
         velocities[offset + 1] = 0.45 + power * 0.7 + (spark % 2) * 0.2;
-        velocities[offset + 2] = Math.sin(angle) * speed * 0.75;
+        velocities[offset + 2] = Math.sin(angle) * speed * 0.75 + biasZ;
         lifeSeconds[slot] = 0.18 + power * 0.1 + spark * 0.006;
 
         const heat = 0.72 + 0.28 * ((spark + burstIndex) % 2);

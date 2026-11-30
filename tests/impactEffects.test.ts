@@ -101,3 +101,32 @@ describe('createPunchTrail', () => {
     disposeObjectTree(trail.root);
   });
 });
+
+describe('directional spark bursts', () => {
+  const drift = (dirX?: number, dirZ?: number) => {
+    const pool = createImpactSparkPool(16);
+    pool.spawn(0, 1, 0, 1, 'hit', dirX, dirZ);
+    pool.update(0.05);
+    const positions = pool.root.geometry.getAttribute('position');
+    let x = 0;
+    let z = 0;
+    for (let index = 0; index < pool.activeCount; index += 1) {
+      x += positions.getX(index) / pool.activeCount;
+      z += positions.getZ(index) / pool.activeCount;
+    }
+    return { x, z };
+  };
+
+  it('carries the burst along the blow, whatever the length of the direction', () => {
+    const radial = drift();
+    expect(drift(1, 0).x).toBeGreaterThan(radial.x + 0.01);
+    expect(drift(-1, 0).x).toBeLessThan(radial.x - 0.01);
+    expect(drift(0, -1).z).toBeLessThan(radial.z - 0.01);
+    expect(drift(4, 0).x).toBeCloseTo(drift(1, 0).x, 6);
+  });
+
+  it('stays radial without a usable direction', () => {
+    expect(drift(0, 0)).toEqual(drift());
+    expect(drift(Number.NaN, 1)).toEqual(drift());
+  });
+});
